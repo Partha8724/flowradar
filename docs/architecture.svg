@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" font-family="Segoe UI, Roboto, sans-serif">
+<rect width="900" height="300" rx="16" fill="#0b0e14"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#7d8590" stroke-width="1.6"/></marker></defs>
+<g font-size="14" fill="#e6edf3">
+<rect x="30" y="40" width="190" height="70" rx="10" fill="#161b25" stroke="#2a3342"/><text x="125" y="70" text-anchor="middle" font-weight="600">Binance spot</text><text x="125" y="92" text-anchor="middle" font-size="12" fill="#7d8590">top 100 · trades + depth</text>
+<rect x="30" y="125" width="190" height="70" rx="10" fill="#161b25" stroke="#2a3342"/><text x="125" y="155" text-anchor="middle" font-weight="600">Binance futures</text><text x="125" y="177" text-anchor="middle" font-size="12" fill="#7d8590">top 100 + XAU/XAG perps</text>
+<rect x="30" y="210" width="190" height="70" rx="10" fill="#161b25" stroke="#2a3342"/><text x="125" y="240" text-anchor="middle" font-weight="600">MT5 bridge (Windows)</text><text x="125" y="262" text-anchor="middle" font-size="12" fill="#7d8590">XAUUSD · XAGUSD ticks</text>
+<rect x="320" y="60" width="260" height="180" rx="12" fill="#10261d" stroke="#2ee59d"/>
+<text x="450" y="92" text-anchor="middle" font-weight="600">FlowRadar server (Python)</text>
+<text x="450" y="122" text-anchor="middle" font-size="12" fill="#9fe1cb">collector · local order books</text>
+<text x="450" y="144" text-anchor="middle" font-size="12" fill="#9fe1cb">delta · CVD · whales · spikes</text>
+<text x="450" y="166" text-anchor="middle" font-size="12" fill="#9fe1cb">signals · heatmap history</text>
+<text x="450" y="188" text-anchor="middle" font-size="12" fill="#9fe1cb">REST API + live WebSocket</text>
+<text x="450" y="210" text-anchor="middle" font-size="12" fill="#9fe1cb">Telegram alerts</text>
+<rect x="680" y="70" width="190" height="70" rx="10" fill="#161b25" stroke="#2a3342"/><text x="775" y="100" text-anchor="middle" font-weight="600">Web app (PWA)</text><text x="775" y="122" text-anchor="middle" font-size="12" fill="#7d8590">desktop + phone</text>
+<rect x="680" y="160" width="190" height="70" rx="10" fill="#161b25" stroke="#2a3342"/><text x="775" y="190" text-anchor="middle" font-weight="600">Telegram</text><text x="775" y="212" text-anchor="middle" font-size="12" fill="#7d8590">whale + signal alerts</text>
+</g>
+<g stroke="#7d8590" stroke-width="1.5" fill="none">
+<path d="M220 75 L318 120" marker-end="url(#a)"/><path d="M220 160 L318 160" marker-end="url(#a)"/><path d="M220 245 L318 200" marker-end="url(#a)"/>
+<path d="M580 130 L678 105" marker-end="url(#a)"/><path d="M580 180 L678 195" marker-end="url(#a)"/>
+</g>
+</svg>

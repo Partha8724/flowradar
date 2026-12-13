@@ -1,0 +1,11 @@
+.env
+mt5_bridge/.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+web/dist/
+.DS_Store
+*.log

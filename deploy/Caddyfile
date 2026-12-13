@@ -1,0 +1,6 @@
+# HTTPS in front of FlowRadar with automatic certificates (https://caddyserver.com).
+# Replace the domain, point its DNS A-record at your VPS, then run: caddy run --config deploy/Caddyfile
+flowradar.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8080
+}

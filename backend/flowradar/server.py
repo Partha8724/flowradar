@@ -1,0 +1,388 @@
+"""HTTP + WebSocket server: REST API, live push to the web app, and MT5 bridge ingest."""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+import time
+import weakref
+from collections import deque
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+
+from .alerts import Alerter
+from .binance_rest import BinanceREST
+from .collector import MarketCollector
+from .config import Settings, settings
+from .engine import WINDOWS
+from .metals import MetalsState
+from .universe import load_universe
+from .util import dumps, loads, now_ms, setup_logging
+
+log = logging.getLogger("flowradar.server")
+
+VERSION = "1.0.0"
+
+
+class Client:
+    def __init__(self, ws: web.WebSocketResponse) -> None:
+        self.ws = ws
+        self.scanner: tuple[str, str] | None = None  # (market, window)
+        self.focus: tuple[str, str] | None = None  # (market, symbol)
+        self.focus_last_trade = 0
+        self.focus_last_sec = 0
+        self.metals = False
+
+    async def send(self, obj: dict | str) -> None:
+        if self.ws.closed:
+            return
+        try:
+            await self.ws.send_str(obj if isinstance(obj, str) else dumps(obj))
+        except (ConnectionResetError, RuntimeError, aiohttp.ClientError):
+            pass
+
+
+class FlowRadar:
+    def __init__(self, cfg: Settings) -> None:
+        self.cfg = cfg
+        self.collectors: dict[str, MarketCollector] = {}
+        self.clients: "weakref.WeakSet[Client]" = weakref.WeakSet()
+        self.whales: deque[dict] = deque(maxlen=500)
+        self.metals = MetalsState()
+        self.started = time.time()
+        self.universe_error: str | None = None
+        self.universe_loaded_at = 0.0
+        self._tasks: list[asyncio.Task] = []
+        self._last_signal: dict[tuple[str, str], str] = {}
+
+    # ---------- lifecycle ----------
+    async def startup(self, app: web.Application) -> None:
+        self.session = aiohttp.ClientSession(headers={"User-Agent": f"flowradar/{VERSION}"})
+        self.alerter = Alerter(self.session, self.cfg)
+        self.alerter.start()
+        self.rest = {
+            "spot": BinanceREST(self.session, self.cfg.spot_rest, weight_soft_limit=4800),
+            "futures": BinanceREST(self.session, self.cfg.futures_rest, weight_soft_limit=1800),
+        }
+        markets = [m for m, on in (("spot", self.cfg.enable_spot), ("futures", self.cfg.enable_futures)) if on]
+        for m in markets:
+            self.collectors[m] = MarketCollector(m, self.session, self.rest[m], self.cfg, self._on_whale)
+        self._tasks = [
+            asyncio.create_task(self._universe_loop()),
+            asyncio.create_task(self._tick_loop()),
+            asyncio.create_task(self._focus_loop()),
+        ]
+
+    async def cleanup(self, app: web.Application) -> None:
+        for t in self._tasks:
+            t.cancel()
+        for c in self.collectors.values():
+            await c.stop()
+        await self.session.close()
+
+    # ---------- loops ----------
+    async def _universe_loop(self) -> None:
+        while True:
+            try:
+                u = await load_universe(
+                    self.rest["spot"] if "spot" in self.collectors else None,
+                    self.rest["futures"] if "futures" in self.collectors else None,
+                    self.cfg.top_n,
+                    self.cfg.futures_extra,
+                )
+                for m, col in self.collectors.items():
+                    await col.set_universe(u.get(m))
+                self.universe_error = None
+                self.universe_loaded_at = time.time()
+                await asyncio.sleep(self.cfg.universe_refresh_sec)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self.universe_error = str(e)
+                log.error("Could not load Binance symbol list: %s (retrying in 30s)", e)
+                await asyncio.sleep(30)
+
+    async def _tick_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1.0)
+            try:
+                for col in self.collectors.values():
+                    col.tick()
+                    self._check_signals(col)
+                await self._broadcast_scanner()
+                await self._broadcast_metals()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("tick loop error")
+
+    async def _focus_loop(self) -> None:
+        while True:
+            await asyncio.sleep(0.25)
+            try:
+                for cl in list(self.clients):
+                    if cl.focus:
+                        await self._send_focus(cl)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("focus loop error")
+
+    # ---------- events ----------
+    def _on_whale(self, ev: dict) -> None:
+        self.whales.append(ev)
+        self.alerter.whale(ev)
+        msg = dumps({"type": "whale", **ev})
+        for cl in list(self.clients):
+            asyncio.create_task(cl.send(msg))
+
+    def _check_signals(self, col: MarketCollector) -> None:
+        if not self.alerter.enabled:
+            return
+        for row in col.scanner_rows("5m"):
+            key = (col.market, row["symbol"])
+            old = self._last_signal.get(key, "NEUTRAL")
+            if row["signal"] != old:
+                self._last_signal[key] = row["signal"]
+                self.alerter.signal(col.market, row["symbol"], old, row["signal"], row)
+
+    async def _broadcast_scanner(self) -> None:
+        cache: dict[tuple[str, str], str] = {}
+        for cl in list(self.clients):
+            if not cl.scanner:
+                continue
+            key = cl.scanner
+            if key not in cache:
+                col = self.collectors.get(key[0])
+                rows = col.scanner_rows(key[1]) if col else []
+                cache[key] = dumps({"type": "scanner", "market": key[0], "window": key[1], "rows": rows, "ts": now_ms()})
+            await cl.send(cache[key])
+
+    async def _broadcast_metals(self) -> None:
+        subs = [c for c in list(self.clients) if c.metals]
+        if not subs:
+            return
+        msg = dumps({"type": "metals", **self.metals_view()})
+        for cl in subs:
+            await cl.send(msg)
+
+    def metals_view(self) -> dict:
+        view = self.metals.view()
+        fut = self.collectors.get("futures")
+        pairs = []
+        for mt5_sym, bin_sym in self.cfg.mt5_pairs.items():
+            item: dict = {"mt5": mt5_sym, "binance": bin_sym}
+            mt = view["symbols"].get(mt5_sym)
+            if fut and bin_sym in fut.flows:
+                f = fut.flows[bin_sym]
+                item["binance_price"] = f.last_price
+                item["binance_flow"] = {
+                    k: f.window_stats(k, self.cfg.heavy_delta_ratio, self.cfg.heavy_spike, self.cfg.lean_delta_ratio) for k in ("1m", "5m", "15m", "1h")
+                }
+                item["binance_book"] = f.book
+            if mt and mt.get("mid") and item.get("binance_price"):
+                item["basis"] = round(item["binance_price"] - mt["mid"], 4)
+                item["basis_pct"] = round(item["basis"] / mt["mid"] * 100, 4)
+            pairs.append(item)
+        view["pairs"] = pairs
+        return view
+
+    async def _send_focus(self, cl: Client) -> None:
+        market, sym = cl.focus  # type: ignore[misc]
+        col = self.collectors.get(market)
+        if not col:
+            return
+        detail = col.symbol_detail(sym)
+        if detail is None:
+            await cl.send({"type": "focus", "market": market, "symbol": sym, "error": "Symbol not in the tracked top list"})
+            cl.focus = None
+            return
+        f = col.flows[sym]
+        trades = [t for t in f.recent_trades if t[0] > cl.focus_last_trade]
+        if trades:
+            cl.focus_last_trade = trades[-1][0]
+        cvd = [p for p in f.cvd_series(5) if p[0] > cl.focus_last_sec]
+        if cvd:
+            cl.focus_last_sec = cvd[-1][0] - 1  # resend the still-open second
+        await cl.send({"type": "focus", "market": market, "symbol": sym, "detail": detail, "trades": trades[-200:], "cvd": cvd, "ts": now_ms()})
+
+    # ---------- client websocket ----------
+    async def ws_handler(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=30, compress=True, max_msg_size=1 << 16)
+        await ws.prepare(request)
+        cl = Client(ws)
+        self.clients.add(cl)
+        await cl.send({"type": "hello", "version": VERSION, "markets": list(self.collectors), "windows": list(WINDOWS)})
+        await cl.send({"type": "whales", "items": list(self.whales)[-100:]})
+        try:
+            async for msg in ws:
+                if msg.type != aiohttp.WSMsgType.TEXT:
+                    continue
+                try:
+                    data = loads(msg.data)
+                except Exception:
+                    continue
+                await self._client_op(cl, data)
+        finally:
+            self.clients.discard(cl)
+        return ws
+
+    async def _client_op(self, cl: Client, d: dict) -> None:
+        op = d.get("op")
+        if op == "scanner":
+            m, w = d.get("market"), d.get("window", "5m")
+            cl.scanner = (m, w) if m in self.collectors and w in WINDOWS else None
+        elif op == "focus":
+            m, s = d.get("market"), (d.get("symbol") or "").upper()
+            col = self.collectors.get(m)
+            if not col or not s:
+                cl.focus = None
+                return
+            if s not in col.flows:
+                await cl.send({"type": "focus", "market": m, "symbol": s, "error": "Symbol not in the tracked top list"})
+                return
+            ok = col.books.ensure(s)
+            cl.focus = (m, s)
+            cl.focus_last_trade = 0
+            cl.focus_last_sec = 0
+            f = col.flows[s]
+            await cl.send({
+                "type": "focus_init", "market": m, "symbol": s, "full_book": ok,
+                "heatmap": col.books.heatmap(s, self.cfg.heatmap_history_sec),
+                "cvd": f.cvd_series(900),
+                "trades": list(f.recent_trades),
+            })
+            if f.recent_trades:
+                cl.focus_last_trade = f.recent_trades[-1][0]
+        elif op == "metals":
+            cl.metals = bool(d.get("on", True))
+            if cl.metals:
+                await cl.send({"type": "metals", **self.metals_view()})
+
+    # ---------- MT5 bridge ingest ----------
+    async def mt5_ingest(self, request: web.Request) -> web.WebSocketResponse:
+        token = request.query.get("token", "") or request.headers.get("X-Bridge-Token", "")
+        if not self.cfg.mt5_token or not hmac.compare_digest(token, self.cfg.mt5_token):
+            raise web.HTTPUnauthorized(text="bad or missing MT5_BRIDGE_TOKEN")
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4 << 20)
+        await ws.prepare(request)
+        self.metals.bridge_connected = True
+        log.info("MT5 bridge connected from %s", request.remote)
+        try:
+            async for msg in ws:
+                if msg.type == aiohttp.WSMsgType.TEXT:
+                    try:
+                        self.metals.handle(loads(msg.data))
+                    except Exception:
+                        log.exception("bad MT5 message")
+        finally:
+            self.metals.bridge_connected = False
+            log.info("MT5 bridge disconnected")
+        return ws
+
+    # ---------- REST ----------
+    async def health(self, request: web.Request) -> web.Response:
+        return web.json_response({
+            "ok": self.universe_error is None and bool(self.universe_loaded_at),
+            "version": VERSION,
+            "uptime_sec": round(time.time() - self.started),
+            "universe_error": self.universe_error,
+            "clients": len(self.clients),
+            "markets": {m: c.stats() for m, c in self.collectors.items()},
+            "mt5_bridge": self.metals.bridge_connected,
+            "telegram_alerts": self.alerter.enabled,
+        }, dumps=dumps)
+
+    async def scanner(self, request: web.Request) -> web.Response:
+        m = request.query.get("market", "spot")
+        w = request.query.get("window", "5m")
+        col = self.collectors.get(m)
+        if not col or w not in WINDOWS:
+            raise web.HTTPBadRequest(text="market must be spot|futures, window one of " + ",".join(WINDOWS))
+        rows = col.scanner_rows(w)
+        sort = request.query.get("sort", "score")
+        rev = request.query.get("order", "desc") == "desc"
+        rows.sort(key=lambda r: (r.get(sort) or 0) if not isinstance(r.get(sort), str) else 0, reverse=rev)
+        limit = int(request.query.get("limit", "200"))
+        return web.json_response({"market": m, "window": w, "rows": rows[:limit], "ts": now_ms()}, dumps=dumps)
+
+    async def symbol(self, request: web.Request) -> web.Response:
+        col = self.collectors.get(request.match_info["market"])
+        sym = request.match_info["symbol"].upper()
+        d = col.symbol_detail(sym) if col else None
+        if d is None:
+            raise web.HTTPNotFound(text="symbol not tracked")
+        return web.json_response(d, dumps=dumps)
+
+    async def heatmap(self, request: web.Request) -> web.Response:
+        col = self.collectors.get(request.match_info["market"])
+        sym = request.match_info["symbol"].upper()
+        if not col:
+            raise web.HTTPNotFound()
+        secs = min(int(request.query.get("seconds", "600")), self.cfg.heatmap_history_sec)
+        return web.json_response({"symbol": sym, "frames": col.books.heatmap(sym, secs)}, dumps=dumps)
+
+    async def whales_api(self, request: web.Request) -> web.Response:
+        limit = int(request.query.get("limit", "100"))
+        return web.json_response({"items": list(self.whales)[-limit:]}, dumps=dumps)
+
+    async def metals_api(self, request: web.Request) -> web.Response:
+        return web.json_response(self.metals_view(), dumps=dumps)
+
+
+@web.middleware
+async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
+    resp = await handler(request)
+    if request.path.startswith("/api/"):
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+
+FR_KEY: "web.AppKey[FlowRadar]" = web.AppKey("flowradar")
+
+
+def build_app(cfg: Settings = settings) -> web.Application:
+    app = web.Application(middlewares=[cors])
+    fr = FlowRadar(cfg)
+    app[FR_KEY] = fr
+    app.on_startup.append(fr.startup)
+    app.on_cleanup.append(fr.cleanup)
+    app.router.add_get("/api/health", fr.health)
+    app.router.add_get("/api/scanner", fr.scanner)
+    app.router.add_get("/api/symbol/{market}/{symbol}", fr.symbol)
+    app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)
+    app.router.add_get("/api/whales", fr.whales_api)
+    app.router.add_get("/api/metals", fr.metals_api)
+    app.router.add_get("/ws", fr.ws_handler)
+    app.router.add_get("/ingest/mt5", fr.mt5_ingest)
+
+    dist = Path(cfg.web_dist)
+    if (dist / "index.html").is_file():
+        index = dist / "index.html"
+        if (dist / "assets").is_dir():
+            app.router.add_static("/assets", dist / "assets", append_version=False)
+
+        async def spa(request: web.Request) -> web.StreamResponse:
+            rel = request.match_info.get("tail", "")
+            candidate = (dist / rel).resolve()
+            if rel and candidate.is_file() and dist.resolve() in candidate.parents:
+                return web.FileResponse(candidate)
+            return web.FileResponse(index)
+
+        app.router.add_get("/{tail:.*}", spa)
+    else:
+        log.warning("Web app not built (%s missing). API still works. Run: cd web && npm install && npm run build", dist / "index.html")
+    return app
+
+
+def main() -> None:
+    setup_logging(settings.log_level)
+    if not settings.mt5_token:
+        log.warning("MT5_BRIDGE_TOKEN is empty - the MT5 bridge endpoint is disabled")
+    web.run_app(build_app(settings), host=settings.host, port=settings.port, access_log=None)
+
+
+if __name__ == "__main__":
+    main()

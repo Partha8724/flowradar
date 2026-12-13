@@ -1,0 +1,129 @@
+export type Market = "spot" | "futures";
+export type WindowKey = "1m" | "5m" | "15m" | "1h";
+export type Signal = "HEAVY_BUY" | "BUYING" | "NEUTRAL" | "SELLING" | "HEAVY_SELL";
+
+export interface Wall {
+  price: number;
+  usd: number;
+  dist_pct: number;
+  is_wall: boolean;
+}
+
+export interface BookSummary {
+  bid?: number;
+  ask?: number;
+  spread_pct?: number;
+  bid_usd?: number;
+  ask_usd?: number;
+  imbalance?: number;
+  bid_wall?: Wall;
+  ask_wall?: Wall;
+}
+
+export interface WindowStats {
+  buy_usd: number;
+  sell_usd: number;
+  delta_usd: number;
+  delta_ratio: number;
+  buy_pct: number;
+  spike: number;
+  trades: number;
+  whale_buys: number;
+  whale_sells: number;
+  whale_buy_usd: number;
+  whale_sell_usd: number;
+  signal: Signal;
+  score: number;
+}
+
+export interface ScannerRow extends WindowStats {
+  symbol: string;
+  base: string;
+  price: number;
+  chg24h: number;
+  vol24h: number;
+  book: BookSummary;
+  has_full_book: boolean;
+}
+
+export interface WhaleEvent {
+  market: Market;
+  symbol: string;
+  side: "BUY" | "SELL";
+  price: number;
+  qty: number;
+  usd: number;
+  time: number;
+  threshold: number;
+}
+
+export type Level = [number, number];
+export type Trade = [number, number, number, boolean, number]; // time, price, qty, isBuy, usd
+
+export interface SymbolDetail {
+  market: Market;
+  symbol: string;
+  price: number;
+  chg24h: number;
+  vol24h: number;
+  cvd: number;
+  windows: Record<WindowKey, WindowStats>;
+  whale_threshold: number;
+  book_summary: BookSummary;
+  tick_size: number;
+  book: { bids: Level[]; asks: Level[]; full: boolean; update_id: number } | null;
+}
+
+export interface FocusMsg {
+  type: "focus";
+  market: Market;
+  symbol: string;
+  detail?: SymbolDetail;
+  trades?: Trade[];
+  cvd?: [number, number, number][];
+  error?: string;
+}
+
+export interface FocusInitMsg {
+  type: "focus_init";
+  market: Market;
+  symbol: string;
+  full_book: boolean;
+  heatmap: [number, number[], number[]][]; // sec, flat bids [p,q,p,q...], flat asks
+  cvd: [number, number, number][];
+  trades: Trade[];
+}
+
+export interface MT5View {
+  symbol: string;
+  broker_symbol: string;
+  bid: number;
+  ask: number;
+  mid: number;
+  spread: number | null;
+  last_tick_age_sec: number | null;
+  ticks_1m: number;
+  tick_activity: number | null;
+  broker_buy_ticks: number;
+  broker_sell_ticks: number;
+  book: { bids: Level[]; asks: Level[] } | null;
+  series: [number, number][];
+}
+
+export interface MetalsPair {
+  mt5: string;
+  binance: string;
+  binance_price?: number;
+  binance_flow?: Record<WindowKey, WindowStats>;
+  binance_book?: BookSummary;
+  basis?: number;
+  basis_pct?: number;
+}
+
+export interface MetalsMsg {
+  bridge_connected: boolean;
+  bridge_info: { broker?: string; server?: string };
+  last_seen_sec: number | null;
+  symbols: Record<string, MT5View>;
+  pairs: MetalsPair[];
+}

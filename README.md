@@ -1,0 +1,117 @@
+# FlowRadar — real-time crypto & gold order flow
+
+FlowRadar shows **who is buying and who is selling right now** across the Binance top 100 coins, plus gold and silver:
+
+- **Scanner** — the top 100 USDT coins (spot and futures), ranked by live buy/sell pressure: net delta, buy %, volume vs normal, whale trades, order-book imbalance and the biggest wall. A "Heavy buying / Heavy selling" tag flags coins where strong one-sided flow and a volume spike happen together.
+- **Coin view** — order-book **heatmap** (big resting orders show as bright bands, aggressive trades as bubbles), live **order book ladder**, **trade tape** with whale trades highlighted, and **price + cumulative delta** chart.
+- **Whales** — every single trade above a coin's whale size, as it happens.
+- **Gold & Silver** — your MT5 broker's live XAUUSD / XAGUSD price next to real exchange order flow from Binance's XAUUSDT / XAGUSDT perpetuals, with the price difference between them.
+- **Telegram alerts** (optional) — very large trades and new heavy buying/selling signals.
+- **Installable web app** — works on desktop and phone (Add to Home Screen).
+
+All data is live from Binance's public market feeds and your MT5 broker. There is no demo or simulated mode.
+
+![architecture](docs/architecture.svg)
+
+## How it works
+
+| Piece | What it does |
+|---|---|
+| `backend/flowradar/universe.py` | Every hour picks the top 100 USDT pairs by 24h volume (stablecoins and leveraged tokens removed), separately for spot and USD-M futures, and always adds XAUUSDT / XAGUSDT. |
+| `backend/flowradar/streams.py` | Resilient Binance WebSocket connections: ≤100 streams per connection, auto-reconnect with backoff, rotation before Binance's 24h cut-off, control messages throttled under Binance's 5 msg/s limit. |
+| `backend/flowradar/engine.py` | Turns every `aggTrade` into per-second buy/sell buckets → rolling 1m / 5m / 15m / 1h delta, buy %, volume spike, whale counts and CVD. |
+| `backend/flowradar/orderbook.py` | Full local order books synced exactly as Binance documents (snapshot + diff stream, sequence checks, automatic resync). Used for the heatmap and ladder. |
+| `backend/flowradar/collector.py` | Runs everything for one market: scanner streams (`aggTrade` + `depth20`) for 100 coins, full books for a few "focus" coins (more open on demand), heatmap history. |
+| `backend/flowradar/server.py` | REST API + one WebSocket that pushes live data to the web app, plus the MT5 ingest endpoint. Serves the built web app. |
+| `mt5_bridge/bridge.py` | Runs on Windows next to MetaTrader 5 and streams XAUUSD / XAGUSD ticks (and depth, if your broker has it) to the server. |
+| `web/` | React + Vite dashboard (scanner, coin view with canvas heatmap, whales, metals). |
+
+### What the numbers mean
+
+- **Delta** = aggressive buy volume − aggressive sell volume (market orders). Binance marks each trade with who was the taker, so this is exact for Binance.
+- **Volume vs normal** = volume in the window ÷ the coin's average volume for the same length of time over the last 24h.
+- **Whale trade** = one taker order bigger than `0.02% × 24h volume`, kept between $25K and $500K (all configurable).
+- **Heavy buying** = net buys ≥ 30% of the window's volume **and** volume ≥ 2× normal (configurable).
+- **Book imbalance** = bid size vs ask size in the top 20 levels. **Wall** = a level at least 5× the median level size.
+
+### Honest limits
+
+- It shows Binance only. Other exchanges see different flow. (Adding Bybit/OKX is a natural next step; the engine is exchange-agnostic.)
+- Resting orders can be pulled before they fill (spoofing), so walls are information, not promises.
+- MT5 gold/silver "volume" is your broker's tick count, not traded volume — that is why real order flow for metals comes from Binance's XAU/XAG perps. Real-time COMEX GC/SI data needs a paid CME feed.
+- Order flow describes what traders did; it does not predict price. Nothing here is financial advice.
+
+## Quick start (local)
+
+Needs Python 3.11+ and Node 20+.
+
+```bash
+git clone https://github.com/Partha8724/flowradar.git
+cd flowradar
+cp .env.example .env            # edit MT5_BRIDGE_TOKEN if you'll use MT5
+
+# web app
+cd web && npm install && npm run build && cd ..
+
+# server
+cd backend
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m flowradar
+```
+
+Open http://localhost:8080. The scanner fills within a few seconds; heatmaps fill as history builds.
+
+During web development run `npm run dev` in `web/` (http://localhost:5173, proxied to the server on :8080).
+
+## Deploy on a VPS
+
+Binance must be reachable from the server, and **api.binance.com blocks some regions (for example the USA)**. A VPS in Singapore or Tokyo is close to Binance's servers and works well. 2 vCPU / 2 GB RAM is enough for the default settings.
+
+```bash
+git clone https://github.com/Partha8724/flowradar.git && cd flowradar
+cp .env.example .env && nano .env
+docker compose up -d --build
+docker compose logs -f
+```
+
+For HTTPS with your own domain, use the included `deploy/Caddyfile` (automatic certificates). Without Docker, see `deploy/flowradar.service`.
+
+### Gold & silver from MT5
+
+On a Windows PC or Windows VPS with MetaTrader 5 open and logged in, follow [`mt5_bridge/README.md`](mt5_bridge/README.md). Set the same token in both `.env` files.
+
+### Telegram alerts
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. Send your bot a message, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` to find your chat id.
+3. Put both in `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) and restart.
+
+## API
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/health` | Status of every Binance connection and the MT5 bridge |
+| `GET /api/scanner?market=spot\|futures&window=1m\|5m\|15m\|1h&sort=score` | Scanner rows |
+| `GET /api/symbol/{market}/{SYMBOL}` | Full detail incl. order book (if synced) |
+| `GET /api/heatmap/{market}/{SYMBOL}?seconds=600` | Heatmap history |
+| `GET /api/whales?limit=100` | Recent whale trades |
+| `GET /api/metals` | MT5 + Binance metals view |
+| `WS /ws` | Live push. Send `{"op":"scanner","market":"futures","window":"5m"}`, `{"op":"focus","market":"spot","symbol":"BTCUSDT"}`, `{"op":"metals","on":true}` |
+| `WS /ingest/mt5?token=…` | Used by the MT5 bridge |
+
+## Tests
+
+```bash
+cd backend && pip install -r requirements-dev.txt && python -m pytest -q
+```
+
+The tests cover order-book sync rules (spot and futures), the delta/whale/spike engine, coin selection, and an end-to-end run of the whole server against a local stand-in that speaks Binance's message formats. GitHub Actions runs them, builds the web app and builds the Docker image on every push.
+
+## Roadmap
+
+- Bybit and OKX feeds, combined into one view
+- Futures extras: open interest, funding, liquidations
+- History storage (TimescaleDB) and replay
+- User accounts, custom alerts per user, paid plan
+- Native mobile app (the current web app already installs on phones)

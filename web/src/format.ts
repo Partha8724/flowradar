@@ -1,0 +1,34 @@
+export function usd(v: number | undefined | null, sign = false): string {
+  if (v === undefined || v === null || Number.isNaN(v)) return "—";
+  const s = sign && v > 0 ? "+" : v < 0 ? "−" : "";
+  const a = Math.abs(v);
+  let out: string;
+  if (a >= 1e9) out = (a / 1e9).toFixed(2) + "B";
+  else if (a >= 1e6) out = (a / 1e6).toFixed(2) + "M";
+  else if (a >= 1e3) out = (a / 1e3).toFixed(1) + "K";
+  else out = a.toFixed(0);
+  return `${s}$${out}`;
+}
+
+export function price(v: number | undefined | null): string {
+  if (v === undefined || v === null || !v) return "—";
+  const a = Math.abs(v);
+  const d = a >= 1000 ? 2 : a >= 10 ? 3 : a >= 1 ? 4 : a >= 0.01 ? 5 : 8;
+  return v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+export function pct(v: number | undefined | null, digits = 2): string {
+  if (v === undefined || v === null || Number.isNaN(v)) return "—";
+  return `${v > 0 ? "+" : ""}${v.toFixed(digits)}%`;
+}
+
+export function time(ms: number): string {
+  return new Date(ms).toLocaleTimeString("en-GB", { hour12: false });
+}
+
+export function qty(v: number): string {
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(2) + "K";
+  if (v >= 1) return v.toFixed(3);
+  return v.toPrecision(3);
+}

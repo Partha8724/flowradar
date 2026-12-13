@@ -1,0 +1,51 @@
+"""Small REST client for Binance public endpoints with rate-limit respect."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+import aiohttp
+
+from .util import loads
+
+log = logging.getLogger("flowradar.rest")
+
+
+class BinanceREST:
+    """Respects Binance's 429 / 418 responses and used-weight headers."""
+
+    def __init__(self, session: aiohttp.ClientSession, base_url: str, weight_soft_limit: int = 4000):
+        self.session = session
+        self.base = base_url.rstrip("/")
+        self.weight_soft_limit = weight_soft_limit
+        self._lock = asyncio.Lock()
+        self.used_weight = 0
+
+    async def get(self, path: str, params: dict[str, Any] | None = None, retries: int = 5) -> Any:
+        delay = 1.0
+        for attempt in range(retries):
+            async with self._lock:
+                if self.used_weight > self.weight_soft_limit:
+                    log.warning("REST weight %s near limit on %s, pausing 15s", self.used_weight, self.base)
+                    await asyncio.sleep(15)
+                    self.used_weight = 0
+            try:
+                async with self.session.get(self.base + path, params=params, timeout=aiohttp.ClientTimeout(total=20)) as r:
+                    w = r.headers.get("X-MBX-USED-WEIGHT-1M") or r.headers.get("X-MBX-USED-WEIGHT-1m")
+                    if w and w.isdigit():
+                        self.used_weight = int(w)
+                    if r.status in (418, 429):
+                        retry_after = int(r.headers.get("Retry-After", "30"))
+                        log.error("Binance rate limit (%s) on %s, waiting %ss", r.status, path, retry_after)
+                        await asyncio.sleep(retry_after)
+                        continue
+                    if r.status >= 500:
+                        raise aiohttp.ClientResponseError(r.request_info, r.history, status=r.status)
+                    r.raise_for_status()
+                    return loads(await r.read())
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                log.warning("GET %s%s failed (%s), attempt %d", self.base, path, e, attempt + 1)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 30)
+        raise RuntimeError(f"GET {self.base}{path} failed after {retries} attempts")

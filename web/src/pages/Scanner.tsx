@@ -1,0 +1,194 @@
+import { useEffect, useMemo, useState } from "react";
+import { live, useLive } from "../store";
+import { pct, price, usd } from "../format";
+import SignalTag, { DeltaBar } from "../components/SignalTag";
+import type { Market, ScannerRow, Signal, WindowKey } from "../types";
+
+type SortKey = "score" | "delta_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol";
+
+const WINDOWS: WindowKey[] = ["1m", "5m", "15m", "1h"];
+
+function load<T>(k: string, d: T): T {
+  try {
+    const v = localStorage.getItem(k);
+    return v ? (JSON.parse(v) as T) : d;
+  } catch {
+    return d;
+  }
+}
+function save(k: string, v: unknown) {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+export default function Scanner() {
+  const markets = useLive((s) => s.markets);
+  const scanner = useLive((s) => s.scanner);
+  const [market, setMarket] = useState<Market>(() => load("fr.market", "futures"));
+  const [win, setWin] = useState<WindowKey>(() => load("fr.window", "5m"));
+  const [sort, setSort] = useState<SortKey>("score");
+  const [desc, setDesc] = useState(true);
+  const [q, setQ] = useState("");
+  const [only, setOnly] = useState<Signal | "ALL">("ALL");
+
+  const effMarket: Market = markets.length && !markets.includes(market) ? markets[0] : market;
+
+  useEffect(() => {
+    live.watchScanner(effMarket, win);
+    save("fr.market", effMarket);
+    save("fr.window", win);
+    return () => live.watchScanner(null);
+  }, [effMarket, win]);
+
+  const rows: ScannerRow[] = scanner && scanner.market === effMarket && scanner.window === win ? scanner.rows : [];
+
+  const sorted = useMemo(() => {
+    const key = (r: ScannerRow): number | string => {
+      switch (sort) {
+        case "whales":
+          return r.whale_buy_usd - r.whale_sell_usd;
+        case "imbalance":
+          return r.book?.imbalance ?? 0;
+        case "symbol":
+          return r.symbol;
+        default:
+          return r[sort];
+      }
+    };
+    const f = q.trim().toUpperCase();
+    return rows
+      .filter((r) => (!f || r.symbol.includes(f)) && (only === "ALL" || r.signal === only))
+      .sort((a, b) => {
+        const x = key(a), y = key(b);
+        const c = typeof x === "string" ? String(x).localeCompare(String(y)) : (x as number) - (y as number);
+        return desc ? -c : c;
+      });
+  }, [rows, sort, desc, q, only]);
+
+  const topBuy = useMemo(() => rows.filter((r) => r.delta_usd > 0).sort((a, b) => b.score - a.score).slice(0, 5), [rows]);
+  const topSell = useMemo(() => rows.filter((r) => r.delta_usd < 0).sort((a, b) => a.score - b.score).slice(0, 5), [rows]);
+  const totals = useMemo(() => {
+    let buy = 0, sell = 0;
+    rows.forEach((r) => { buy += r.buy_usd; sell += r.sell_usd; });
+    return { buy, sell };
+  }, [rows]);
+
+  const head = (k: SortKey, label: string, cls = "") => (
+    <th className={`${cls} sortable ${sort === k ? "sorted" : ""}`} onClick={() => (sort === k ? setDesc(!desc) : (setSort(k), setDesc(true)))}>
+      {label}
+      {sort === k ? (desc ? " ▾" : " ▴") : ""}
+    </th>
+  );
+
+  return (
+    <div className="page">
+      <div className="toolbar">
+        <div className="seg">
+          {(["spot", "futures"] as Market[]).map((m) => (
+            <button key={m} className={effMarket === m ? "on" : ""} disabled={markets.length > 0 && !markets.includes(m)} onClick={() => setMarket(m)}>
+              {m === "spot" ? "Spot" : "Futures"}
+            </button>
+          ))}
+        </div>
+        <div className="seg">
+          {WINDOWS.map((w) => (
+            <button key={w} className={win === w ? "on" : ""} onClick={() => setWin(w)}>{w}</button>
+          ))}
+        </div>
+        <input className="search" placeholder="Search coin…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select value={only} onChange={(e) => setOnly(e.target.value as Signal | "ALL")}>
+          <option value="ALL">All signals</option>
+          <option value="HEAVY_BUY">Heavy buying</option>
+          <option value="BUYING">Buying</option>
+          <option value="SELLING">Selling</option>
+          <option value="HEAVY_SELL">Heavy selling</option>
+        </select>
+        <span className="muted small">
+          {rows.length} coins · {win} market flow: <b className="up">{usd(totals.buy)}</b> bought / <b className="down">{usd(totals.sell)}</b> sold
+        </span>
+      </div>
+
+      <div className="cards2">
+        <Leaders title={`Heaviest buying · ${win}`} rows={topBuy} market={effMarket} side="buy" />
+        <Leaders title={`Heaviest selling · ${win}`} rows={topSell} market={effMarket} side="sell" />
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="empty">Waiting for live data from Binance… (the first numbers appear a few seconds after the server starts)</div>
+      ) : (
+        <div className="tablewrap">
+          <table className="grid">
+            <thead>
+              <tr>
+                {head("symbol", "Coin", "left")}
+                <th>Price</th>
+                {head("chg24h", "24h")}
+                {head("delta_usd", `Delta ${win}`)}
+                <th>Buy / sell</th>
+                {head("spike", "Volume vs normal")}
+                {head("whales", "Whales B/S")}
+                {head("imbalance", "Book")}
+                <th>Biggest wall</th>
+                {head("score", "Signal")}
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((r) => (
+                <tr key={r.symbol} onClick={() => (location.hash = `#/coin/${effMarket}/${r.symbol}`)}>
+                  <td className="left">
+                    <b>{r.base}</b>
+                    <span className="muted">/USDT</span>
+                    {r.has_full_book && <span className="pill" title="Full order book + heatmap available">L2</span>}
+                  </td>
+                  <td className="num">{price(r.price)}</td>
+                  <td className={`num ${r.chg24h >= 0 ? "up" : "down"}`}>{pct(r.chg24h)}</td>
+                  <td className={`num ${r.delta_usd >= 0 ? "up" : "down"}`}>{usd(r.delta_usd, true)}</td>
+                  <td><DeltaBar buyPct={r.buy_pct} /></td>
+                  <td className={`num ${r.spike >= 2 ? "hot" : ""}`}>{r.spike ? `×${r.spike.toFixed(1)}` : "—"}</td>
+                  <td className="num">
+                    <span className="up">{r.whale_buys}</span> / <span className="down">{r.whale_sells}</span>
+                  </td>
+                  <td className={`num ${(r.book?.imbalance ?? 0) >= 0 ? "up" : "down"}`}>{r.book?.imbalance !== undefined ? pct(r.book.imbalance * 100, 0) : "—"}</td>
+                  <td className="num small">
+                    {r.book?.bid_wall && r.book?.ask_wall
+                      ? (r.book.bid_wall.usd >= r.book.ask_wall.usd
+                          ? <span className="up">{usd(r.book.bid_wall.usd)} bid @ {price(r.book.bid_wall.price)}</span>
+                          : <span className="down">{usd(r.book.ask_wall.usd)} ask @ {price(r.book.ask_wall.price)}</span>)
+                      : "—"}
+                  </td>
+                  <td><SignalTag s={r.signal} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small explain">
+        <b>Delta</b> = aggressive buy volume minus aggressive sell volume (market orders that hit the book). <b>Volume vs normal</b> compares this window with the
+        coin's average for the same length of time over the last 24h. <b>Book</b> = bid vs ask size in the top 20 levels. <b>Whales</b> = single trades
+        above the coin's size threshold.
+      </p>
+    </div>
+  );
+}
+
+function Leaders({ title, rows, market, side }: { title: string; rows: ScannerRow[]; market: Market; side: "buy" | "sell" }) {
+  return (
+    <section className="card">
+      <h3 className={side === "buy" ? "up" : "down"}>{title}</h3>
+      {rows.length === 0 && <div className="muted small">No clear {side === "buy" ? "buying" : "selling"} right now</div>}
+      {rows.map((r) => (
+        <a key={r.symbol} className="leader" href={`#/coin/${market}/${r.symbol}`}>
+          <b>{r.base}</b>
+          <span className={side === "buy" ? "up" : "down"}>{usd(r.delta_usd, true)}</span>
+          <span className="muted">×{r.spike.toFixed(1)} vol</span>
+          <span className="muted">{r.buy_pct.toFixed(0)}% buys</span>
+          <SignalTag s={r.signal} />
+        </a>
+      ))}
+    </section>
+  );
+}

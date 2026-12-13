@@ -1,0 +1,99 @@
+"""All settings come from environment variables (or a .env file) so nothing is hard-coded."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _load_dotenv() -> None:
+    """Tiny .env loader (no extra dependency). Existing env vars win."""
+    for candidate in (Path.cwd() / ".env", Path(__file__).resolve().parents[2] / ".env"):
+        if candidate.is_file():
+            for raw in candidate.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                val = val.split(" #", 1)[0]  # allow trailing comments
+                os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+            break
+
+
+_load_dotenv()
+
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+def _env_int(name: str, default: int) -> int:
+    return int(_env(name, str(default)))
+
+
+def _env_float(name: str, default: float) -> float:
+    return float(_env(name, str(default)))
+
+
+def _env_list(name: str, default: str) -> list[str]:
+    return [s.strip().upper() for s in _env(name, default).split(",") if s.strip()]
+
+
+@dataclass
+class Settings:
+    # --- server ---
+    host: str = field(default_factory=lambda: _env("HOST", "0.0.0.0"))
+    port: int = field(default_factory=lambda: _env_int("PORT", 8080))
+    web_dist: str = field(default_factory=lambda: _env("WEB_DIST", str(Path(__file__).resolve().parents[2] / "web" / "dist")))
+    log_level: str = field(default_factory=lambda: _env("LOG_LEVEL", "INFO"))
+
+    # --- Binance endpoints (public market data, no API key needed) ---
+    spot_rest: str = field(default_factory=lambda: _env("SPOT_REST", "https://api.binance.com"))
+    spot_ws: str = field(default_factory=lambda: _env("SPOT_WS", "wss://stream.binance.com:9443"))
+    futures_rest: str = field(default_factory=lambda: _env("FUTURES_REST", "https://fapi.binance.com"))
+    # USD-M futures uses routed endpoints: depth streams on /public, trades & tickers on /market
+    futures_ws_public: str = field(default_factory=lambda: _env("FUTURES_WS_PUBLIC", "wss://fstream.binance.com/public"))
+    futures_ws_market: str = field(default_factory=lambda: _env("FUTURES_WS_MARKET", "wss://fstream.binance.com/market"))
+
+    # --- universe ---
+    top_n: int = field(default_factory=lambda: _env_int("TOP_N", 100))
+    enable_spot: bool = field(default_factory=lambda: _env("ENABLE_SPOT", "1") == "1")
+    enable_futures: bool = field(default_factory=lambda: _env("ENABLE_FUTURES", "1") == "1")
+    universe_refresh_sec: int = field(default_factory=lambda: _env_int("UNIVERSE_REFRESH_SEC", 3600))
+    futures_extra: list[str] = field(default_factory=lambda: _env_list("FUTURES_EXTRA_SYMBOLS", "XAUUSDT,XAGUSDT"))
+    streams_per_connection: int = field(default_factory=lambda: _env_int("STREAMS_PER_CONNECTION", 100))
+    # depth20 snapshot speed for the scanner: "1000ms" (light) or "100ms" (heavy)
+    scanner_depth_speed: str = field(default_factory=lambda: _env("SCANNER_DEPTH_SPEED", "1000ms"))
+
+    # --- full order books (heatmap / ladder) ---
+    focus_spot: list[str] = field(default_factory=lambda: _env_list("FOCUS_SPOT", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT"))
+    focus_futures: list[str] = field(default_factory=lambda: _env_list("FOCUS_FUTURES", "BTCUSDT,ETHUSDT,XAUUSDT,XAGUSDT"))
+    max_focus_per_market: int = field(default_factory=lambda: _env_int("MAX_FOCUS_PER_MARKET", 10))
+    snapshot_limit: int = field(default_factory=lambda: _env_int("SNAPSHOT_LIMIT", 1000))
+    heatmap_history_sec: int = field(default_factory=lambda: _env_int("HEATMAP_HISTORY_SEC", 900))
+    heatmap_levels: int = field(default_factory=lambda: _env_int("HEATMAP_LEVELS", 150))
+
+    # --- whale / signal logic ---
+    whale_fraction: float = field(default_factory=lambda: _env_float("WHALE_FRACTION", 0.0002))
+    whale_min_usd: float = field(default_factory=lambda: _env_float("WHALE_MIN_USD", 25_000))
+    whale_max_usd: float = field(default_factory=lambda: _env_float("WHALE_MAX_USD", 500_000))
+    heavy_delta_ratio: float = field(default_factory=lambda: _env_float("HEAVY_DELTA_RATIO", 0.30))
+    heavy_spike: float = field(default_factory=lambda: _env_float("HEAVY_SPIKE", 2.0))
+    lean_delta_ratio: float = field(default_factory=lambda: _env_float("LEAN_DELTA_RATIO", 0.15))
+    wall_multiple: float = field(default_factory=lambda: _env_float("WALL_MULTIPLE", 5.0))
+
+    # --- alerts (optional) ---
+    telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN", ""))
+    telegram_chat_id: str = field(default_factory=lambda: _env("TELEGRAM_CHAT_ID", ""))
+    alert_whale_usd: float = field(default_factory=lambda: _env_float("ALERT_WHALE_USD", 1_000_000))
+    alert_cooldown_sec: int = field(default_factory=lambda: _env_int("ALERT_COOLDOWN_SEC", 900))
+
+    # --- MT5 bridge ---
+    mt5_token: str = field(default_factory=lambda: _env("MT5_BRIDGE_TOKEN", ""))
+    # MT5 symbol -> Binance futures symbol used for the basis comparison
+    mt5_pairs: dict[str, str] = field(default_factory=lambda: {
+        k: v for k, v in (p.split(":") for p in _env_list("MT5_PAIRS", "XAUUSD:XAUUSDT,XAGUSD:XAGUSDT"))
+    })
+
+
+settings = Settings()

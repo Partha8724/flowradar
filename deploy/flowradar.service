@@ -1,0 +1,17 @@
+# systemd unit for running FlowRadar without Docker.
+# Install: sudo cp deploy/flowradar.service /etc/systemd/system/ && sudo systemctl enable --now flowradar
+[Unit]
+Description=FlowRadar real-time order flow server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=flowradar
+WorkingDirectory=/opt/flowradar/backend
+EnvironmentFile=/opt/flowradar/.env
+ExecStart=/opt/flowradar/.venv/bin/python -m flowradar
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
