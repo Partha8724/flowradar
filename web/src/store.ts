@@ -14,6 +14,17 @@ interface State {
 
 type FocusListener = (m: FocusMsg | FocusInitMsg) => void;
 
+/**
+ * Where the FlowRadar server is. Same host by default (server serves the web app).
+ * When the web app is hosted separately (e.g. Vercel), set VITE_SERVER_URL=https://api.yourdomain.com
+ */
+function serverWsUrl(): string {
+  const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
+  if (configured) return configured.replace(/^http/, "ws").replace(/\/$/, "") + "/ws";
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${location.host}/ws`;
+}
+
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
   state: State = { status: "connecting", markets: [], scanner: null, whales: [], metals: null, lastMessageAt: 0 };
@@ -24,8 +35,7 @@ class LiveStore {
   private retry = 1000;
 
   connect() {
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    const ws = new WebSocket(serverWsUrl());
     this.ws = ws;
     this.set({ status: "connecting" });
     ws.onopen = () => {

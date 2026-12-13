@@ -77,6 +77,16 @@ docker compose logs -f
 
 For HTTPS with your own domain, use the included `deploy/Caddyfile` (automatic certificates). Without Docker, see `deploy/flowradar.service`.
 
+### Web app on Vercel (optional)
+
+The server must run 24/7 on a VPS (it holds live Binance connections), but the web app can be hosted on Vercel:
+
+1. Put the server behind HTTPS on its own domain, e.g. `https://api.yourdomain.com` (see `deploy/Caddyfile`).
+2. On vercel.com → **Add New → Project** → import this GitHub repo.
+3. Set **Root Directory** to `web`.
+4. Add the environment variable `VITE_SERVER_URL` = `https://api.yourdomain.com`.
+5. Deploy. Every push to `main` redeploys automatically.
+
 ### Gold & silver from MT5
 
 On a Windows PC or Windows VPS with MetaTrader 5 open and logged in, follow [`mt5_bridge/README.md`](mt5_bridge/README.md). Set the same token in both `.env` files.
