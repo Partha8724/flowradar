@@ -147,7 +147,7 @@ class Settings:
     bot_max_leverage: int = field(default_factory=lambda: _env_int("BOT_MAX_LEVERAGE", 5))
     bot_leverage: int = field(default_factory=lambda: _env_int("BOT_LEVERAGE", 2))
     bot_max_open: int = field(default_factory=lambda: _env_int("BOT_MAX_OPEN", 3))
-    bot_confidence: float = field(default_factory=lambda: _env_float("BOT_CONFIDENCE", 0.62))
+    bot_confidence: float = field(default_factory=lambda: _env_float("BOT_CONFIDENCE", 0.55))
     bot_tp_bps: float = field(default_factory=lambda: _env_float("BOT_TP_BPS", 40))
     bot_sl_bps: float = field(default_factory=lambda: _env_float("BOT_SL_BPS", 25))
     bot_max_hold_sec: int = field(default_factory=lambda: _env_int("BOT_MAX_HOLD_SEC", 600))
@@ -155,7 +155,12 @@ class Settings:
     bot_sample_sec: int = field(default_factory=lambda: _env_int("BOT_SAMPLE_SEC", 5))
     bot_min_samples: int = field(default_factory=lambda: _env_int("BOT_MIN_SAMPLES", 500))
     bot_min_move_bps: float = field(default_factory=lambda: _env_float("BOT_MIN_MOVE_BPS", 2))
-    bot_fee_bps: float = field(default_factory=lambda: _env_float("BOT_FEE_BPS", 5))
+    bot_fee_bps: float = field(default_factory=lambda: _env_float("BOT_FEE_BPS", 5))  # taker fee per side
+    bot_maker_fee_bps: float = field(default_factory=lambda: _env_float("BOT_MAKER_FEE_BPS", 2))
+    bot_entry: str = field(default_factory=lambda: _env("BOT_ENTRY", "maker").lower())  # maker (limit, post-only) | market
+    bot_maker_wait_sec: int = field(default_factory=lambda: _env_int("BOT_MAKER_WAIT_SEC", 20))
+    bot_min_tp_bps: float = field(default_factory=lambda: _env_float("BOT_MIN_TP_BPS", 20))
+    bot_min_ev_bps: float = field(default_factory=lambda: _env_float("BOT_MIN_EV_BPS", 3))
     bot_mistake_weight: float = field(default_factory=lambda: _env_float("BOT_MISTAKE_WEIGHT", 3))
     bot_pause_after_losses: int = field(default_factory=lambda: _env_int("BOT_PAUSE_AFTER_LOSSES", 5))
     bot_close_on_stop: bool = field(default_factory=lambda: _env("BOT_CLOSE_ON_STOP", "1") == "1")

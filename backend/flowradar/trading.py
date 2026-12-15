@@ -228,6 +228,12 @@ class Trader:
         if otype == "LIMIT":
             params["price"] = floor_step(limit_price, info.tick_size) if info.tick_size else str(limit_price)
             params["timeInForce"] = "GTC"
+            if req.get("post_only"):  # maker only: cancelled instead of filling as a taker (lower fee)
+                if market == "futures":
+                    params["timeInForce"] = "GTX"
+                else:
+                    params["type"] = "LIMIT_MAKER"
+                    params.pop("timeInForce", None)
         if reduce_only:
             params["reduceOnly"] = "true"
 
@@ -255,6 +261,11 @@ class Trader:
         res = await self.accounts[market].request("DELETE", path, {"symbol": symbol, "orderId": int(order_id)})
         self._log({"action": "cancel", "market": market, "symbol": symbol, "orderId": order_id, "result": res})
         return {"ok": True, "order": res}
+
+    async def get_order(self, market: str, symbol: str, order_id: int) -> dict:
+        self._need()
+        path = "/api/v3/order" if market == "spot" else "/fapi/v1/order"
+        return await self.accounts[market].request("GET", path, {"symbol": symbol, "orderId": int(order_id)})
 
     async def open_orders(self, market: str, symbol: str | None = None) -> list[dict]:
         self._need()

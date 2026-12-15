@@ -32,6 +32,7 @@ from typing import Any, Callable
 
 from .config import Settings
 from .engine import SymbolFlow
+from .ml import Head
 from .trading import TradeError, Trader, floor_step
 
 log = logging.getLogger("flowradar.bot")
@@ -52,7 +53,16 @@ FEATURES: list[tuple[str, str]] = [
     ("spread", "Spread"),
     ("oi5", "Open interest change, 5m"),
     ("top_long", "Top traders long %"),
+    ("vol5m", "Volatility, last 5m"),
+    ("vol1h", "Volatility, last 1h"),
+    ("trend", "Trend (fast vs slow average, 1-min)"),
+    ("er15m", "Trend cleanness (efficiency, 15m)"),
+    ("tod_sin", "Time of day (a)"),
+    ("tod_cos", "Time of day (b)"),
+    ("funding", "Funding rate"),
 ]
+# indexes used by strategies
+I_NEAR, I_FLOW10, I_FLOW60, I_RET300, I_ACT, I_VOL5, I_TREND, I_ER = 1, 4, 5, 9, 10, 15, 17, 18
 NF = len(FEATURES)
 
 
@@ -79,6 +89,61 @@ def _price_ago(f: SymbolFlow, now: int, sec: int) -> float:
 
 def _ratio(a: float, b: float) -> float:
     return (a - b) / (a + b) if a + b > 0 else 0.0
+
+
+def minute_closes(f: SymbolFlow, now: int, minutes: int = 60) -> list[float]:
+    """Last trade price of each of the last N minutes (oldest first), carried forward over gaps."""
+    by_min: dict[int, float] = {}
+    for k in reversed(f.history):
+        m = k.sec // 60
+        if m <= now // 60 - minutes:
+            break
+        if k.close > 0 and m not in by_min:
+            by_min[m] = k.close
+    out, last = [], 0.0
+    for m in range(now // 60 - minutes + 1, now // 60 + 1):
+        last = by_min.get(m, last)
+        if last > 0:
+            out.append(last)
+    return out
+
+
+def ema(vals: list[float], n: int) -> float:
+    if not vals:
+        return 0.0
+    k, e = 2 / (n + 1), vals[0]
+    for v in vals[1:]:
+        e = v * k + e * (1 - k)
+    return e
+
+
+def _std(xs: list[float]) -> float:
+    if len(xs) < 2:
+        return 0.0
+    m = sum(xs) / len(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+
+def regime(f: SymbolFlow, now: int) -> tuple[float, float, float, float]:
+    """(5m volatility bps, 1h volatility bps, trend bps, efficiency ratio 15m)."""
+    closes = minute_closes(f, now, 60)
+    px = f.last_price
+    # 10-second returns over 5 minutes, scaled to a 5-minute move
+    tens = []
+    for k in reversed(f.history):
+        if k.sec <= now - 300:
+            break
+        if k.sec % 10 == 0 and k.close > 0:
+            tens.append(k.close)
+    r10 = [(b / a - 1) * 1e4 for a, b in zip(tens[1:], tens[:-1]) if a > 0]
+    vol5 = _std(r10) * math.sqrt(30) if r10 else 0.0
+    r1m = [(b / a - 1) * 1e4 for a, b in zip(closes[:-1], closes[1:]) if a > 0]
+    vol1h = _std(r1m) * math.sqrt(60) if r1m else 0.0
+    trend = (ema(closes, 10) / ema(closes, 30) - 1) * 1e4 if len(closes) >= 15 and px > 0 else 0.0
+    last15 = closes[-16:]
+    path = sum(abs(b - a) for a, b in zip(last15[:-1], last15[1:]))
+    er = abs(last15[-1] - last15[0]) / path if len(last15) >= 5 and path > 0 else 0.0
+    return vol5, vol1h, trend, er
 
 
 def _depth_imbalance(bids: list, asks: list, mid: float, pct: float) -> float:
@@ -117,8 +182,12 @@ def build_features(f: SymbolFlow, book: tuple[list, list] | None, pos: dict | No
     oi5 = float(pos.get("oi_chg_5m_pct") or 0.0)
     top = (pos.get("top") or {}).get("top_long_pct")
     top_long = (float(top) - 50.0) / 10.0 if top is not None else 0.0
+    vol5, vol1h, trend, er = regime(f, now)
+    hour = (now % 86400) / 3600
+    funding = float(pos.get("funding_rate") or 0.0) * 1e4  # bps per 8h
     return [imb20, near, far, wall, _ratio(b10, s10), _ratio(b60, s60), _ratio(b300, s300),
-            ret(10), ret(60), ret(300), activity, _ratio(wb, ws), spread, oi5, top_long]
+            ret(10), ret(60), ret(300), activity, _ratio(wb, ws), spread, oi5, top_long,
+            vol5, vol1h, trend, er, math.sin(hour / 24 * 2 * math.pi), math.cos(hour / 24 * 2 * math.pi), funding]
 
 
 # ---------------------------------------------------------------- model
@@ -187,7 +256,7 @@ class OnlineModel:
 class BotSettings:
     symbols: list[str]
     order_usd: float = 100.0
-    confidence: float = 0.62
+    confidence: float = 0.55
     tp_bps: float = 40.0
     sl_bps: float = 25.0
     max_hold_sec: int = 600
@@ -224,6 +293,7 @@ class Position:
     sl_bps: float = 0.0
     hold_sec: int = 0
     strategy: str = "ai"
+    maker: bool = False
 
 
 @dataclass
@@ -234,120 +304,242 @@ class Sample:
     p: float
 
 
+@dataclass
+class Pending:
+    """A market snapshot waiting for its future: which barrier does the price hit first?"""
+    t: float
+    price: float
+    x: list[float]
+    up: float  # bps target for a LONG (stop for a SHORT is the same distance)
+    dn: float  # bps stop for a LONG (target for a SHORT)
+    p_dir: float
+    hi: float = 0.0
+    lo: float = 0.0
+    long_res: int = -1  # -1 open, 1 target first, 0 stop first / time out
+    short_res: int = -1
+
+
+def barriers(x: list[float], cfg: Settings) -> tuple[float, float]:
+    """Volatility-scaled profit target / stop (bps): bigger when the coin moves more."""
+    vol5 = x[I_VOL5] if x else 0.0
+    sigma = max(8.0, vol5)
+    up = max(cfg.bot_min_tp_bps, min(300.0, 1.5 * sigma))
+    dn = max(cfg.bot_min_tp_bps * 0.6, min(200.0, 1.0 * sigma))
+    return round(up, 1), round(dn, 1)
+
+
 class Brain:
-    """The shared learning part: one model that learns from the market and from every account's trades."""
+    """The shared learning part.
+
+    Three prediction heads, each a team of a linear model + a neural network mixed by Hedge:
+      dir   - is the price higher in N seconds?            (shown as "chance up")
+      long  - does a LONG hit its profit target before its stop?   (triple-barrier label)
+      short - does a SHORT hit its profit target before its stop?
+    It learns from every market snapshot and from every finished trade (mistakes count extra),
+    tests itself before learning (honest accuracy), checks its calibration and notices market changes.
+    """
 
     def __init__(self, cfg: Settings, path: Path) -> None:
         self.cfg = cfg
         self.path = path
-        self.model = OnlineModel()
-        self.samples: dict[str, deque[Sample]] = {}
-        self.recent: deque[int] = deque(maxlen=1000)  # 1 = prediction was right
-        self.recent_conf: deque[int] = deque(maxlen=300)  # only confident predictions
+        self.heads = {"dir": Head(NF, seed=1), "long": Head(NF, seed=2), "short": Head(NF, seed=3)}
+        self.samples: dict[str, deque[Pending]] = {}
+        self.recent: deque[int] = deque(maxlen=1000)  # dir head: 1 = right
+        self.recent_conf: deque[int] = deque(maxlen=300)
         self.acc_history: deque[list] = deque(maxlen=500)  # [time, accuracy, confident accuracy, samples]
         self.signals: dict[str, dict] = {}
         self.features: dict[str, list[float]] = {}
         self.learned_trades = 0
+        self.observed = 0
+        self.drifts: deque[dict] = deque(maxlen=20)
         self.confidence = cfg.bot_confidence
         if path.exists():
             try:
                 d = json.loads(path.read_text())
-                self.model = OnlineModel.from_dict(d.get("model", {}))
-                self.recent.extend(d.get("recent", []))
-                self.recent_conf.extend(d.get("recent_conf", []))
-                self.acc_history.extend(d.get("acc_history", []))
-                self.learned_trades = int(d.get("learned_trades", 0))
+                if d.get("nf") == NF:
+                    for k, h in self.heads.items():
+                        h.load(d.get("heads", {}).get(k, {}))
+                    self.recent.extend(d.get("recent", []))
+                    self.recent_conf.extend(d.get("recent_conf", []))
+                    self.acc_history.extend(d.get("acc_history", []))
+                    self.drifts.extend(d.get("drifts", []))
+                    self.learned_trades = int(d.get("learned_trades", 0))
+                    self.observed = int(d.get("observed", 0))
             except Exception as e:
                 log.warning("bot: could not load brain (%s) - starting fresh", e)
 
+    @property
+    def count(self) -> int:
+        return self.observed
+
     def save(self) -> None:
-        d = {"model": self.model.to_dict(), "recent": list(self.recent), "recent_conf": list(self.recent_conf),
-             "acc_history": list(self.acc_history), "learned_trades": self.learned_trades}
+        d = {"nf": NF, "heads": {k: h.to_dict() for k, h in self.heads.items()}, "recent": list(self.recent),
+             "recent_conf": list(self.recent_conf), "acc_history": list(self.acc_history), "drifts": list(self.drifts),
+             "learned_trades": self.learned_trades, "observed": self.observed}
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d))
         tmp.replace(self.path)
 
     def reset(self) -> None:
-        self.model = OnlineModel()
+        self.heads = {"dir": Head(NF, seed=1), "long": Head(NF, seed=2), "short": Head(NF, seed=3)}
         self.recent.clear()
         self.recent_conf.clear()
         self.acc_history.clear()
         self.samples.clear()
+        self.drifts.clear()
         self.learned_trades = 0
+        self.observed = 0
         self.save()
 
     def accuracy(self, confident: bool = False) -> float | None:
         d = self.recent_conf if confident else self.recent
         return round(sum(d) / len(d), 4) if d else None
 
-    def reasons(self, x: list[float], p: float, k: int = 3) -> list[str]:
-        c = self.model.contributions(x)
-        up = p >= 0.5
-        idx = sorted(range(NF), key=lambda i: -c[i] if up else c[i])[:k]
-        return [f"{FEATURES[i][1]} {'↑' if c[i] > 0 else '↓'}" for i in idx if abs(c[i]) > 0.02]
+    def reasons(self, x: list[float], head: str = "dir", k: int = 3) -> list[str]:
+        h = self.heads[head]
+        lin = h.models[0]
+        xs = h.scaler.transform(x)
+        c = [w * v for w, v in zip(lin.w, xs)]
+        skip = {"tod_sin", "tod_cos"}  # time of day helps the model but is not a useful "reason" to show
+        idx = [i for i in sorted(range(NF), key=lambda i: -c[i]) if FEATURES[i][0] not in skip][:k]
+        return [f"{FEATURES[i][1]} {'↑' if xs[i] > 0 else '↓'}" for i in idx if c[i] > 0.02]
 
     def ready(self) -> tuple[bool, str]:
-        if self.model.count < self.cfg.bot_min_samples:
-            return False, f"Learning first: {self.model.count}/{self.cfg.bot_min_samples} market samples"
+        need = self.cfg.bot_min_samples
+        got = min(self.heads["long"].learned, self.heads["short"].learned)
+        if got < need:
+            return False, f"Learning first: {got}/{need} finished market tests"
         acc = self.accuracy(True)
         if acc is not None and len(self.recent_conf) >= 50 and acc < 0.5:
             return False, f"Confident predictions are only {acc * 100:.0f}% right - learning more before trading"
         return True, ""
 
+    def _fees(self) -> float:
+        maker = self.cfg.bot_entry == "maker"
+        return (self.cfg.bot_maker_fee_bps if maker else self.cfg.bot_fee_bps) + self.cfg.bot_fee_bps
+
+    def decide(self, sym: str, min_p: float) -> tuple[str, float, float, float, float] | None:
+        """(side, chance to win, expected bps, target, stop) if a trade has positive expected value."""
+        s = self.signals.get(sym)
+        if not s:
+            return None
+        best = None
+        for side, p, ev in (("LONG", s["p_long"], s["ev_long"]), ("SHORT", s["p_short"], s["ev_short"])):
+            if p >= min_p and ev >= self.cfg.bot_min_ev_bps and (best is None or ev > best[2]):
+                best = (side, p, ev, s["tp"], s["sl"])
+        return best
+
     def step(self, now: float, syms: list[str], flows: dict[str, SymbolFlow],
              book: Callable[[str], Any], positions: Callable[[str], Any]) -> None:
         horizon = self.cfg.bot_horizon_sec
+        t_ms = int(now * 1000)
         for sym in syms:
             f = flows.get(sym)
             if f is None:
                 continue
+            px = f.last_price
+            q = self.samples.setdefault(sym, deque(maxlen=3000))
+            cur = f.current
+            hi = max(px, cur.high if cur and cur.trades else px)
+            lo = min(px, cur.low if cur and cur.trades and cur.low > 0 else px)
+            # 1) move every waiting snapshot forward and learn the ones whose result is known
+            for s in list(q):
+                if px <= 0 or s.price <= 0:
+                    continue
+                s.hi, s.lo = max(s.hi or hi, hi), min(s.lo or lo, lo)
+                up_mv, dn_mv = (s.hi / s.price - 1) * 1e4, (1 - s.lo / s.price) * 1e4
+                timed_out = now - s.t >= horizon
+                if s.long_res < 0:
+                    if dn_mv >= s.dn:
+                        s.long_res = 0
+                    elif up_mv >= s.up:
+                        s.long_res = 1
+                    elif timed_out:
+                        s.long_res = 0
+                    if s.long_res >= 0 and self.heads["long"].learn(s.x, s.long_res, t_ms):
+                        self.drifts.append({"time": t_ms, "head": "long", "symbol": sym})
+                if s.short_res < 0:
+                    if up_mv >= s.dn:
+                        s.short_res = 0
+                    elif dn_mv >= s.up:
+                        s.short_res = 1
+                    elif timed_out:
+                        s.short_res = 0
+                    if s.short_res >= 0 and self.heads["short"].learn(s.x, s.short_res, t_ms):
+                        self.drifts.append({"time": t_ms, "head": "short", "symbol": sym})
+                if timed_out:
+                    move = (px / s.price - 1) * 1e4
+                    if abs(move) >= self.cfg.bot_min_move_bps:
+                        y = 1 if move > 0 else 0
+                        right = int((s.p_dir >= 0.5) == bool(y))
+                        self.recent.append(right)
+                        if abs(s.p_dir - 0.5) >= 0.1:
+                            self.recent_conf.append(right)
+                        self.heads["dir"].learn(s.x, y, t_ms)
+                    q.remove(s)
+            # 2) new snapshot + predictions
             x = build_features(f, book(sym), positions(sym), int(now))
-            q = self.samples.setdefault(sym, deque(maxlen=2000))
-            while q and now - q[0].t >= horizon:  # learn from samples whose future is now known
-                s = q.popleft()
-                if f.last_price <= 0 or s.price <= 0:
-                    continue
-                move = (f.last_price / s.price - 1) * 1e4
-                if abs(move) < self.cfg.bot_min_move_bps:
-                    continue
-                y = 1 if move > 0 else 0
-                right = int((s.p >= 0.5) == bool(y))
-                self.recent.append(right)
-                if abs(s.p - 0.5) >= self.confidence - 0.5:
-                    self.recent_conf.append(right)
-                self.model.learn(s.x, y)
             if x is None:
                 continue
-            self.model.observe(x)
-            p = self.model.predict(x)
+            for h in self.heads.values():
+                h.scaler.observe(x)
+            self.observed += 1
+            p_dir = self.heads["dir"].predict(x)
+            p_long, p_short = self.heads["long"].predict(x), self.heads["short"].predict(x)
+            up, dn = barriers(x, self.cfg)
+            fees = self._fees()
+            ev_long = p_long * up - (1 - p_long) * dn - fees
+            ev_short = p_short * up - (1 - p_short) * dn - fees
             if not q or now - q[-1].t >= self.cfg.bot_sample_sec:
-                q.append(Sample(now, f.last_price, x, p))
+                q.append(Pending(now, px, x, up, dn, p_dir, px, px))
             self.features[sym] = x
-            self.signals[sym] = {"p": round(p, 4), "price": f.last_price, "reasons": self.reasons(x, p), "time": int(now * 1000)}
-        if int(now) % 300 == 0 and self.recent and (not self.acc_history or now * 1000 - self.acc_history[-1][0] > 200_000):
-            self.acc_history.append([int(now * 1000), self.accuracy(), self.accuracy(True), self.model.count])
+            best = "long" if ev_long >= ev_short else "short"
+            self.signals[sym] = {
+                "p": round(p_dir, 4), "p_long": round(p_long, 4), "p_short": round(p_short, 4),
+                "ev_long": round(ev_long, 2), "ev_short": round(ev_short, 2), "tp": up, "sl": dn,
+                "price": px, "reasons": self.reasons(x, best), "time": t_ms,
+            }
+        if int(now) % 300 == 0 and self.recent and (not self.acc_history or t_ms - self.acc_history[-1][0] > 200_000):
+            self.acc_history.append([t_ms, self.accuracy(), self.accuracy(True), self.observed])
 
     def learn_from_trade(self, pos: Position, exit_px: float) -> str:
-        """Learn the trade again; a wrong-direction trade counts extra (learn from mistakes)."""
-        went_up = exit_px > pos.entry
-        right = (pos.side == "LONG") == went_up
-        before = list(self.model.w)
-        contrib = self.model.contributions(pos.x)
-        self.model.learn(pos.x, int(went_up), weight=1.0 if right else self.cfg.bot_mistake_weight)
-        self.learned_trades += 1
-        if right:
-            return "Worked - the signals that led here were reinforced."
+        """Learn the trade again; a wrong trade counts extra (learn from mistakes)."""
+        if len(pos.x) != NF:
+            return "Learned by the bot you copy."
         d = 1 if pos.side == "LONG" else -1
-        worst = sorted(range(NF), key=lambda i: -contrib[i] * d)[:2]
-        parts = [f"{FEATURES[i][1]} ({before[i]:+.2f} → {self.model.w[i]:+.2f})" for i in worst if contrib[i] * d > 0]
+        move = (exit_px / pos.entry - 1) * 1e4 * d if pos.entry else 0.0
+        won = move - self._fees() > 0
+        head = self.heads["long" if pos.side == "LONG" else "short"]
+        lin = head.models[0]
+        xs = head.scaler.transform(pos.x)
+        contrib = [w * v for w, v in zip(lin.w, xs)]
+        before = list(lin.w)
+        head.learn(pos.x, int(won), int(time.time() * 1000), weight=1.0 if won else self.cfg.bot_mistake_weight)
+        self.learned_trades += 1
+        if won:
+            return "Worked - the signals that led here were reinforced."
+        worst = sorted(range(NF), key=lambda i: -contrib[i])[:2]
+        parts = [f"{FEATURES[i][1]} ({before[i]:+.2f} → {lin.w[i]:+.2f})" for i in worst if contrib[i] > 0]
         return "Mistake - now trusting less: " + "; ".join(parts) if parts else "Mistake - learned from it."
 
     def view(self) -> dict:
+        heads = {}
+        for k, h in self.heads.items():
+            heads[k] = {"learned": h.learned, "models": [{"name": n, "weight": round(w, 3)} for n, w in zip(h.hedge.names, h.hedge.weights())],
+                        "calibration": h.calib.view(), "drift_events": h.drift.events[-5:],
+                        "fast_relearn": h.learned < h.boost_until}
+        lg = self.heads["long"]
+        imp = lg.models[1].importance()
+        lin = lg.models[0].w
+        mx = max(imp) or 1.0
         return {
-            "samples": self.model.count, "learned_trades": self.learned_trades,
+            "engine": "v2: linear + neural network team, triple-barrier labels, expected-value decisions",
+            "samples": self.observed, "learned_trades": self.learned_trades,
             "accuracy": self.accuracy(), "accuracy_n": len(self.recent),
             "confident_accuracy": self.accuracy(True), "confident_n": len(self.recent_conf),
-            "weights": [{"key": k, "label": lbl, "w": round(w, 4)} for (k, lbl), w in zip(FEATURES, self.model.w)],
+            "weights": [{"key": k, "label": lbl, "w": round(w, 4), "importance": round(i / mx, 3)}
+                        for (k, lbl), w, i in zip(FEATURES, lin, imp)],
+            "heads": heads, "drifts": list(self.drifts)[-10:][::-1],
             "history": list(self.acc_history)[-200:],
         }
 
@@ -390,6 +582,7 @@ class Runner:
         self.errors: deque[dict] = deque(maxlen=30)
         self.cooldown: dict[str, float] = {}
         self.lev_set: set[str] = set()
+        self.pending: dict[str, dict] = {}  # maker entry orders waiting to fill
         self.loss_streak = 0
         self._load()
         self.settings.clean(cfg.bot_max_order_usd, cfg.bot_max_leverage)
@@ -406,12 +599,13 @@ class Runner:
             self.trades.extend(d.get("trades", []))
             for sym, pd in (d.get("open") or {}).items():
                 self.open[sym] = Position(**pd)
+            self.pending.update(d.get("pending") or {})
         except Exception as e:
             log.warning("bot runner %s: could not load (%s)", self.rid[:6], e)
 
     def save(self) -> None:
         d = {"settings": dataclasses.asdict(self.settings), "running": self.running, "trades": list(self.trades),
-             "open": {k: dataclasses.asdict(v) for k, v in self.open.items()}}
+             "open": {k: dataclasses.asdict(v) for k, v in self.open.items()}, "pending": self.pending}
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d))
         tmp.replace(self.path)
@@ -444,6 +638,8 @@ class Runner:
 
     # ---------- trading ----------
     async def step(self, now: float) -> None:
+        for sym in list(self.pending):
+            await self._check_pending(sym, now)
         for sym in list(self.open):
             await self._manage(sym, now)
         if self.running and now >= self.paused_until and self.settings.strategy == "ai":
@@ -461,7 +657,7 @@ class Runner:
         """Copy a trade that an arena bot just took (same side, same exits), on this account's demo key."""
         if not self.running or now < self.paused_until or p.symbol not in self.settings.symbols:
             return
-        if p.symbol in self.open or len(self.open) >= self.settings.max_open or now < self.cooldown.get(p.symbol, 0):
+        if p.symbol in self.open or p.symbol in self.pending or len(self.open) >= self.settings.max_open or now < self.cooldown.get(p.symbol, 0):
             return
         if p.side == "SHORT" and self.market == "spot":
             return
@@ -470,44 +666,98 @@ class Runner:
 
     async def _maybe_open(self, sym: str, now: float) -> None:
         brain = self.bot.brain
-        if sym in self.open or len(self.open) >= self.settings.max_open or now < self.cooldown.get(sym, 0):
+        if sym in self.open or sym in self.pending or len(self.open) + len(self.pending) >= self.settings.max_open or now < self.cooldown.get(sym, 0):
             return
         ok, _ = brain.ready()
         sig = brain.signals.get(sym)
         x = brain.features.get(sym)
         if not ok or not sig or x is None or now * 1000 - sig["time"] > 5000:
             return
-        p, conf = sig["p"], self.settings.confidence
-        side = "LONG" if p >= conf else "SHORT" if p <= 1 - conf else None
-        if side is None or (side == "SHORT" and self.market == "spot"):
+        d = brain.decide(sym, self.settings.confidence)
+        if d is None:
             return
-        await self._open(sym, side, now, p, list(x), sig["reasons"])
+        side, p, ev, tp, sl = d
+        if side == "SHORT" and self.market == "spot":
+            return
+        # bet sizing: a fraction of the Kelly bet, never more than the chosen order size
+        b = tp / sl if sl else 1.0
+        kelly = max(0.0, p - (1 - p) / b)
+        usd = self.settings.order_usd * max(0.25, min(1.0, kelly / 0.25))
+        await self._open(sym, side, now, p, list(x), [f"expects {ev:+.0f}bps after fees"] + sig["reasons"],
+                         tp, sl, self.settings.max_hold_sec, "ai", usd)
 
     async def _open(self, sym: str, side: str, now: float, p: float, x: list[float], reasons: list[str],
-                    tp: float = 0.0, sl: float = 0.0, hold: int = 0, strategy: str = "ai") -> None:
+                    tp: float = 0.0, sl: float = 0.0, hold: int = 0, strategy: str = "ai", usd: float = 0.0) -> None:
         f = self.bot.flows().get(sym)
-        if f is None:
+        if f is None or sym in self.pending:
             return
+        usd = round(usd or self.settings.order_usd, 2)
+        maker = self.cfg.bot_entry == "maker"
+        book = f.book or {}
+        limit = float(book.get("bid" if side == "LONG" else "ask") or 0)
         try:
             if self.market == "futures" and sym not in self.lev_set:
                 await self.trader.set_leverage(sym, self.settings.leverage)
                 self.lev_set.add(sym)
-            res = await self.trader.place({"market": self.market, "symbol": sym, "type": "MARKET",
-                                           "side": "BUY" if side == "LONG" else "SELL", "usd": self.settings.order_usd})
+            req = {"market": self.market, "symbol": sym, "side": "BUY" if side == "LONG" else "SELL", "usd": usd}
+            if maker and limit > 0:
+                req.update({"type": "LIMIT", "price": limit, "post_only": True})
+            else:
+                req["type"] = "MARKET"
+            res = await self.trader.place(req)
         except Exception as e:
             self._error(sym, f"open {side}: {e}")
             self.cooldown[sym] = now + 300
             return
         order = res.get("order") or {}
-        sent = res.get("sent") or {}
+        if req["type"] == "LIMIT":
+            # wait for the maker order to fill (checked every step, cancelled after BOT_MAKER_WAIT_SEC)
+            self.pending[sym] = {"id": order.get("orderId"), "side": side, "placed": now, "p": p, "x": x, "reasons": reasons,
+                                 "tp": tp, "sl": sl, "hold": hold, "strategy": strategy, "usd": usd, "limit": limit}
+            return
+        self._record_open(sym, side, now, order, res.get("sent") or {}, f.last_price, p, x, reasons, tp, sl, hold, strategy, usd, False)
+
+    async def _check_pending(self, sym: str, now: float) -> None:
+        pd = self.pending.get(sym)
+        if not pd:
+            return
+        try:
+            o = await self.trader.get_order(self.market, sym, pd["id"])
+            status = o.get("status")
+            too_old = now - pd["placed"] >= self.cfg.bot_maker_wait_sec or not self.running
+            if too_old and status in ("NEW", "PARTIALLY_FILLED"):
+                await self.trader.cancel(self.market, sym, pd["id"])
+                o = await self.trader.get_order(self.market, sym, pd["id"])
+                status = "DONE"
+        except Exception as e:
+            self._error(sym, f"maker order check: {e}")
+            if now - pd["placed"] > 120:
+                self.pending.pop(sym, None)
+            return
+        if status in ("NEW", "PARTIALLY_FILLED"):
+            return  # still waiting
+        self.pending.pop(sym, None)
+        if float(o.get("executedQty") or 0) <= 0:
+            self.cooldown[sym] = now + 30  # not filled (price moved away) - no trade, no fee
+            return
+        f = self.bot.flows().get(sym)
+        self._record_open(sym, pd["side"], now, o, {}, f.last_price if f else pd["limit"], pd["p"], pd["x"], pd["reasons"],
+                          pd["tp"], pd["sl"], pd["hold"], pd["strategy"], pd["usd"], True)
+
+    def _record_open(self, sym: str, side: str, now: float, order: dict, sent: dict, last: float, p: float, x: list[float],
+                     reasons: list[str], tp: float, sl: float, hold: int, strategy: str, usd: float, maker: bool) -> None:
         qty = float(order.get("executedQty") or 0) or float(sent.get("quantity") or 0)
         if self.market == "spot":  # fee is taken from the coin we bought
             base = sym.removesuffix("USDT")
             fee = sum(float(fl.get("commission") or 0) for fl in order.get("fills", []) if fl.get("commissionAsset") == base)
             qty = max(qty - fee, 0.0)
-        avg = float(order.get("avgPrice") or 0) or (float(order.get("cummulativeQuoteQty") or 0) / qty if qty else 0) or f.last_price
-        self.open[sym] = Position(sym, side, qty, avg, self.settings.order_usd, now, p, x, reasons,
-                                  tp_bps=tp, sl_bps=sl, hold_sec=hold, strategy=strategy)
+        avg = (float(order.get("avgPrice") or 0) or (float(order.get("cummulativeQuoteQty") or 0) / qty if qty else 0)
+               or float(order.get("price") or 0) or last)
+        if last > 0 and avg > 0 and abs(avg / last - 1) > 0.05:
+            avg = last  # a fill price far from the market is a data error - don't trust it
+        filled_usd = qty * avg if qty and avg else usd
+        self.open[sym] = Position(sym, side, qty, avg, round(filled_usd, 2), now, p, x, reasons,
+                                  tp_bps=tp, sl_bps=sl, hold_sec=hold, strategy=strategy, maker=maker)
         log.info("bot[%s] OPEN %s %s qty=%s @ %s (%s)", self.rid[:6], side, sym, qty, avg, strategy)
         self.save()
 
@@ -561,7 +811,8 @@ class Runner:
         del self.open[sym]
         d = 1 if pos.side == "LONG" else -1
         move = (px / pos.entry - 1) * 1e4 * d if pos.entry else 0.0
-        pnl = pos.usd * (move - 2 * self.cfg.bot_fee_bps) / 1e4
+        fees = (self.cfg.bot_maker_fee_bps if pos.maker else self.cfg.bot_fee_bps) + self.cfg.bot_fee_bps
+        pnl = pos.usd * (move - fees) / 1e4
         win = pnl > 0
         lesson = self.bot.brain.learn_from_trade(pos, px) if len(pos.x) == NF else "Learned by the bot you copy."
         if move > 0 and not win:
@@ -600,7 +851,7 @@ class Runner:
             d = 1 if p.side == "LONG" else -1
             mv = (px / p.entry - 1) * 1e4 * d if p.entry else 0.0
             open_list.append({**{k: v for k, v in dataclasses.asdict(p).items() if k != "x"}, "price": px,
-                              "move_bps": round(mv, 1), "pnl": round(p.usd * (mv - 2 * self.cfg.bot_fee_bps) / 1e4, 2),
+                              "move_bps": round(mv, 1), "pnl": round(p.usd * (mv - (self.cfg.bot_maker_fee_bps if p.maker else self.cfg.bot_fee_bps) - self.cfg.bot_fee_bps) / 1e4, 2),
                               "opened": int(p.opened * 1000)})
         state = ("no_keys" if not self.has_keys else "stopped" if not self.running
                  else "paused" if now < self.paused_until else "learning" if not ok else "trading")
@@ -615,6 +866,8 @@ class Runner:
             "model": brain.view(),
             "signals": {s: brain.signals[s] for s in self.settings.symbols if s in brain.signals},
             "open": open_list,
+            "pending": [{"symbol": k, "side": v["side"], "limit": v["limit"], "usd": v["usd"], "placed": int(v["placed"] * 1000)} for k, v in self.pending.items()],
+            "entry": self.cfg.bot_entry,
             "trades": closed[-100:][::-1],
             "stats": {
                 "trades": len(closed), "wins": sum(1 for t in closed if t["win"]),
@@ -651,7 +904,8 @@ class Bot:
         self.brain = Brain(cfg, self.dir / "brain.json")
         from .arena import Arena  # local import: arena builds on this module
         self.arena = Arena(self.dir / "arena.json", self.brain, flows, walls or (lambda s: None),
-                           whale_thr or (lambda f: 100_000.0), wall_thr or (lambda f: 500_000.0), fee_bps=cfg.bot_fee_bps)
+                           whale_thr or (lambda f: 100_000.0), wall_thr or (lambda f: 500_000.0), fee_bps=cfg.bot_fee_bps,
+                           maker=cfg.bot_entry == "maker", maker_fee_bps=cfg.bot_maker_fee_bps, maker_wait=cfg.bot_maker_wait_sec)
         self.runners: dict[str, Runner] = {}
         key, secret = cfg.bot_api_key, cfg.bot_api_secret
         if not key and cfg.trading_mode != "live":  # in demo mode the normal (demo) keys can be reused

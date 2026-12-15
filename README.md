@@ -78,7 +78,17 @@ Trade → **Real money** → connect a real Binance key:
 - Binance blocks its trading API from US servers, so real trading works when FlowRadar runs outside the US (e.g. your PC in India), not on Render's free plan.
 - If you open this to other people (`all`), you are running a service that holds their keys: have the Terms reviewed by a lawyer and check the rules in your country first.
 
-## Bot Arena (7 strategy bots, public leaderboard)
+## AI engine v2
+
+- **22 readings** per coin: order book (top 20, within 0.25% / 1%), walls, buy/sell pressure 10s/60s/5m, price moves, activity, whales, spread, open interest, top-trader longs, volatility 5m/1h, trend, trend cleanness (efficiency ratio), time of day, funding rate.
+- **Triple-barrier labels**: each snapshot is followed until a volatility-scaled profit target or stop is hit (or time runs out), separately for a long and a short.
+- **Model team**: for each target a linear model and a small neural network (24 hidden units, Adam) learn online; a Hedge combiner gives more trust to whichever had lower log-loss lately.
+- **Honest self-checks**: every prediction is scored before learning; calibration buckets + Brier score; a Page-Hinkley detector notices when the market changes and relearns 3x faster for a while.
+- **Decisions by expected value**: trade only if chance x target - (1 - chance) x stop - fees > `BOT_MIN_EV_BPS`; size by a fraction of the Kelly bet.
+- **Limit-order entries** (`BOT_ENTRY=maker`, post-only GTX / LIMIT_MAKER, cancelled after `BOT_MAKER_WAIT_SEC`): ~0.02% instead of ~0.05% fee.
+- Saved in `data/bot/brain.json`; changing the feature list starts a fresh brain automatically.
+
+## Bot Arena (8 strategy bots, public leaderboard)
 
 AI Bot → **Bot Arena** shows a team of bots that all paper-trade the live order book 24/7 (no keys needed), ranked after fees:
 
@@ -88,11 +98,12 @@ AI Bot → **Bot Arena** shows a team of bots that all paper-trade the live orde
 | Wall Bounce | bounce off a real big order (stayed 20s+) just below/above the price |
 | Book Pressure | much more money waiting on one side near the price + flow on the same side |
 | Whale Follow | whales hit one side hard in the last minute |
-| Volume Breakout | break of the 15-min high/low on a volume spike with flow agreeing |
-| Exhaustion Fade | fade a sharp 5-min move when the pushing side runs out of steam |
+| Volume Breakout | break of the 15-min high/low on a volume spike with flow agreeing (only in trending markets) |
+| Exhaustion Fade | fade a sharp 5-min move when the pushing side runs out of steam (only in choppy markets) |
+| Trend Rider | clean 1-hour trend (fast EMA above slow, high efficiency) with the order book agreeing; wide target |
 | Team | votes of all bots, weighted by each bot's recent win rate |
 
-Each bot has its own learning filter: after 30 results it only takes the kind of signals that won before; the rest keep being tested in the background ("shadow" trades) so it keeps learning. Leaderboard: win rate, direction accuracy, profit after fees, profit factor, worst drawdown, equity curve, live signals. Your demo bot can copy any arena bot or "always the best bot" (needs 30+ trades and profit). Today shows the top 3. Data: `data/bot/arena.json`.
+Each bot has its own AI filter (linear + neural network team, meta-labeling): after 30 results it only takes the kind of signals that won before; the rest keep being tested in the background ("shadow" trades) so it keeps learning. Leaderboard: win rate, direction accuracy, profit after fees, profit factor, worst drawdown, equity curve, live signals. Your demo bot can copy any arena bot or "always the best bot" (needs 30+ trades and profit). Today shows the top 3. Data: `data/bot/arena.json`.
 
 ## Big traders: longs, shorts, liquidations (futures)
 

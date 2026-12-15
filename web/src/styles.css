@@ -389,6 +389,27 @@ a.primary { background: var(--accent); color: #fff; font-weight: 600; }
 .topbot b { font-size: 20px; }
 @media (max-width: 860px) { .topbotrow { grid-template-columns: 1fr; } .arenagrid { grid-template-columns: 1fr; } }
 
+/* AI engine v2 */
+.sigrow.v2 { grid-template-columns: 96px 1fr 70px; }
+.twobars { display: grid; gap: 4px; }
+.tb { display: grid; grid-template-columns: 40px 1fr 38px 60px; gap: 8px; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tbar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.tbar span { display: block; height: 100%; border-radius: 999px; transition: width 0.6s var(--ease); }
+.tbar .up { background: var(--up); }
+.tbar .down { background: var(--down); }
+.wbar.plain::after { display: none; }
+.headrow { margin-bottom: 10px; }
+.teambar { display: flex; height: 22px; border-radius: 8px; overflow: hidden; margin-top: 5px; background: var(--surface-2); font-size: 10.5px; font-weight: 700; }
+.teambar span { display: grid; place-items: center; white-space: nowrap; overflow: hidden; transition: width 0.8s var(--ease); }
+.teambar .lin { background: rgba(10, 132, 255, 0.35); color: #9fd0ff; }
+.teambar .nn { background: rgba(191, 90, 242, 0.4); color: #e3b8ff; }
+.calib { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; height: 70px; align-items: end; margin: 8px 0 6px; }
+.cb { position: relative; height: 100%; display: flex; align-items: flex-end; gap: 2px; }
+.cb span { flex: 1; border-radius: 3px 3px 0 0; }
+.cb .said { background: rgba(255, 255, 255, 0.18); }
+.cb .real { background: var(--accent); }
+@media (max-width: 860px) { .sigrow.v2 { grid-template-columns: 80px 1fr; } }
+
 /* AI bot */
 .demopill { display: inline-block; vertical-align: middle; margin-left: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: #64b5ff; border: 1px solid rgba(10, 132, 255, 0.35); }
 .bigbtn { padding: 12px 22px; border-radius: 14px; font-weight: 650; font-size: 15px; border: 0; }

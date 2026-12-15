@@ -7,11 +7,11 @@ export interface BoardRow {
   key: string; name: string; style: string; about: string; rank: number;
   trades: number; wins: number; win_rate: number | null; accuracy: number | null; recent_win_rate: number | null;
   pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number;
-  learned_from: number; gate_on: boolean; shadow: number; open: number; curve: [number, number][]; score: number;
+  learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; open: number; curve: [number, number][]; score: number;
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
 export interface ArenaView {
-  available: boolean; market: string; started: number; fee_bps: number; board: BoardRow[]; best: string | null;
+  available: boolean; market: string; started: number; fee_bps: number; maker?: boolean; maker_fee_bps?: number; board: BoardRow[]; best: string | null;
   recent: Record<string, { symbol: string; side: string; net_bps: number; win: boolean; reason: string; why: string; closed: number }[]>;
 }
 
@@ -59,8 +59,8 @@ export default function BotArena({ following, onFollow }: { following?: string; 
         <div>
           <h2>Bot Arena <span className="livebadge">LIVE</span></h2>
           <p className="muted small">
-            {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after
-            {` ${(a.fee_bps * 2 / 100).toFixed(2)}%`} fees. {total.toLocaleString()} trades in {hours < 48 ? `${hours.toFixed(1)} hours` : `${(hours / 24).toFixed(0)} days`}.
+            {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after real fees
+            {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}. {total.toLocaleString()} trades in {hours < 48 ? `${hours.toFixed(1)} hours` : `${(hours / 24).toFixed(0)} days`}.
           </p>
         </div>
       </div>
@@ -88,7 +88,8 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 <span>Avg/trade <b className={(r.avg_bps ?? 0) >= 0 ? "up" : "down"}>{bps(r.avg_bps)}</b></span>
                 <span>Profit factor <b>{r.profit_factor ?? "—"}</b></span>
                 <span>Worst drop <b className="down">{r.trades ? bps(-r.max_dd_bps) : "—"}</b></span>
-                <span title="It learns from every signal it tested, also the ones it skipped">Learned from <b>{r.learned_from}</b> {r.gate_on ? "· filter ON" : "· exploring"}</span>
+                <span title="A small neural-network filter learns from every signal it tested, also the ones it skipped">Learned from <b>{r.learned_from}</b> {r.gate_on ? "· AI filter ON" : "· exploring"}</span>
+                {a.maker && <span title="Limit orders the price never came back to: no trade, no fee">Not filled <b>{r.unfilled ?? 0}</b></span>}
               </div>
               <div className="sigchips">
                 {sigs.length === 0 ? <span className="muted small">No signal right now</span> : sigs.slice(0, 4).map(([sym, s]) => (
@@ -123,8 +124,10 @@ export default function BotArena({ following, onFollow }: { following?: string; 
       </div>
       <p className="muted small explain">
         How the arena works: every bot reads the same live data and suggests trades with its own take-profit, stop-loss and time limit.
-        All suggestions are tested with pretend money. Each bot has its own small learning filter: after 30 results it only takes the
-        kind of signals that have been winning, and keeps testing the rest in the background so it keeps learning. Ranking = average
+        All suggestions are tested with pretend money. Each bot has its own AI filter (a linear model + neural network team): after 30 results it only takes
+        the kind of signals that have been winning, and keeps testing the rest in the background so it keeps learning. Trend and
+        breakout bots only trade when the market is trending; the fade bot only when it is choppy. Entries are limit orders at the
+        best price (lower fee) - if the price runs away, there is no trade. Ranking = average
         profit per trade after fees, adjusted for how many trades it has made. A bot that did well before can still lose - no bot wins
         every trade.
       </p>

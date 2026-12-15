@@ -10,8 +10,13 @@ import { pct, price, time, usd } from "../format";
 const money = (v: number) => (Math.abs(v) < 1000 ? `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toFixed(2)}` : usd(v, true));
 const horizon = (s: number) => (s < 120 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
 
-interface Weight { key: string; label: string; w: number }
-interface Signal { p: number; price: number; reasons: string[]; time: number }
+interface Weight { key: string; label: string; w: number; importance?: number }
+interface Signal { p: number; p_long: number; p_short: number; ev_long: number; ev_short: number; tp: number; sl: number; price: number; reasons: string[]; time: number }
+interface HeadView {
+  learned: number; fast_relearn: boolean; drift_events: number[];
+  models: { name: string; weight: number }[];
+  calibration: { brier: number | null; buckets: { from: number; n: number; actual: number | null }[] };
+}
 interface OpenPos { symbol: string; side: "LONG" | "SHORT"; qty: number; entry: number; usd: number; opened: number; p: number; reasons: string[]; price: number; move_bps: number; pnl: number }
 interface Trade { symbol: string; side: string; entry: number; exit: number; usd: number; opened: number; closed: number; p: number; reason: string; move_bps: number; pnl: number; win: boolean; why: string[]; lesson: string }
 interface Settings { symbols: string[]; order_usd: number; confidence: number; tp_bps: number; sl_bps: number; max_hold_sec: number; max_open: number; leverage: number; strategy: string }
@@ -28,9 +33,12 @@ interface BotStatus {
   settings: Settings;
   following: string;
   limits: { max_order_usd: number; max_leverage: number; horizon_sec: number; min_samples: number };
-  model: { samples: number; learned_trades: number; accuracy: number | null; accuracy_n: number; confident_accuracy: number | null; confident_n: number; weights: Weight[]; history: [number, number | null, number | null, number][] };
+  model: { samples: number; learned_trades: number; accuracy: number | null; accuracy_n: number; confident_accuracy: number | null; confident_n: number; weights: Weight[]; history: [number, number | null, number | null, number][];
+    engine?: string; heads?: Record<string, HeadView>; drifts?: { time: number; head: string; symbol: string }[] };
   signals: Record<string, Signal>;
   open: OpenPos[];
+  pending?: { symbol: string; side: string; limit: number; usd: number; placed: number }[];
+  entry?: string;
   trades: Trade[];
   stats: { trades: number; wins: number; pnl: number; today_trades: number; today_pnl: number };
   errors: { time: number; symbol: string; error: string }[];
@@ -166,25 +174,26 @@ function MyBot() {
       <div className="botgrid">
         <div className="maincol">
           <section className="card">
-            <div className="row between"><h3>What the bot thinks now</h3><span className="muted small">chance price is higher in {horizon(st.limits.horizon_sec)}</span></div>
+            <div className="row between"><h3>What the AI thinks now</h3><span className="muted small">chance each trade hits its target first · expected profit after fees</span></div>
             {st.settings.symbols.map((sym) => {
               const s = st.signals[sym];
-              const p = s?.p ?? 0.5;
-              const conf = st.settings.confidence;
-              const decision = p >= conf ? "LONG" : p <= 1 - conf && st.market === "futures" ? "SHORT" : "WAIT";
               const base = sym.replace(/USDT$/, "");
+              const conf = st.settings.confidence;
+              const canShort = st.market === "futures";
+              const long = s ? s.p_long : 0, short = s ? s.p_short : 0;
+              const decision = !s ? "WAIT" : s.ev_long > 0 && long >= conf && s.ev_long >= s.ev_short ? "LONG"
+                : canShort && s.ev_short > 0 && short >= conf ? "SHORT" : "WAIT";
               return (
-                <div key={sym} className="sigrow">
+                <div key={sym} className="sigrow v2">
                   <span className="coincell"><CoinIcon base={base} size={26} /><b>{base}</b></span>
-                  <div className="gauge" title={`${(p * 100).toFixed(1)}% chance up`}>
-                    <span className="gmid" />
-                    <span className="gth" style={{ left: `${conf * 100}%` }} />
-                    <span className="gth" style={{ left: `${(1 - conf) * 100}%` }} />
-                    <span className={`gdot ${p >= 0.5 ? "up" : "down"}`} style={{ left: `${p * 100}%` }} />
+                  <div className="twobars">
+                    <div className="tb"><span className="muted">Long</span><div className="tbar"><span className="up" style={{ width: `${long * 100}%` }} /></div><b>{(long * 100).toFixed(0)}%</b><span className={`small ${s && s.ev_long > 0 ? "up" : "muted"}`}>{s ? `${s.ev_long > 0 ? "+" : ""}${s.ev_long.toFixed(0)}bps` : "—"}</span></div>
+                    <div className="tb"><span className="muted">Short</span><div className="tbar"><span className="down" style={{ width: `${short * 100}%` }} /></div><b>{(short * 100).toFixed(0)}%</b><span className={`small ${s && s.ev_short > 0 ? "up" : "muted"}`}>{s ? `${s.ev_short > 0 ? "+" : ""}${s.ev_short.toFixed(0)}bps` : "—"}</span></div>
                   </div>
-                  <span className={`num ${p >= 0.5 ? "up" : "down"}`}>{(p * 100).toFixed(0)}% up</span>
                   <span className={`decision ${decision.toLowerCase()}`}>{decision}</span>
-                  <span className="muted small why">{s?.reasons.slice(0, 2).join(" · ") || "collecting data…"}</span>
+                  <span className="muted small why">
+                    {s ? `target ${(s.tp / 100).toFixed(2)}% · stop ${(s.sl / 100).toFixed(2)}% · ` : ""}{s?.reasons.slice(0, 2).join(" · ") || "collecting data…"}
+                  </span>
                 </div>
               );
             })}
@@ -195,6 +204,11 @@ function MyBot() {
               <h3>Open trades</h3>
               {st.open.length > 0 && <button className="small" disabled={busy} onClick={() => act("close-all")}>Close all</button>}
             </div>
+            {(st.pending ?? []).map((p) => (
+              <div key={p.symbol} className="small muted" style={{ marginBottom: 6 }}>
+                ⏳ {p.side} {p.symbol.replace(/USDT$/, "")} limit order at {price(p.limit)} waiting to fill (lower fee)…
+              </div>
+            ))}
             {st.open.length === 0 ? <div className="muted small">No open trades.</div> : (
               <table className="grid mini">
                 <thead><tr><th className="left">Coin</th><th className="left">Side</th><th>Entry</th><th>Now</th><th>Move</th><th>P&amp;L</th><th>Open for</th><th /></tr></thead>
@@ -241,14 +255,15 @@ function MyBot() {
         </div>
 
         <div className="sidecol">
+          <EngineCard m={st.model} />
           <section className="card">
-            <h3>What the bot has learned</h3>
-            <div className="muted small" style={{ marginBottom: 10 }}>Green = pushes it to buy, red = pushes it to sell. Longer = trusted more.</div>
-            {st.model.weights.slice().sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).map((w) => (
+            <h3>What the AI has learned</h3>
+            <div className="muted small" style={{ marginBottom: 10 }}>Bar = how much the neural network uses each reading. Green = pushes towards a winning long, red = against.</div>
+            {st.model.weights.slice().sort((a, b) => (b.importance ?? Math.abs(b.w)) - (a.importance ?? Math.abs(a.w))).map((w) => (
               <div key={w.key} className="wrow">
                 <span className="small">{w.label}</span>
-                <div className="wbar">
-                  <span className={w.w >= 0 ? "pos" : "neg"} style={{ width: `${(Math.abs(w.w) / maxW) * 50}%`, [w.w >= 0 ? "left" : "right"]: "50%" } as React.CSSProperties} />
+                <div className="wbar plain">
+                  <span className={w.w >= 0 ? "pos" : "neg"} style={{ width: `${Math.max(3, (w.importance ?? Math.abs(w.w) / maxW) * 100)}%`, left: 0 }} />
                 </div>
               </div>
             ))}
@@ -270,6 +285,55 @@ function MyBot() {
         confident guesses are right more often than not. Learning does not guarantee profit; this runs on Binance demo money only.
       </p>
     </div>
+  );
+}
+
+const HEAD_NAME: Record<string, string> = { dir: "Direction (up/down)", long: "Long hits target first", short: "Short hits target first" };
+
+function EngineCard({ m }: { m: BotStatus["model"] }) {
+  if (!m.heads) return null;
+  const cal = m.heads.long?.calibration;
+  return (
+    <section className="card engine">
+      <h3>AI engine</h3>
+      <div className="muted small" style={{ marginBottom: 10 }}>
+        A linear model and a neural network predict together. The team gives more say to whichever has been predicting better lately.
+      </div>
+      {Object.entries(m.heads).map(([k, h]) => (
+        <div key={k} className="headrow">
+          <div className="row between small"><b>{HEAD_NAME[k] ?? k}</b><span className="muted">{h.learned.toLocaleString()} learned{h.fast_relearn ? " · relearning fast" : ""}</span></div>
+          <div className="teambar">
+            {h.models.map((md, i) => (
+              <span key={md.name} className={i ? "nn" : "lin"} style={{ width: `${md.weight * 100}%` }} title={`${md.name}: ${(md.weight * 100).toFixed(0)}% trust`}>
+                {md.weight > 0.18 ? `${md.name.split(" ")[0]} ${(md.weight * 100).toFixed(0)}%` : ""}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+      {cal && cal.brier !== null && (
+        <>
+          <div className="row between small" style={{ marginTop: 12 }}>
+            <b>Is it honest?</b><span className="muted">Brier score {cal.brier} (lower = better, 0.25 = guessing)</span>
+          </div>
+          <div className="calib">
+            {cal.buckets.map((b) => (
+              <div key={b.from} className="cb" title={`Said ${(b.from * 100).toFixed(0)}-${(b.from * 100 + 10).toFixed(0)}%: really won ${b.actual === null ? "—" : (b.actual * 100).toFixed(0) + "%"} of ${b.n}`}>
+                <span className="said" style={{ height: `${(b.from + 0.05) * 100}%` }} />
+                <span className="real" style={{ height: `${(b.actual ?? 0) * 100}%`, opacity: b.n ? 1 : 0 }} />
+              </div>
+            ))}
+          </div>
+          <div className="muted small">Grey = what it said, blue = what really happened. Close together = its % can be trusted.</div>
+        </>
+      )}
+      {m.drifts && m.drifts.length > 0 && (
+        <div className="small" style={{ marginTop: 10 }}>
+          <b>Market changes noticed</b>
+          {m.drifts.slice(0, 4).map((d) => <div key={d.time + d.head} className="muted">{time(d.time)} · {d.symbol.replace(/USDT$/, "")} · relearned faster</div>)}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -329,7 +393,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
       </label>
       <div className="cards2" style={{ marginBottom: 0, gap: 10 }}>
         {num("order_usd", "Size per trade $", 10, `max ${st.limits.max_order_usd}`)}
-        {num("confidence", "Sure enough", 0.01, "0.52-0.95")}
+        {num("confidence", "Min. chance to win", 0.01, "0.52-0.95")}
         {num("tp_bps", "Take profit", 1, "bps (25 = 0.25%)")}
         {num("sl_bps", "Stop loss", 1, "bps")}
         {num("max_hold_sec", "Max time in trade", 30, "sec")}

@@ -3,6 +3,7 @@ import random
 import time
 
 from flowradar.bot import NF, Bot, OnlineModel, build_features
+from flowradar.ml import MLP, Calibration, Head, Hedge, PageHinkley
 from flowradar.config import Settings
 from flowradar.engine import SymbolFlow
 from flowradar.universe import SymbolInfo
@@ -66,20 +67,23 @@ async def test_bot_trades_on_demo_and_learns_from_a_loss(tmp_path):
 
     r.trader.place = fake_place
     r.trader.set_leverage = fake_lev
-    bot.brain.model.b = 5.0  # pretend the model is sure the price goes up
+    # pretend the brain is ready and sure a LONG wins (60bps target, 30bps stop)
+    bot.brain.ready = lambda: (True, "")
+    bot.brain.decide = lambda sym, min_p: ("LONG", 0.75, 20.0, 60.0, 30.0)
+    cfg.bot_entry = "market"
     r.settings.symbols = ["BTCUSDT"]
     r.start()
     await bot.step()
     assert "BTCUSDT" in r.open and sent[0]["side"] == "BUY" and r.open["BTCUSDT"].side == "LONG"
     # price falls 0.5% -> stop loss -> closed, counted as a mistake and learned
     f.last_price = 99_500.0
-    w_before = list(bot.brain.model.w)
+    learned_before = bot.brain.heads["long"].learned
     await bot.step()
     assert "BTCUSDT" not in r.open
     assert sent[-1]["side"] == "SELL" and sent[-1]["reduce_only"] is True
     t = r.trades[-1]
     assert t["reason"] == "Stop loss" and not t["win"] and t["pnl"] < 0 and t["lesson"].startswith("Mistake")
-    assert bot.brain.model.w != w_before and bot.brain.learned_trades == 1
+    assert bot.brain.heads["long"].learned > learned_before and bot.brain.learned_trades == 1
     st = r.view()
     assert st["stats"]["trades"] == 1 and st["mode"] == "demo"
     # a second account trades with its own key and history, sharing the brain
@@ -89,7 +93,7 @@ async def test_bot_trades_on_demo_and_learns_from_a_loss(tmp_path):
     bot.save()
     bot2 = Bot(cfg, None, "futures", lambda: flows, lambda s: None, lambda s: None, lambda s: None,
                lambda m: info, lambda m, s: f.last_price)
-    assert len(bot2.owner.trades) == 1 and bot2.brain.model.count == bot.brain.model.count
+    assert len(bot2.owner.trades) == 1 and bot2.brain.heads["long"].learned == bot.brain.heads["long"].learned
     await asyncio.sleep(0)
 
 
@@ -116,3 +120,66 @@ def test_arena_paper_trades_rank_and_learn(tmp_path):
     ar.save()
     ar2 = Arena(tmp_path / "arena.json", brain, lambda: flows, lambda s: None, lambda f: 1.0, lambda f: 1.0)
     assert ar2.stats["whale"].trades == 1
+
+
+def test_neural_team_learns_nonlinear_and_checks_itself():
+    random.seed(3)
+    h = Head(4, seed=5)
+    right = []
+    for i in range(6000):
+        x = [random.uniform(-1, 1) for _ in range(4)]
+        y = 1 if x[0] * x[1] > 0 else 0  # XOR-like: a straight line can't learn this, a neural net can
+        h.scaler.observe(x)
+        if i > 5000:
+            right.append((h.predict(x) >= 0.5) == bool(y))
+        h.learn(x, y, i)
+    assert sum(right) / len(right) > 0.8
+    w = dict(zip(h.hedge.names, h.hedge.weights()))
+    assert w["Neural network"] > w["Linear model"]  # the team trusts the model that predicts better
+    assert h.calib.view()["brier"] < 0.25
+
+
+def test_drift_detector_and_calibration():
+    ph = PageHinkley(warmup=50, threshold=5)
+    fired = [ph.update(0.3, i) for i in range(300)]
+    assert not any(fired)
+    assert any(ph.update(2.0, 300 + i) for i in range(50))  # errors jump -> market changed
+    c = Calibration()
+    for _ in range(100):
+        c.add(0.75, 1)
+    assert c.view()["buckets"][7]["actual"] == 1.0
+
+
+async def test_maker_entry_waits_for_fill(tmp_path):
+    cfg = Settings()
+    cfg.bot_data_dir = str(tmp_path)
+    cfg.bot_api_key, cfg.bot_api_secret = "k", "s"
+    cfg.bot_entry = "maker"
+    f = _flow(100_000.0)
+    f.book = {**f.book, "bid": 99_999.0, "ask": 100_001.0}
+    flows = {"BTCUSDT": f}
+    info = {"BTCUSDT": SymbolInfo("BTCUSDT", "BTC", "USDT", "futures", 0.1, 2e9, step_size=0.001, min_qty=0.001, market_step=0.001)}
+    bot = Bot(cfg, None, "futures", lambda: flows, lambda s: None, lambda s: None, lambda s: None, lambda m: info, lambda m, s: f.last_price)
+    r = bot.owner
+    sent, status = [], {"s": "NEW"}
+
+    async def place(req):
+        sent.append(req)
+        return {"order": {"orderId": 9, "status": "NEW"}, "sent": {}}
+
+    async def get_order(m, sym, oid):
+        return {"orderId": oid, "status": status["s"], "executedQty": "0.001" if status["s"] == "FILLED" else "0", "avgPrice": "99999"}
+
+    async def lev(sym, l):
+        return {}
+    r.trader.place, r.trader.get_order, r.trader.set_leverage = place, get_order, lev
+    bot.brain.ready = lambda: (True, "")
+    bot.brain.decide = lambda sym, min_p: ("LONG", 0.7, 15.0, 60.0, 30.0)
+    r.settings.symbols = ["BTCUSDT"]
+    r.start()
+    await bot.step()
+    assert sent[0]["type"] == "LIMIT" and sent[0]["post_only"] is True and sent[0]["price"] == 99_999.0
+    assert "BTCUSDT" in r.pending and "BTCUSDT" not in r.open
+    status["s"] = "FILLED"
+    await bot.step()
+    assert r.open["BTCUSDT"].maker is True and r.open["BTCUSDT"].entry == 99_999.0

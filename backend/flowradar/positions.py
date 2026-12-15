@@ -83,6 +83,7 @@ class PositionTracker:
         self.events: deque[dict] = deque(maxlen=300)
         self.error: str | None = None
         self._last_focus_poll: dict[str, float] = {}
+        self.funding: dict[str, float] = {}  # last funding rate per symbol (fraction per 8h)
 
     def _pos(self, sym: str) -> SymPos:
         p = self.data.get(sym)
@@ -162,6 +163,8 @@ class PositionTracker:
         if p is None or f is None:
             return None
         out: dict = {"error": self.error}
+        if sym in self.funding:
+            out["funding_rate"] = self.funding[sym]
         if p.oi:
             ts, coins = p.oi[-1]
             out["oi_coins"] = coins
@@ -198,7 +201,23 @@ class PositionTracker:
 
     # ---------- polling ----------
     async def run(self) -> None:
-        await asyncio.gather(self._oi_loop(), self._top_loop())
+        await asyncio.gather(self._oi_loop(), self._top_loop(), self._funding_loop())
+
+    async def _funding_loop(self) -> None:
+        """Funding rate of every perpetual in one call, every minute."""
+        while True:
+            try:
+                j = await self.rest.get("/fapi/v1/premiumIndex", retries=1)
+                if isinstance(j, list):
+                    self.funding = {x["symbol"]: float(x.get("lastFundingRate") or 0) for x in j if "symbol" in x}
+            except asyncio.CancelledError:
+                raise
+            except (BinanceBlocked, BinanceBusy) as e:
+                log.warning("funding rates: %s", e)
+                await asyncio.sleep(840)
+            except Exception as e:
+                log.warning("funding rates: %s", e)
+            await asyncio.sleep(60)
 
     async def _oi_loop(self) -> None:
         while True:

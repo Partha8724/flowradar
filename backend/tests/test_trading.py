@@ -48,6 +48,11 @@ async def fake_exchange():
             return web.json_response({"code": -2010, "msg": "Account has insufficient balance"}, status=400)
         return web.json_response({"orderId": 42, "symbol": p.get("symbol"), "status": "NEW" if r.method == "POST" else "CANCELED"})
 
+    async def order_get(r):
+        p = check(r)
+        return web.json_response({"orderId": int(p["orderId"]), "symbol": p["symbol"], "status": "FILLED", "executedQty": "0.5",
+                                  "avgPrice": "2.4", "price": "2.4"})
+
     async def open_orders(r):
         check(r)
         return web.json_response([{"orderId": 7, "symbol": "XRPUSDT", "side": "BUY", "type": "LIMIT", "price": "2.0", "origQty": "30", "executedQty": "0", "time": 1}])
@@ -81,6 +86,7 @@ async def fake_exchange():
     for path in ("/api/v3/order", "/fapi/v1/order"):
         app.router.add_post(path, order)
         app.router.add_delete(path, order)
+        app.router.add_get(path, order_get)
     app.router.add_get("/api/v3/openOrders", open_orders)
     app.router.add_get("/fapi/v1/openOrders", open_orders)
     app.router.add_get("/api/v3/account", spot_account)
@@ -438,4 +444,18 @@ async def test_real_money_key_from_website(tmp_path):
             assert SECRET not in raw and "246810" not in raw
     finally:
         await runner.cleanup()
+        await runner_x.cleanup()
+
+
+async def test_post_only_limit_orders():
+    runner_x, base, log, state = await fake_exchange()
+    try:
+        async with aiohttp.ClientSession() as s:
+            t = trader(s, make_cfg(base))
+            await t.place({"market": "futures", "symbol": "XRPUSDT", "side": "BUY", "type": "LIMIT", "price": 2.0, "usd": 20, "post_only": True})
+            await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "type": "LIMIT", "price": 2.0, "usd": 20, "post_only": True})
+            fut, spot = log[-2][2], log[-1][2]
+            assert fut["timeInForce"] == "GTX" and fut["type"] == "LIMIT"
+            assert spot["type"] == "LIMIT_MAKER" and "timeInForce" not in spot
+    finally:
         await runner_x.cleanup()
