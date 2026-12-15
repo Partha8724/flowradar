@@ -40,6 +40,7 @@ interface BotStatus {
   open: OpenPos[];
   pending?: { symbol: string; side: string; limit: number; usd: number; placed: number }[];
   entry?: string;
+  diag?: Record<string, string>;
   trades: Trade[];
   stats: { trades: number; wins: number; pnl: number; today_trades: number; today_pnl: number };
   errors: { time: number; symbol: string; error: string }[];
@@ -159,7 +160,7 @@ function MyBot() {
           <div className="foot2">{st.stats.wins} wins of {st.stats.trades} trades</div>
         </div>
         <div className="card stat">
-          <div className="label">Prediction accuracy</div>
+          <div className="label" title="How often its up/down guess was right. It is not the trade win rate - trades also need to beat the stop and the fees.">Up/down guess accuracy</div>
           <div className="value">{st.model.accuracy === null ? "—" : `${(st.model.accuracy * 100).toFixed(1)}%`}</div>
           <div className="foot2">
             confident: {st.model.confident_accuracy === null ? "—" : `${(st.model.confident_accuracy * 100).toFixed(1)}%`} ({st.model.confident_n}) · 50% = coin flip
@@ -199,6 +200,18 @@ function MyBot() {
               );
             })}
           </section>
+
+          {st.diag && Object.keys(st.diag).length > 0 && (
+            <section className="card whyno">
+              <h3>What the bot is doing right now</h3>
+              {Object.entries(st.diag).map(([sym, why]) => (
+                <div key={sym} className="whyrow small">
+                  <span className="coincell"><CoinIcon base={sym.replace(/USDT$/, "")} size={18} /><b>{sym.replace(/USDT$/, "")}</b></span>
+                  <span className={why.startsWith("Opening") || why.startsWith("In a trade") || why.startsWith("Copying") ? "up" : "muted"}>{why}</span>
+                </div>
+              ))}
+            </section>
+          )}
 
           <section className="card">
             <div className="row between">

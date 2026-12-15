@@ -389,6 +389,9 @@ a.primary { background: var(--accent); color: #fff; font-weight: 600; }
 .topbot b { font-size: 20px; }
 @media (max-width: 860px) { .topbotrow { grid-template-columns: 1fr; } .arenagrid { grid-template-columns: 1fr; } }
 
+.whyrow { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+.whyrow:last-child { border-bottom: 0; }
+
 /* master trader */
 .mastergrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; margin-top: 14px; }
 .mcard { display: flex; flex-direction: column; gap: 10px; transition: border-color 0.4s, box-shadow 0.4s; }

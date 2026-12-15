@@ -586,6 +586,7 @@ class Runner:
         self.cooldown: dict[str, float] = {}
         self.lev_set: set[str] = set()
         self.pending: dict[str, dict] = {}  # maker entry orders waiting to fill
+        self.diag: dict[str, str] = {}  # per coin: why it did / didn't trade just now
         self.loss_streak = 0
         self._load()
         self.settings.clean(cfg.bot_max_order_usd, cfg.bot_max_leverage)
@@ -645,9 +646,19 @@ class Runner:
             await self._check_pending(sym, now)
         for sym in list(self.open):
             await self._manage(sym, now)
-        if self.running and now >= self.paused_until and self.settings.strategy == "ai":
+        if not self.running:
+            self.diag = {sym: "Bot is stopped - press Start bot" for sym in self.settings.symbols}
+        elif now < self.paused_until:
+            self.diag = {sym: self.pause_reason for sym in self.settings.symbols}
+        elif self.settings.strategy == "ai":
             for sym in self.settings.symbols:
                 await self._maybe_open(sym, now)
+        else:
+            f = self.follows()
+            for sym in self.settings.symbols:
+                if sym not in self.open and sym not in self.pending:
+                    self.diag[sym] = (f"Waiting for {self.bot.arena.by_key[f].name} to take a trade on this coin" if f
+                                      else "Copy-best mode: no bot has 30+ trades with profit yet")
 
     def follows(self) -> str:
         """The arena strategy this runner copies ("" = its own AI logic)."""
@@ -660,6 +671,7 @@ class Runner:
         """Copy a trade that an arena bot just took (same side, same exits), on this account's demo key."""
         if not self.running or now < self.paused_until or p.symbol not in self.settings.symbols:
             return
+        self.diag[p.symbol] = f"Copying {p.side} from {self.bot.arena.by_key[p.strategy].name}"
         if p.symbol in self.open or p.symbol in self.pending or len(self.open) >= self.settings.max_open or now < self.cooldown.get(p.symbol, 0):
             return
         if p.side == "SHORT" and self.market == "spot":
@@ -669,19 +681,40 @@ class Runner:
 
     async def _maybe_open(self, sym: str, now: float) -> None:
         brain = self.bot.brain
-        if sym in self.open or sym in self.pending or len(self.open) + len(self.pending) >= self.settings.max_open or now < self.cooldown.get(sym, 0):
+        if sym in self.open:
+            self.diag[sym] = "In a trade"
             return
-        ok, _ = brain.ready()
+        if sym in self.pending:
+            self.diag[sym] = "Limit order waiting to fill"
+            return
+        if len(self.open) + len(self.pending) >= self.settings.max_open:
+            self.diag[sym] = f"Max open trades reached ({self.settings.max_open})"
+            return
+        if now < self.cooldown.get(sym, 0):
+            self.diag[sym] = f"Resting {int(self.cooldown[sym] - now)}s after the last trade / problem"
+            return
+        ok, why = brain.ready()
         sig = brain.signals.get(sym)
         x = brain.features.get(sym)
-        if not ok or not sig or x is None or now * 1000 - sig["time"] > 5000:
+        if not ok:
+            self.diag[sym] = why
+            return
+        if not sig or x is None or now * 1000 - sig["time"] > 5000:
+            self.diag[sym] = "No fresh live data for this coin"
             return
         d = brain.decide(sym, self.settings.confidence)
         if d is None:
+            bl = "LONG" if sig["ev_long"] >= sig["ev_short"] else "SHORT"
+            p = sig["p_long"] if bl == "LONG" else sig["p_short"]
+            ev = sig["ev_long"] if bl == "LONG" else sig["ev_short"]
+            self.diag[sym] = (f"Best is {bl}: {p * 100:.0f}% chance (needs {self.settings.confidence * 100:.0f}%), "
+                              f"expected {ev:+.1f}bps after fees (needs +{self.cfg.bot_min_ev_bps:g})")
             return
         side, p, ev, tp, sl = d
         if side == "SHORT" and self.market == "spot":
+            self.diag[sym] = "Wants SHORT, but spot can only buy (use futures for shorts)"
             return
+        self.diag[sym] = f"Opening {side}: {p * 100:.0f}% chance, {ev:+.1f}bps expected"
         # bet sizing: a fraction of the Kelly bet, never more than the chosen order size
         b = tp / sl if sl else 1.0
         kelly = max(0.0, p - (1 - p) / b)
@@ -696,6 +729,17 @@ class Runner:
         if f is None or sym in self.pending:
             return
         usd = round(usd or self.settings.order_usd, 2)
+        info = self.trader.symbols_fn(self.market).get(sym)
+        mn = (info.min_notional if info else 0.0) or 0.0
+        if mn and usd < mn * 1.03:
+            # Binance refuses orders below its minimum value (e.g. $100 for BTC futures): size up if allowed
+            if self.settings.order_usd >= mn * 1.03:
+                usd = round(mn * 1.03, 2)
+            else:
+                self.diag[sym] = f"Your size ${self.settings.order_usd:g} is below Binance's minimum ${mn:g} for {sym} - raise 'Size per trade'"
+                self._error(sym, self.diag[sym])
+                self.cooldown[sym] = now + 600
+                return
         maker = self.cfg.bot_entry == "maker"
         book = f.book or {}
         limit = float(book.get("bid" if side == "LONG" else "ask") or 0)
@@ -878,6 +922,7 @@ class Runner:
             "open": open_list,
             "pending": [{"symbol": k, "side": v["side"], "limit": v["limit"], "usd": v["usd"], "placed": int(v["placed"] * 1000)} for k, v in self.pending.items()],
             "entry": self.cfg.bot_entry,
+            "diag": {k: v for k, v in self.diag.items() if k in self.settings.symbols},
             "trades": closed[-100:][::-1],
             "stats": {
                 "trades": len(closed), "wins": sum(1 for t in closed if t["win"]),
