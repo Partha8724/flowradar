@@ -16,6 +16,10 @@ class BinanceBlocked(RuntimeError):
     """Binance refuses this server's location (HTTP 451 / 403)."""
 
 
+class BinanceBusy(RuntimeError):
+    """Binance asked us to wait a long time (HTTP 418/429) - often a shared cloud IP that others overused."""
+
+
 class BinanceREST:
     """Respects Binance's 429 / 418 responses and used-weight headers."""
 
@@ -41,8 +45,13 @@ class BinanceREST:
                     if w and w.isdigit():
                         self.used_weight = int(w)
                     if r.status in (418, 429):
-                        retry_after = int(r.headers.get("Retry-After", "30"))
-                        log.error("Binance rate limit (%s) on %s, waiting %ss", r.status, path, retry_after)
+                        retry_after = int(r.headers.get("Retry-After", "30") or 30)
+                        log.error("Binance rate limit (%s) on %s, Retry-After %ss", r.status, path, retry_after)
+                        if retry_after > 30:
+                            raise BinanceBusy(
+                                f"Binance is temporarily refusing this server's internet address (HTTP {r.status}, "
+                                f"wait {retry_after}s). On shared cloud servers other apps can cause this."
+                            )
                         await asyncio.sleep(retry_after)
                         continue
                     if r.status in (451, 403):

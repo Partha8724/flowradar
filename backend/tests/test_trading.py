@@ -290,3 +290,48 @@ async def test_blocked_location_is_reported(tmp_path):
     finally:
         await runner.cleanup()
         await fr_runner.cleanup()
+
+
+async def test_rest_banned_falls_back_to_stream(tmp_path):
+    import asyncio
+
+    async def banned(r):
+        return web.Response(status=418, headers={"Retry-After": "600"}, text="banned")
+
+    async def ws(r):
+        w = web.WebSocketResponse()
+        await w.prepare(r)
+        await w.send_str(json.dumps([{"s": "BTCUSDT", "q": "5000000000"}, {"s": "ETHUSDT", "q": "3000000000"},
+                                     {"s": "USDCUSDT", "q": "9000000000"}, {"s": "ETHBTC", "q": "1"}]))
+        await asyncio.sleep(5)
+        return w
+
+    fake = web.Application()
+    fake.router.add_get("/ws/{tail:.*}", ws)
+    fake.router.add_get("/stream", ws)
+    fake.router.add_get("/api/{tail:.*}", banned)
+    fr = web.AppRunner(fake)
+    await fr.setup()
+    fs = web.TCPSite(fr, "127.0.0.1", 0)
+    await fs.start()
+    port = fs._server.sockets[0].getsockname()[1]
+    cfg = Settings()
+    cfg.spot_rest = f"http://127.0.0.1:{port}"
+    cfg.spot_ws = f"ws://127.0.0.1:{port}"
+    cfg.enable_futures = False
+    cfg.web_dist = str(tmp_path)
+    runner = web.AppRunner(build_app(cfg))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            await asyncio.sleep(3.5)
+            h = await (await s.get(api + "/api/health")).json()
+            assert h["markets"]["spot"]["symbols"] == 2, (h["loading"], h["universe_error"])  # BTC + ETH, stablecoin and non-USDT removed
+            assert "live stream" in h["loading"]["spot"]
+            assert h["ok"] is True
+    finally:
+        await runner.cleanup()
+        await fr.cleanup()

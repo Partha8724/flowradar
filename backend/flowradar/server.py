@@ -112,6 +112,7 @@ class FlowRadar:
                     self.cfg.futures_extra,
                     self.cfg.popular,
                     self.cfg.include_stock_futures,
+                    self.cfg.spot_ws,
                 )
                 for m, col in self.collectors.items():
                     if m not in u.errors:

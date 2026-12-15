@@ -145,9 +145,30 @@ def select_top(
     return out
 
 
+async def tickers_from_stream(session, ws_base: str, timeout: float = 15.0) -> list[dict]:  # type: ignore[no-untyped-def]
+    """Plan B: the all-market mini-ticker stream gives every symbol + 24h quote volume, without the REST API."""
+    import aiohttp
+
+    url = ws_base.rstrip("/") + "/ws/!miniTicker@arr"
+    async with session.ws_connect(url, timeout=aiohttp.ClientWSTimeout(ws_close=1)) as ws:
+        msg = await ws.receive(timeout=timeout)
+        data = json.loads(msg.data)
+    return [{"symbol": t["s"], "quoteVolume": t.get("q", "0")} for t in data if "s" in t]
+
+
+def info_from_tickers(tick: list[dict]) -> dict:
+    """Minimal exchange info when the real one can't be downloaded (no trading rules - view only)."""
+    out = []
+    for t in tick:
+        sym = t["symbol"]
+        if sym.endswith("USDT") and len(sym) > 4:
+            out.append({"symbol": sym, "baseAsset": sym[:-4], "quoteAsset": "USDT", "status": "TRADING"})
+    return {"symbols": out}
+
+
 async def load_universe(
     spot: BinanceREST | None, fut: BinanceREST | None, top_n: int, futures_extra: list[str],
-    popular: list[str] | None = None, include_tradfi: bool = False,
+    popular: list[str] | None = None, include_tradfi: bool = False, spot_ws: str | None = None,
 ) -> Universe:
     popular = popular or []
     u = Universe()
@@ -167,9 +188,17 @@ async def load_universe(
             STAGE["spot"] = f"loaded {len(u.spot)} coins"
             log.info("Spot universe: %d symbols (top: %s)", len(u.spot), ", ".join(list(u.spot)[:8]))
         except Exception as e:
-            u.errors["spot"] = f"Spot: {e}"
-            STAGE["spot"] = f"failed: {e}"
-            log.error("Spot market unavailable: %s", e)
+            log.warning("Spot REST failed (%s) - trying the live price stream instead", e)
+            try:
+                STAGE["spot"] = "REST refused - loading coin list from the live stream"
+                tick = await tickers_from_stream(spot.session, spot_ws or "wss://data-stream.binance.vision:443")
+                u.spot = select_top(info_from_tickers(tick), tick, "spot", top_n, popular)
+                STAGE["spot"] = f"loaded {len(u.spot)} coins from the live stream (REST blocked: candles/today totals may be missing)"
+                log.info("Spot universe from stream: %d symbols", len(u.spot))
+            except Exception as e2:
+                u.errors["spot"] = f"Spot: {e} | live stream also failed: {e2}"
+                STAGE["spot"] = f"failed: {e}"
+                log.error("Spot market unavailable: %s / %s", e, e2)
     if fut is not None:
         try:
             STAGE["futures"] = "downloading trading rules"
