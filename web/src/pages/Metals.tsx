@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { FxIcon } from "../components/CoinIcon";
 import { live, useLive } from "../store";
 import { pct, price, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
@@ -128,7 +129,7 @@ function FxTable({ symbols }: { symbols: MT5View[] }) {
             ...list.map((s) => (
               <tr key={s.symbol} style={{ cursor: "default" }}>
                 <td className="left">
-                  <b>{s.symbol}</b>
+                  <span className="coincell" style={{ display: "inline-flex" }}><FxIcon symbol={s.symbol} size={24} /><b>{s.symbol}</b></span>
                   {s.broker_symbol && s.broker_symbol !== s.symbol && <span className="pill">{s.broker_symbol}</span>}
                   {s.last_tick_age_sec !== null && s.last_tick_age_sec > 120 && <span className="pill" title="No new prices - market closed?">idle</span>}
                 </td>

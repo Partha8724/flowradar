@@ -200,3 +200,7 @@ The tests cover order-book sync rules (spot and futures), the delta/whale/spike 
 - History storage (TimescaleDB) and replay
 - User accounts, custom alerts per user, paid plan
 - Native mobile app (the current web app already installs on phones)
+
+## Credits
+
+Coin logos: [@web3icons/core](https://github.com/0xa3k5/web3icons) (MIT) and [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons) (CC0). Currency flags: [flag-icons](https://github.com/lipis/flag-icons) (MIT). They are copied into the site at build time (`web/scripts/coin-icons.mjs`), so no outside image server is used. Logos belong to their projects.

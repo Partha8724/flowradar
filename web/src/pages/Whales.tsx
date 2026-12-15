@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import CoinIcon from "../components/CoinIcon";
 import { useLive } from "../store";
 import { price, qty, time, usd } from "../format";
 import type { BigOrderEvent, Market, PositionEvent } from "../types";
@@ -90,7 +91,7 @@ export default function Whales() {
               {list.slice(0, 300).map((w, i) => (
                 <tr key={`${w.time}-${w.symbol}-${i}`} onClick={() => (location.hash = `#/coin/${w.market}/${w.symbol}`)}>
                   <td className="left muted">{time(w.time)}</td>
-                  <td className="left"><b>{w.symbol.replace(/USDT$/, "")}</b></td>
+                  <td className="left"><span className="coincell"><CoinIcon base={w.symbol.replace(/USDT$/, "")} size={24} /><b>{w.symbol.replace(/USDT$/, "")}</b></span></td>
                   <td>{w.market === "spot" ? "Spot" : "Perp"}</td>
                   <td className={w.side === "BUY" ? "up" : "down"}>{w.side === "BUY" ? "Market buy" : "Market sell"}</td>
                   <td className={`num ${w.side === "BUY" ? "up" : "down"}`}><b>{usd(w.usd)}</b></td>
@@ -133,7 +134,7 @@ function OrdersList({ items }: { items: BigOrderEvent[] }) {
               {list.slice(0, 300).map((o, i) => (
                 <tr key={`${o.time}-${o.symbol}-${o.price}-${i}`} onClick={() => (location.hash = `#/coin/${o.market}/${o.symbol}`)}>
                   <td className="left muted">{time(o.time)}</td>
-                  <td className="left"><b>{o.base}</b></td>
+                  <td className="left"><span className="coincell"><CoinIcon base={o.base} size={24} /><b>{o.base}</b></span></td>
                   <td>{o.market === "spot" ? "Spot" : "Perp"}</td>
                   <td>{o.event === "placed" ? "New order" : o.event === "filled" ? "Filled" : "Pulled"}</td>
                   <td className={o.side === "BID" ? "up" : "down"}>{o.side === "BID" ? "Buy order" : "Sell order"}</td>
@@ -207,7 +208,7 @@ function PositionsList({ items }: { items: PositionEvent[] }) {
                 return (
                   <tr key={`${e.time}${e.symbol}${e.kind}`} onClick={() => (location.hash = `#/coin/futures/${e.symbol}`)}>
                     <td className="left muted">{time(e.time)}</td>
-                    <td className="left"><b>{e.base}</b></td>
+                    <td className="left"><span className="coincell"><CoinIcon base={e.base} size={24} /><b>{e.base}</b></span></td>
                     <td className="left">
                       <span className={`postag ${l?.kind === "buy" ? "up" : "down"}`}>{l?.title ?? e.kind}</span>
                       <div className="sub">{l?.plain}</div>

@@ -8,7 +8,8 @@ import TradePanel from "../components/TradePanel";
 import BigTraders from "../components/BigTraders";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { pct, price, qty, time, usd } from "../format";
-import { FlashNum, avatarColor } from "../components/Flash";
+import { FlashNum } from "../components/Flash";
+import CoinIcon from "../components/CoinIcon";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
 
 const RANGES = [0.1, 0.25, 0.5, 1, 2, 5];
@@ -54,7 +55,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
       <div className="coinhead">
         <a href="#/" className="back">‹ Scanner</a>
         <div className="coincell">
-          <span className="ava" style={{ background: avatarColor(base) }}>{base.slice(0, 3)}</span>
+          <CoinIcon base={base} size={40} />
           <h1>
             {base}<span className="muted" style={{ fontWeight: 500 }}>/USDT</span>
             <span className="pill">{market === "spot" ? "Spot" : "Perp"}</span>

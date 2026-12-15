@@ -1,4 +1,5 @@
 import { usd } from "../format";
+import CoinIcon from "./CoinIcon";
 
 export interface FlowTile {
   key: string;
@@ -29,7 +30,7 @@ export default function FlowMap({ tiles, max = 60 }: { tiles: FlowTile[]; max?: 
           return (
             <a key={t.key} href={t.href} className="tile" style={{ background: bg, flexGrow: Math.max(w * 10, 1), minWidth: 74 + w * 120, minHeight: 54 + w * 46 }}
               title={`${t.label}: ${usd(t.volume)} traded · ${t.buyPct.toFixed(1)}% buys · net ${usd(t.net, true)}`}>
-              <b style={{ fontSize: 12 + w * 8 }}>{t.label}</b>
+              <span className="tilehead"><CoinIcon base={t.label} size={Math.round(16 + w * 10)} /><b style={{ fontSize: 12 + w * 8 }}>{t.label}</b></span>
               <span>{usd(t.net, true)}</span>
               <span className="tile-sub">{t.buyPct.toFixed(0)}% buy{t.chg !== undefined ? ` · ${t.chg > 0 ? "+" : ""}${t.chg.toFixed(1)}%` : ""}</span>
             </a>

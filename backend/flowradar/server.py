@@ -578,6 +578,9 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
     elif request.path.startswith("/assets/"):
         # file names contain a content hash -> safe to cache for a year
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.path.startswith(("/coins/", "/flags/")):
+        # coin logos and flags: cache for a week, they almost never change
+        resp.headers["Cache-Control"] = "public, max-age=604800" if resp.status == 200 else "public, max-age=3600"
     elif request.path != "/ws" and not request.path.startswith("/ingest/"):
         resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -641,6 +644,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
             candidate = (dist / rel).resolve()
             if rel and candidate.is_file() and dist.resolve() in candidate.parents:
                 return web.FileResponse(candidate)
+            if rel.startswith(("coins/", "flags/", "assets/")):
+                raise web.HTTPNotFound()  # a missing image must fail, not return the page
             return web.FileResponse(index)
 
         app.router.add_get("/{tail:.*}", spa)

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { live, useLive } from "../store";
 import { pct, price, qty, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
-import { FlashNum, avatarColor } from "../components/Flash";
+import { FlashNum } from "../components/Flash";
+import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 
 type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
@@ -191,7 +192,7 @@ export default function Scanner() {
                 <tr key={r.symbol} onClick={() => (location.hash = `#/coin/${effMarket}/${r.symbol}`)}>
                   <td className="left">
                     <div className="coincell">
-                      <span className="ava" style={{ background: avatarColor(r.base) }}>{r.base.slice(0, 3)}</span>
+                      <CoinIcon base={r.base} />
                       <div>
                         <b>{r.base}</b>
                         {r.has_full_book && <span className="pill" title="Full order book + heatmap available">L2</span>}
@@ -265,7 +266,7 @@ function Leaders({ title, rows, market, side }: { title: string; rows: ScannerRo
       {rows.length === 0 && <div className="muted small">No clear {side === "buy" ? "buying" : "selling"} right now</div>}
       {rows.map((r) => (
         <a key={r.symbol} className="leader" href={`#/coin/${market}/${r.symbol}`}>
-          <span className="coincell"><span className="ava" style={{ background: avatarColor(r.base), width: 22, height: 22, fontSize: 9 }}>{r.base.slice(0, 3)}</span><b>{r.base}</b></span>
+          <span className="coincell"><CoinIcon base={r.base} size={22} /><b>{r.base}</b></span>
           <span className={side === "buy" ? "up" : "down"}>{usd(r.delta_usd, true)}</span>
           <span className="muted">×{r.spike.toFixed(1)} vol</span>
           <span className="muted">{r.buy_pct.toFixed(0)}% buys</span>

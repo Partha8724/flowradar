@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import CoinIcon, { FxIcon } from "../components/CoinIcon";
 import { live, useLive } from "../store";
 import { pct, price, qty, usd } from "../format";
 import { DeltaBar } from "../components/SignalTag";
@@ -19,7 +20,7 @@ function Top({ title, hint, rows, value, cls }: {
       {rows.map((r, i) => (
         <a key={r.symbol} className="t10row" href={`#/coin/${(r as TodayRow & { market: Market }).market}/${r.symbol}`}>
           <span className="rank">{i + 1}</span>
-          <b>{r.base}</b>
+          <span className="coincell"><CoinIcon base={r.base} size={22} /><b>{r.base}</b></span>
           <span className={`num ${cls ? cls(r) : ""}`}>{value(r)}</span>
           <DeltaBar buyPct={r.buy_pct} />
         </a>
@@ -135,7 +136,7 @@ export default function Today() {
             <h3>Biggest movers today</h3>
             {fxMovers.map((s, i) => (
               <div key={s.symbol} className="t10row">
-                <span className="rank">{i + 1}</span><b>{s.symbol}</b>
+                <span className="rank">{i + 1}</span><span className="coincell"><FxIcon symbol={s.symbol} size={22} /><b>{s.symbol}</b></span>
                 <span className={`num ${(s.chg_pct ?? 0) >= 0 ? "up" : "down"}`}>{pct(s.chg_pct, 2)}</span>
                 <DeltaBar buyPct={s.pressure?.["15m"]?.up_pct ?? 50} />
               </div>
@@ -145,7 +146,7 @@ export default function Today() {
             <h3>Most active right now</h3>
             {fxActive.map((s, i) => (
               <div key={s.symbol} className="t10row">
-                <span className="rank">{i + 1}</span><b>{s.symbol}</b>
+                <span className="rank">{i + 1}</span><span className="coincell"><FxIcon symbol={s.symbol} size={22} /><b>{s.symbol}</b></span>
                 <span className="num">{s.ticks_1m} ticks/min{s.tick_activity ? ` ×${s.tick_activity}` : ""}</span>
                 <DeltaBar buyPct={s.pressure?.["5m"]?.up_pct ?? 50} />
               </div>
