@@ -66,7 +66,10 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
         setLegend(data[data.length - 1] ?? null);
         setError(null);
       } catch (e) {
-        setError("Could not load candles: " + String(e).slice(0, 120));
+        const msg = String(e);
+        setError(/\((400|404)\)/.test(msg) ? "Candles aren't available for this coin on this server."
+          : /\((502|503)\)/.test(msg) ? "Binance candle history is blocked here - live candles will appear after a few minutes."
+          : "Could not load candles right now - retrying every minute.");
       }
     };
     load();

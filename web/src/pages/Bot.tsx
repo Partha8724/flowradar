@@ -1,0 +1,321 @@
+import { useCallback, useEffect, useState } from "react";
+import { apiGet, apiPost } from "../api";
+import CoinIcon from "../components/CoinIcon";
+import { pct, price, time, usd } from "../format";
+
+const money = (v: number) => (Math.abs(v) < 1000 ? `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toFixed(2)}` : usd(v, true));
+const horizon = (s: number) => (s < 120 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
+
+interface Weight { key: string; label: string; w: number }
+interface Signal { p: number; price: number; reasons: string[]; time: number }
+interface OpenPos { symbol: string; side: "LONG" | "SHORT"; qty: number; entry: number; usd: number; opened: number; p: number; reasons: string[]; price: number; move_bps: number; pnl: number }
+interface Trade { symbol: string; side: string; entry: number; exit: number; usd: number; opened: number; closed: number; p: number; reason: string; move_bps: number; pnl: number; win: boolean; why: string[]; lesson: string }
+interface Settings { symbols: string[]; order_usd: number; confidence: number; tp_bps: number; sl_bps: number; max_hold_sec: number; max_open: number; leverage: number }
+interface BotStatus {
+  available: boolean;
+  market: "spot" | "futures";
+  state: "no_keys" | "stopped" | "paused" | "learning" | "trading";
+  running: boolean;
+  has_keys: boolean;
+  ready: boolean;
+  why_not_ready: string;
+  pause_reason: string;
+  settings: Settings;
+  limits: { max_order_usd: number; max_leverage: number; horizon_sec: number; min_samples: number };
+  model: { samples: number; learned_trades: number; accuracy: number | null; accuracy_n: number; confident_accuracy: number | null; confident_n: number; weights: Weight[]; history: [number, number | null, number | null, number][] };
+  signals: Record<string, Signal>;
+  open: OpenPos[];
+  trades: Trade[];
+  stats: { trades: number; wins: number; pnl: number; today_trades: number; today_pnl: number };
+  errors: { time: number; symbol: string; error: string }[];
+}
+
+const STATE_TEXT: Record<BotStatus["state"], [string, string]> = {
+  no_keys: ["Needs a demo API key", "muted"],
+  stopped: ["Stopped - still learning from the market", "muted"],
+  paused: ["Paused after losses - learning", "hot"],
+  learning: ["Running - learning before the first trade", "hot"],
+  trading: ["Running - trading on demo money", "up"],
+};
+
+function useBot() {
+  const [st, setSt] = useState<BotStatus | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => {
+    apiGet<BotStatus>("/api/bot").then((j) => { setSt(j); setErr(null); }).catch((e) => setErr(String(e)));
+  }, []);
+  useEffect(() => {
+    load();
+    const iv = window.setInterval(load, 2000);
+    return () => window.clearInterval(iv);
+  }, [load]);
+  return { st, setSt, err, load };
+}
+
+export default function BotPage() {
+  const { st, setSt, err } = useBot();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const act = async (action: string, body: unknown = {}) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const j = await apiPost<BotStatus & { ok: boolean; error?: string }>(`/api/bot/${action}`, body);
+      if (j.ok === false) setMsg(j.error ?? "Failed");
+      else setSt({ ...j, available: true });
+    } catch (e) {
+      setMsg(String(e).replace(/^Error: /, ""));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!st) {
+    return (
+      <div className="page">
+        {err ? <div className="empty">Could not reach the bot: {err}</div> : <div className="skel" style={{ height: 300, borderRadius: 20 }} />}
+      </div>
+    );
+  }
+  if (!st.available) return <div className="page"><div className="empty">The AI bot is turned off on this server (BOT_ENABLED=0).</div></div>;
+
+  const [stateText, stateCls] = STATE_TEXT[st.state];
+  const winRate = st.stats.trades ? (st.stats.wins / st.stats.trades) * 100 : null;
+  const maxW = Math.max(0.05, ...st.model.weights.map((w) => Math.abs(w.w)));
+
+  return (
+    <div className="page bot">
+      <div className="pagehead">
+        <div>
+          <h1>AI Bot <span className="demopill">DEMO MONEY</span></h1>
+          <p>Reads the live order book and order flow, makes its own trades on your Binance demo account, and learns from every result.</p>
+        </div>
+        <div className="row">
+          {st.running ? (
+            <button className="bigbtn stop" disabled={busy} onClick={() => act("stop")}>■ Stop bot</button>
+          ) : (
+            <button className="bigbtn go" disabled={busy || !st.has_keys} onClick={() => act("start")}>▶ Start bot</button>
+          )}
+        </div>
+      </div>
+      {msg && <div className="softbanner" style={{ margin: "0 0 14px" }}>{msg}</div>}
+
+      <div className={`botstate ${stateCls}`}>
+        <span className={`dotlive ${st.running ? "on" : ""}`} />
+        <b>{stateText}</b>
+        <span className="muted small">
+          {st.pause_reason || (!st.ready ? st.why_not_ready : `Trades when it is ${(st.settings.confidence * 100).toFixed(0)}%+ sure · ${st.market} demo`)}
+        </span>
+      </div>
+
+      {!st.has_keys && <KeyGuide market={st.market} />}
+
+      <div className="stats">
+        <div className="card stat">
+          <div className="label">Demo profit · all time</div>
+          <div className={`value ${st.stats.pnl >= 0 ? "up" : "down"}`}>{money(st.stats.pnl)}</div>
+          <div className="foot2">today {money(st.stats.today_pnl)} · {st.stats.today_trades} trades</div>
+        </div>
+        <div className="card stat">
+          <div className="label">Win rate</div>
+          <div className="value">{winRate === null ? "—" : `${winRate.toFixed(0)}%`}</div>
+          <div className="foot2">{st.stats.wins} wins of {st.stats.trades} trades</div>
+        </div>
+        <div className="card stat">
+          <div className="label">Prediction accuracy</div>
+          <div className="value">{st.model.accuracy === null ? "—" : `${(st.model.accuracy * 100).toFixed(1)}%`}</div>
+          <div className="foot2">
+            confident: {st.model.confident_accuracy === null ? "—" : `${(st.model.confident_accuracy * 100).toFixed(1)}%`} ({st.model.confident_n}) · 50% = coin flip
+          </div>
+        </div>
+        <div className="card stat">
+          <div className="label">Learned from</div>
+          <div className="value">{st.model.samples.toLocaleString()}</div>
+          <div className="foot2">market moments · {st.model.learned_trades} own trades</div>
+        </div>
+      </div>
+
+      <div className="botgrid">
+        <div className="maincol">
+          <section className="card">
+            <div className="row between"><h3>What the bot thinks now</h3><span className="muted small">chance price is higher in {horizon(st.limits.horizon_sec)}</span></div>
+            {st.settings.symbols.map((sym) => {
+              const s = st.signals[sym];
+              const p = s?.p ?? 0.5;
+              const conf = st.settings.confidence;
+              const decision = p >= conf ? "LONG" : p <= 1 - conf && st.market === "futures" ? "SHORT" : "WAIT";
+              const base = sym.replace(/USDT$/, "");
+              return (
+                <div key={sym} className="sigrow">
+                  <span className="coincell"><CoinIcon base={base} size={26} /><b>{base}</b></span>
+                  <div className="gauge" title={`${(p * 100).toFixed(1)}% chance up`}>
+                    <span className="gmid" />
+                    <span className="gth" style={{ left: `${conf * 100}%` }} />
+                    <span className="gth" style={{ left: `${(1 - conf) * 100}%` }} />
+                    <span className={`gdot ${p >= 0.5 ? "up" : "down"}`} style={{ left: `${p * 100}%` }} />
+                  </div>
+                  <span className={`num ${p >= 0.5 ? "up" : "down"}`}>{(p * 100).toFixed(0)}% up</span>
+                  <span className={`decision ${decision.toLowerCase()}`}>{decision}</span>
+                  <span className="muted small why">{s?.reasons.slice(0, 2).join(" · ") || "collecting data…"}</span>
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="card">
+            <div className="row between">
+              <h3>Open trades</h3>
+              {st.open.length > 0 && <button className="small" disabled={busy} onClick={() => act("close-all")}>Close all</button>}
+            </div>
+            {st.open.length === 0 ? <div className="muted small">No open trades.</div> : (
+              <table className="grid mini">
+                <thead><tr><th className="left">Coin</th><th className="left">Side</th><th>Entry</th><th>Now</th><th>Move</th><th>P&amp;L</th><th>Open for</th><th /></tr></thead>
+                <tbody>
+                  {st.open.map((o) => (
+                    <tr key={o.symbol} style={{ cursor: "default" }}>
+                      <td className="left"><span className="coincell"><CoinIcon base={o.symbol.replace(/USDT$/, "")} size={20} /><b>{o.symbol.replace(/USDT$/, "")}</b></span></td>
+                      <td className={`left ${o.side === "LONG" ? "up" : "down"}`}>{o.side}</td>
+                      <td>{price(o.entry)}</td>
+                      <td>{price(o.price)}</td>
+                      <td className={o.move_bps >= 0 ? "up" : "down"}>{pct(o.move_bps / 100)}</td>
+                      <td className={o.pnl >= 0 ? "up" : "down"}>{money(o.pnl)}</td>
+                      <td className="muted">{Math.round((Date.now() - o.opened) / 1000)}s</td>
+                      <td><button className="small" disabled={busy} onClick={() => act("close", { symbol: o.symbol })}>Close</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <section className="card">
+            <h3>Trade history &amp; lessons</h3>
+            {st.trades.length === 0 ? <div className="muted small">No trades yet. The bot first learns from {st.limits.min_samples} market samples (about {Math.ceil((st.limits.min_samples * 5) / 60 / Math.max(1, st.settings.symbols.length)) + Math.ceil(st.limits.horizon_sec / 60)} min).</div> : (
+              <div className="tradelist">
+                {st.trades.map((t) => (
+                  <div key={t.closed + t.symbol} className={`tradeitem ${t.win ? "win" : "loss"}`}>
+                    <div className="row between">
+                      <span className="coincell">
+                        <CoinIcon base={t.symbol.replace(/USDT$/, "")} size={22} />
+                        <b>{t.symbol.replace(/USDT$/, "")}</b>
+                        <span className={`postag ${t.side === "LONG" ? "up" : "down"}`}>{t.side}</span>
+                        <span className="muted small">{t.reason} · {time(t.closed)}</span>
+                      </span>
+                      <b className={t.win ? "up" : "down"}>{money(t.pnl)} <span className="small">({pct(t.move_bps / 100)})</span></b>
+                    </div>
+                    <div className="small muted">Entered {price(t.entry)} → exit {price(t.exit)} · {(t.p * 100).toFixed(0)}% sure because {t.why.join(", ") || "—"}</div>
+                    <div className={`lesson small ${t.lesson.startsWith("Mistake") ? "hot" : t.win ? "up" : "muted"}`}>{t.lesson}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div className="sidecol">
+          <section className="card">
+            <h3>What the bot has learned</h3>
+            <div className="muted small" style={{ marginBottom: 10 }}>Green = pushes it to buy, red = pushes it to sell. Longer = trusted more.</div>
+            {st.model.weights.slice().sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).map((w) => (
+              <div key={w.key} className="wrow">
+                <span className="small">{w.label}</span>
+                <div className="wbar">
+                  <span className={w.w >= 0 ? "pos" : "neg"} style={{ width: `${(Math.abs(w.w) / maxW) * 50}%`, [w.w >= 0 ? "left" : "right"]: "50%" } as React.CSSProperties} />
+                </div>
+              </div>
+            ))}
+          </section>
+          <AccuracyChart history={st.model.history} />
+          <SettingsCard st={st} busy={busy} onSave={(s) => act("settings", s)} onReset={() => confirm("Forget everything the bot learned and start over?") && act("reset")} />
+          {st.errors.length > 0 && (
+            <section className="card">
+              <h3>Recent problems</h3>
+              {st.errors.map((e) => <div key={e.time} className="small"><span className="muted">{time(e.time)} {e.symbol}</span> <span className="down">{e.error}</span></div>)}
+            </section>
+          )}
+        </div>
+      </div>
+      <p className="muted small explain">
+        How it learns: every 5 seconds it saves a snapshot of each coin (order book near and far from the price, walls, buy/sell pressure,
+        price moves, whales, open interest, top-trader positions) together with its guess. {horizon(st.limits.horizon_sec)} later it checks what really
+        happened and corrects itself. Its own losing trades are learned again with 3× weight. It only trades when it has learned enough and its
+        confident guesses are right more often than not. Learning does not guarantee profit; this runs on Binance demo money only.
+      </p>
+    </div>
+  );
+}
+
+function AccuracyChart({ history }: { history: BotStatus["model"]["history"] }) {
+  const pts = history.filter((h) => h[1] !== null);
+  if (pts.length < 2) {
+    return <section className="card"><h3>Accuracy over time</h3><div className="muted small">Shows up after the bot has learned for a while (one point every 5 minutes).</div></section>;
+  }
+  const W = 300, H = 90;
+  const xs = (i: number) => (i / (pts.length - 1)) * W;
+  const ys = (v: number) => H - ((Math.min(0.7, Math.max(0.3, v)) - 0.3) / 0.4) * H;
+  const line = (k: 1 | 2) => pts.filter((p) => p[k] !== null).map((p, i) => `${i ? "L" : "M"}${xs(i).toFixed(1)},${ys(p[k] as number).toFixed(1)}`).join(" ");
+  return (
+    <section className="card">
+      <h3>Accuracy over time</h3>
+      <svg viewBox={`0 0 ${W} ${H}`} className="accchart" preserveAspectRatio="none">
+        <line x1="0" x2={W} y1={ys(0.5)} y2={ys(0.5)} stroke="rgba(255,255,255,.2)" strokeDasharray="3 4" />
+        <path d={line(1)} fill="none" stroke="#0a84ff" strokeWidth="2" />
+        <path d={line(2)} fill="none" stroke="#30d158" strokeWidth="1.5" opacity=".8" />
+      </svg>
+      <div className="row small muted" style={{ gap: 14 }}>
+        <span><i className="lg" style={{ background: "#0a84ff" }} />all guesses</span>
+        <span><i className="lg" style={{ background: "#30d158" }} />confident guesses</span>
+        <span>dashed = 50% (coin flip)</span>
+      </div>
+    </section>
+  );
+}
+
+function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: boolean; onSave: (s: Partial<Settings>) => void; onReset: () => void }) {
+  const [s, setS] = useState<Settings>(st.settings);
+  useEffect(() => setS(st.settings), [st.settings.symbols.join(), st.settings.order_usd, st.settings.confidence]); // eslint-disable-line react-hooks/exhaustive-deps
+  const num = (k: keyof Settings, label: string, step = 1, hint = "") => (
+    <label className="tfield">
+      <span>{label} {hint && <span className="muted">{hint}</span>}</span>
+      <input type="number" step={step} value={s[k] as number} onChange={(e) => setS({ ...s, [k]: Number(e.target.value) })} />
+    </label>
+  );
+  return (
+    <section className="card trade">
+      <h3>Settings</h3>
+      <label className="tfield">
+        <span>Coins (comma separated)</span>
+        <input value={s.symbols.map((x) => x.replace(/USDT$/, "")).join(", ")}
+          onChange={(e) => setS({ ...s, symbols: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean).map((x) => (x.endsWith("USDT") ? x : x + "USDT")) })} />
+      </label>
+      <div className="cards2" style={{ marginBottom: 0, gap: 10 }}>
+        {num("order_usd", "Size per trade $", 10, `max ${st.limits.max_order_usd}`)}
+        {num("confidence", "Sure enough", 0.01, "0.52-0.95")}
+        {num("tp_bps", "Take profit", 1, "bps (25 = 0.25%)")}
+        {num("sl_bps", "Stop loss", 1, "bps")}
+        {num("max_hold_sec", "Max time in trade", 30, "sec")}
+        {num("max_open", "Max open trades")}
+        {st.market === "futures" && num("leverage", "Leverage", 1, `max ${st.limits.max_leverage}`)}
+      </div>
+      <button className="primary" disabled={busy} onClick={() => onSave(s)}>Save settings</button>
+      <button className="small" disabled={busy} onClick={onReset}>Reset learning</button>
+    </section>
+  );
+}
+
+function KeyGuide({ market }: { market: string }) {
+  return (
+    <section className="card guide" style={{ marginBottom: 18 }}>
+      <h3>Connect your Binance DEMO account (free, fake money)</h3>
+      <ol>
+        <li>Open <b>demo.binance.com</b> and log in with your Binance account.</li>
+        <li>Profile icon → <b>Demo Trading API</b> → <b>Create API</b>. Copy the key and the secret.</li>
+        <li>On the computer that runs FlowRadar, open the <code>.env</code> file and add:<br />
+          <code>BOT_API_KEY=your demo key</code><br /><code>BOT_API_SECRET=your demo secret</code></li>
+        <li>Restart FlowRadar (close it and open <b>FlowRadar START ALL</b> again). Then press <b>Start bot</b>.</li>
+      </ol>
+      <p className="muted small">On Render: Dashboard → your service → Environment → add BOT_API_KEY and BOT_API_SECRET → Save (it restarts by itself).</p>
+      <p className="muted small">The bot only ever sends orders to Binance's demo servers ({market}). It cannot touch real money.</p>
+    </section>
+  );
+}

@@ -117,8 +117,9 @@ class Trader:
             "futures": BinanceAccount(session, cfg.futures_trade_rest_live if live else cfg.futures_trade_rest_test, fkey, fsec, "futures"),
         }
         self.problem: str | None = None
-        if cfg.trading_enabled and not cfg.app_password:
-            self.problem = "Trading is switched off because APP_PASSWORD is empty. Set a password first."
+        if cfg.trading_enabled and live and not cfg.app_password:
+            # real money always needs a password; demo (testnet) trading works without one
+            self.problem = "Live trading is switched off because APP_PASSWORD is empty. Set a password first."
         self._day = ""
         self._count = 0
         self._lock = asyncio.Lock()

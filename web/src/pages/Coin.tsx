@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { live } from "../store";
+import { live, useLive } from "../store";
 import { FocusModel } from "../focusModel";
 import Heatmap from "../components/Heatmap";
 import CvdChart from "../components/CvdChart";
@@ -38,6 +38,12 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
     };
   }, [market, symbol, model]);
 
+  // this server may not have this market (e.g. futures blocked where it runs): open the other one instead
+  const markets = useLive((s) => s.markets);
+  useEffect(() => {
+    if (markets.length && !markets.includes(market)) location.replace(`#/coin/${markets[0]}/${symbol}`);
+  }, [markets, market, symbol]);
+
   const d = model.detail;
   const base = symbol.replace(/USDT$/, "");
 
@@ -45,7 +51,12 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
     return (
       <div className="page">
         <a href="#/" className="back">‹ Scanner</a>
-        <div className="empty">{symbol}: {model.error}. Only the top coins by volume (plus gold & silver perps) are tracked.</div>
+        <div className="empty">
+          {symbol.replace(/USDT$/, "")} is not in the tracked {market} list on this server (only the top coins by volume plus popular coins are tracked).
+          <div style={{ marginTop: 10 }}>
+            <a href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>Try {market === "spot" ? "futures" : "spot"} ›</a> · <a href="#/">Back to scanner</a>
+          </div>
+        </div>
       </div>
     );
   }

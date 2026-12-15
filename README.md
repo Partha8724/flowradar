@@ -45,6 +45,18 @@ All data is live from Binance's public market feeds and your MT5 broker. There i
 - MT5 gold/silver "volume" is your broker's tick count, not traded volume — that is why real order flow for metals comes from Binance's XAU/XAG perps. Real-time COMEX GC/SI data needs a paid CME feed.
 - Order flow describes what traders did; it does not predict price. Nothing here is financial advice.
 
+## AI bot (Binance demo money only)
+
+The **AI Bot** page runs a bot on the server that:
+
+1. Every 5 seconds saves a snapshot of each bot coin: order book imbalance (top 20, within 0.25%, within 1%), wall bias, buy/sell pressure (10s / 60s / 5m), price moves, activity, whales, spread, open interest and top-trader long %.
+2. Guesses the chance that the price is higher in `BOT_HORIZON_SEC` (default 5 min) with an online logistic-regression model. It **learns continuously**: each guess is checked against what really happened and the model is corrected. Its own wrong-direction trades are learned again with `BOT_MISTAKE_WEIGHT` (3x).
+3. Trades only after `BOT_MIN_SAMPLES` samples and while its confident guesses are right more than half the time. It uses take-profit, stop-loss, a time limit and max open trades, and pauses for 30 minutes after `BOT_PAUSE_AFTER_LOSSES` losses in a row.
+
+**Orders always go to Binance's demo servers** (`demo-fapi.binance.com` / `demo-api.binance.com`), never the live API. Create a key at demo.binance.com → Demo Trading API, then set `BOT_API_KEY` / `BOT_API_SECRET` (in demo mode the normal `BINANCE_API_KEY` is reused if these are empty). The model, settings and trade history are saved in `data/bot/`, so learning survives restarts. Learning does not guarantee profit.
+
+In demo mode (`TRADING_MODE=testnet`) the Trade page and the bot work **without the password** on a public site. Set `DEMO_TRADE_LOGIN=1` to require it again. Live trading (`TRADING_MODE=live`) always needs the password.
+
 ## Big traders: longs, shorts, liquidations (futures)
 
 Real Binance futures data, shown on every futures coin page ("Big traders" card), in the scanner ("Big traders 5m" column) and on Whales → "Longs & shorts":

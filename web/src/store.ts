@@ -16,6 +16,7 @@ interface State {
   bigorders: BigOrderEvent[];
   positions: PositionEvent[];
   problem: string | null;
+  problemSoft: boolean;
   lastMessageAt: number;
 }
 
@@ -42,7 +43,7 @@ export function apiUrl(path: string): string {
 
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
-  state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, lastMessageAt: 0 };
+  state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, problemSoft: false, lastMessageAt: 0 };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
@@ -126,10 +127,13 @@ class LiveStore {
     const now = Date.now();
     switch (m.type) {
       case "hello":
-        this.set({ markets: m.markets, problem: m.problem ?? null, lastMessageAt: now });
+        this.set({ markets: m.markets, problem: m.problem ?? null, problemSoft: !!m.soft, lastMessageAt: now });
         break;
       case "problem":
-        this.set({ problem: m.problem ?? null, lastMessageAt: now });
+        this.set({ problem: m.problem ?? null, problemSoft: !!m.soft, ...(m.markets ? { markets: m.markets } : {}), lastMessageAt: now });
+        break;
+      case "markets":
+        this.set({ markets: m.markets, lastMessageAt: now });
         break;
       case "scanner":
         this.set({ scanner: { market: m.market, window: m.window, rows: m.rows, ts: m.ts }, lastMessageAt: now });

@@ -20,6 +20,7 @@ from .collector import MarketCollector
 from .config import Settings, settings
 from .engine import WINDOWS
 from .positions import PositionTracker
+from .bot import Bot
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
@@ -63,6 +64,7 @@ class FlowRadar:
         self.metals = MetalsState()
         self.started = time.time()
         self.universe_error: str | None = None
+        self.soft_problem: str | None = None
         self.universe_loaded_at = 0.0
         self._tasks: list[asyncio.Task] = []
         self._last_signal: dict[tuple[str, str], str] = {}
@@ -100,11 +102,30 @@ class FlowRadar:
             lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0),
         )
         await self.trader.start()
+        self.bot: Bot | None = None
+        if self.cfg.bot_enabled and self.collectors:
+            bm = self.cfg.bot_market if self.cfg.bot_market in self.collectors else next(iter(self.collectors))
+            bcol = self.collectors[bm]
+
+            def bot_book(sym: str, bcol=bcol):  # type: ignore[no-untyped-def]
+                b = bcol.books.books.get(sym)
+                return b.top(400) if b is not None and b.synced else None
+
+            self.bot = Bot(
+                self.cfg, self.session, bm,
+                flows=lambda bcol=bcol: bcol.flows,
+                book=bot_book,
+                ensure_book=lambda sym, bcol=bcol: bcol.books.ensure(sym) if sym in bcol.symbols else None,
+                positions=lambda sym, bm=bm: self.positions.detail(sym) if self.positions and bm == "futures" else None,
+                symbols_fn=lambda m: self.collectors[m].symbols if m in self.collectors else {},
+                price_fn=lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0),
+            )
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
             asyncio.create_task(self._tick_loop()),
             asyncio.create_task(self._focus_loop()),
-        ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + [
+        ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + (
+            [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
         ]
@@ -112,6 +133,8 @@ class FlowRadar:
     async def cleanup(self, app: web.Application) -> None:
         for t in self._tasks:
             t.cancel()
+        if getattr(self, "bot", None):
+            self.bot.save()
         for c in self.collectors.values():
             await c.stop()
         await self.session.close()
@@ -128,6 +151,7 @@ class FlowRadar:
                     self.cfg.popular,
                     self.cfg.include_stock_futures,
                     self.cfg.spot_ws,
+                    self.cfg.futures_ws_market,
                 )
                 for m, col in self.collectors.items():
                     if m not in u.errors:
@@ -135,8 +159,19 @@ class FlowRadar:
                 if u.errors and not any(u.get(m) for m in self.collectors):
                     raise RuntimeError(" | ".join(u.errors.values()))
                 partial = " | ".join(u.errors.values()) or None
+                working = [m for m in self.collectors if m not in u.errors and u.get(m)]
+                self.soft_problem = None
+                if partial and working:
+                    down = [m for m in self.collectors if m in u.errors]
+                    self.soft_problem = (f"{' and '.join(x.capitalize() for x in down)} data can't be reached from this server "
+                                         f"(Binance blocks its location). {', '.join(x.capitalize() for x in working)} works normally.")
                 if self.universe_error != partial:
-                    msg = dumps({"type": "problem", "problem": partial})
+                    msg = dumps({"type": "problem", "problem": self.soft_problem or partial, "soft": bool(self.soft_problem),
+                                 "markets": self.live_markets()})
+                    for cl in list(self.clients):
+                        asyncio.create_task(cl.send(msg))
+                elif not partial:
+                    msg = dumps({"type": "markets", "markets": self.live_markets()})
                     for cl in list(self.clients):
                         asyncio.create_task(cl.send(msg))
                 self.universe_error = partial
@@ -195,6 +230,11 @@ class FlowRadar:
         msg = dumps({"type": "bigorder", **ev})
         for cl in list(self.clients):
             asyncio.create_task(cl.send(msg))
+
+    def live_markets(self) -> list[str]:
+        """Markets that really have coins loaded (all configured ones while still starting)."""
+        loaded = [m for m, c in self.collectors.items() if c.symbols]
+        return loaded or list(self.collectors)
 
     def _futures_priority(self) -> list[str]:
         watched = [cl.focus[1] for cl in list(self.clients) if cl.focus and cl.focus[0] == "futures"]
@@ -317,8 +357,8 @@ class FlowRadar:
         await ws.prepare(request)
         cl = Client(ws)
         self.clients.add(cl)
-        await cl.send({"type": "hello", "version": VERSION, "markets": list(self.collectors), "windows": list(WINDOWS),
-                       "problem": self.universe_error})
+        await cl.send({"type": "hello", "version": VERSION, "markets": self.live_markets(), "windows": list(WINDOWS),
+                       "problem": self.soft_problem or self.universe_error, "soft": bool(self.soft_problem)})
         await cl.send({"type": "whales", "items": list(self.whales)[-100:]})
         await cl.send({"type": "bigorders", "items": list(self.bigorders)[-100:]})
         await cl.send({"type": "positions", "items": list(self.positions.events)[-100:] if self.positions else []})
@@ -497,7 +537,7 @@ class FlowRadar:
     async def auth_api(self, request: web.Request) -> web.Response:
         return web.json_response({
             "required": self.auth.required and not self.cfg.public_view,  # login needed just to view
-            "trade_login": self.auth.required,  # login needed for trading
+            "trade_login": self.auth.required and (self.cfg.trading_mode == "live" or self.cfg.demo_trade_login),
             "public": self.cfg.public_view,
             "ok": self.auth.check(_token(request)),
         })
@@ -535,6 +575,43 @@ class FlowRadar:
         if b.get("confirm") is not True:
             return web.json_response({"error": "Not confirmed."}, status=400)
         return await self._trade(self.trader.close_position(str(b.get("symbol", "")).upper()))
+
+    # ---------- AI bot (demo money only) ----------
+    def _need_bot(self) -> Bot:
+        if not self.bot:
+            raise web.HTTPServiceUnavailable(text="The bot is turned off on this server (BOT_ENABLED=0).")
+        return self.bot
+
+    async def bot_status(self, request: web.Request) -> web.Response:
+        if not self.bot:
+            return web.json_response({"available": False})
+        return web.json_response({"available": True, **self.bot.status()}, dumps=dumps)
+
+    async def bot_action(self, request: web.Request) -> web.Response:
+        bot = self._need_bot()
+        action = request.match_info["action"]
+        body = await _json(request)
+        try:
+            if action == "start":
+                bot.start()
+            elif action == "stop":
+                bot.stop()
+            elif action == "settings":
+                bot.update_settings(body)
+            elif action == "reset":
+                bot.reset_learning()
+            elif action == "close":
+                async with bot._lock:
+                    await bot.close(str(body.get("symbol", "")).upper(), "Closed by you")
+            elif action == "close-all":
+                async with bot._lock:
+                    for sym in list(bot.open):
+                        await bot.close(sym, "Closed by you")
+            else:
+                raise web.HTTPNotFound()
+        except TradeError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, **bot.status()}, dumps=dumps)
 
     async def trade_leverage(self, request: web.Request) -> web.Response:
         b = await _json(request)
@@ -590,8 +667,10 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
 async def require_login(request: web.Request, handler):  # type: ignore[no-untyped-def]
     fr: FlowRadar = request.app[FR_KEY]
     path = request.path
-    if path.startswith("/api/trade/"):
-        needs = True  # trading ALWAYS needs the password, even in public mode
+    if path.startswith(("/api/trade/", "/api/bot")):
+        # real money ALWAYS needs the password; demo money only if DEMO_TRADE_LOGIN=1
+        live_money = path.startswith("/api/trade/") and fr.cfg.trading_mode == "live"
+        needs = live_money or fr.cfg.demo_trade_login or not fr.cfg.public_view  # private site: everything needs login
     elif fr.cfg.public_view:
         needs = False  # public mode: anyone can view
     else:
@@ -630,6 +709,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/trade/cancel", fr.trade_cancel)
     app.router.add_post("/api/trade/close", fr.trade_close)
     app.router.add_post("/api/trade/leverage", fr.trade_leverage)
+    app.router.add_get("/api/bot", fr.bot_status)
+    app.router.add_post("/api/bot/{action}", fr.bot_action)
     app.router.add_get("/ws", fr.ws_handler)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)
 

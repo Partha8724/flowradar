@@ -9,6 +9,7 @@ const Whales = lazy(() => import("./pages/Whales"));
 const Metals = lazy(() => import("./pages/Metals"));
 const Today = lazy(() => import("./pages/Today"));
 const Account = lazy(() => import("./pages/Account"));
+const BotPage = lazy(() => import("./pages/Bot"));
 
 function PageSkeleton() {
   return (
@@ -27,6 +28,7 @@ const ICONS: Record<string, JSX.Element> = {
   scanner: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 18V10M9 18V6M14 18v-5M19 18V8" /></svg>,
   whales: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 13c2-4 6-6 10-6 4 0 7 2 8 5-2 3-5 5-9 5-3 0-5-1-6-2l-3 2 1-4Z" /><circle cx="16" cy="11" r=".8" fill="currentColor" /></svg>,
   metals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M3 17h18l-3-6H6l-3 6ZM7 11l2-4h6l2 4" /></svg>,
+  bot: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5" /></svg>,
   account: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 7h12l-3-3M17 17H5l3 3" /></svg>,
 };
 const NAV: [string, string, string][] = [
@@ -34,6 +36,7 @@ const NAV: [string, string, string][] = [
   ["scanner", "#/", "Scanner"],
   ["whales", "#/whales", "Whales"],
   ["metals", "#/forex", "Forex"],
+  ["bot", "#/bot", "AI Bot"],
   ["account", "#/account", "Trade"],
 ];
 import { apiUrl, live } from "./store";
@@ -66,7 +69,17 @@ function StatusDot() {
 
 function ProblemBanner() {
   const problem = useLive((s) => s.problem);
-  if (!problem) return null;
+  const soft = useLive((s) => s.problemSoft);
+  const [hidden, setHidden] = useState<string | null>(null);
+  if (!problem || hidden === problem) return null;
+  if (soft) {
+    return (
+      <div className="softbanner">
+        <span>{problem}</span>
+        <button className="toast-x" onClick={() => setHidden(problem)} title="Hide">×</button>
+      </div>
+    );
+  }
   return (
     <div className="problembanner">
       <b>Binance connection problem.</b> {problem}
@@ -100,6 +113,9 @@ export default function App() {
   if (parts[0] === "coin" && parts[1] && parts[2]) {
     page = <Coin key={hash} market={parts[1] as Market} symbol={parts[2].toUpperCase()} />;
     active = "";
+  } else if (parts[0] === "bot") {
+    page = <BotPage />;
+    active = "bot";
   } else if (parts[0] === "account") {
     page = <Account />;
     active = "account";

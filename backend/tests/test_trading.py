@@ -164,7 +164,7 @@ async def test_orders_limits_and_safety():
 
 async def test_trading_refuses_without_password_or_when_off():
     async with aiohttp.ClientSession() as s:
-        t = trader(s, make_cfg("http://127.0.0.1:9", app_password=""))
+        t = trader(s, make_cfg("http://127.0.0.1:9", app_password="", trading_mode="live"))
         assert not t.enabled and "APP_PASSWORD" in t.status()["problem"]
         with pytest.raises(TradeError, match="APP_PASSWORD"):
             await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 10})
@@ -212,9 +212,46 @@ async def test_login_protects_site(tmp_path):
         await runner.cleanup()
 
 
-async def test_public_view_keeps_trading_locked(tmp_path):
+async def test_demo_trading_open_without_password(tmp_path):
     cfg = Settings()
     cfg.enable_spot = cfg.enable_futures = False
+    cfg.app_password = "secret-pass"
+    cfg.public_view = True
+    cfg.trading_mode = "testnet"
+    cfg.demo_trade_login = False
+    cfg.web_dist = str(tmp_path)
+    runner = web.AppRunner(build_app(cfg))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            a = await (await s.get(api + "/api/auth")).json()
+            assert a["trade_login"] is False
+            assert (await s.get(api + "/api/trade/status")).status == 200  # demo money: no password
+            assert (await s.get(api + "/api/bot")).status == 200
+    finally:
+        await runner.cleanup()
+    # a private site still needs the login for everything
+    cfg.public_view = False
+    runner = web.AppRunner(build_app(cfg))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            assert (await s.get(api + "/api/trade/status")).status == 401
+            assert (await s.get(api + "/api/bot")).status == 401
+    finally:
+        await runner.cleanup()
+
+
+async def test_public_view_keeps_live_trading_locked(tmp_path):
+    cfg = Settings()
+    cfg.enable_spot = cfg.enable_futures = False
+    cfg.trading_mode = "live"
     cfg.app_password = "secret-pass"
     cfg.public_view = True
     cfg.max_clients = 1

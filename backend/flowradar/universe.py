@@ -169,6 +169,7 @@ def info_from_tickers(tick: list[dict]) -> dict:
 async def load_universe(
     spot: BinanceREST | None, fut: BinanceREST | None, top_n: int, futures_extra: list[str],
     popular: list[str] | None = None, include_tradfi: bool = False, spot_ws: str | None = None,
+    futures_ws: str | None = None,
 ) -> Universe:
     popular = popular or []
     u = Universe()
@@ -209,7 +210,16 @@ async def load_universe(
             STAGE["futures"] = f"loaded {len(u.futures)} coins"
             log.info("Futures universe: %d symbols (top: %s)", len(u.futures), ", ".join(list(u.futures)[:8]))
         except Exception as e:
-            u.errors["futures"] = f"Futures: {e}"
-            STAGE["futures"] = f"failed: {e}"
-            log.error("Futures market unavailable: %s", e)
+            log.warning("Futures REST failed (%s) - trying the live price stream instead", e)
+            try:
+                STAGE["futures"] = "REST refused - loading coin list from the live stream"
+                tick = await tickers_from_stream(fut.session, futures_ws or "wss://fstream.binance.com/market")
+                u.futures = select_top(info_from_tickers(tick), tick, "futures", top_n,
+                                       list(dict.fromkeys(futures_extra + popular)), include_tradfi)
+                STAGE["futures"] = f"loaded {len(u.futures)} coins from the live stream (REST blocked: candles/open interest may be missing)"
+                log.info("Futures universe from stream: %d symbols", len(u.futures))
+            except Exception as e2:
+                u.errors["futures"] = f"Futures: {e} | live stream also failed: {e2}"
+                STAGE["futures"] = f"failed: {e}"
+                log.error("Futures market unavailable: %s / %s", e, e2)
     return u
