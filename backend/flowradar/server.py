@@ -21,7 +21,7 @@ from .config import Settings, settings
 from .engine import WINDOWS
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
-from .universe import load_universe
+from .universe import STAGE, load_universe
 from .util import dumps, loads, now_ms, setup_logging
 
 log = logging.getLogger("flowradar.server")
@@ -367,6 +367,7 @@ class FlowRadar:
             "version": VERSION,
             "uptime_sec": round(time.time() - self.started),
             "universe_error": self.universe_error,
+            "loading": dict(STAGE),
             "clients": len(self.clients),
             "markets": {m: c.stats() for m, c in self.collectors.items()},
             "mt5_bridge": self.metals.bridge_connected,

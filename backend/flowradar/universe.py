@@ -4,7 +4,12 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
+import json
+
 from .binance_rest import BinanceREST
+
+# what the loader is doing right now (shown on /api/health, helps when a server is slow or blocked)
+STAGE: dict[str, str] = {}
 
 log = logging.getLogger("flowradar.universe")
 
@@ -148,20 +153,34 @@ async def load_universe(
     u = Universe()
     if spot is not None:
         try:
-            info = await spot.get("/api/v3/exchangeInfo", {"permissions": "SPOT"}, retries=3)
-            tick = await spot.get("/api/v3/ticker/24hr", retries=3)
+            STAGE["spot"] = "downloading 24h tickers"
+            tick = await spot.get("/api/v3/ticker/24hr", {"type": "MINI"}, retries=3)
+            # only ask for the trading rules of likely candidates (the full list is many MB - slow on small servers)
+            usdt = sorted((t for t in tick if str(t.get("symbol", "")).endswith("USDT")),
+                          key=lambda t: float(t.get("quoteVolume") or 0), reverse=True)
+            wanted = list(dict.fromkeys([t["symbol"] for t in usdt[: top_n * 2 + 20]] + list(popular)))
+            known = {t["symbol"] for t in tick}
+            wanted = [w for w in wanted if w in known]
+            STAGE["spot"] = f"downloading trading rules for {len(wanted)} coins"
+            info = await spot.get("/api/v3/exchangeInfo", {"symbols": json.dumps(wanted, separators=(",", ":"))}, retries=3)
             u.spot = select_top(info, tick, "spot", top_n, popular)
+            STAGE["spot"] = f"loaded {len(u.spot)} coins"
             log.info("Spot universe: %d symbols (top: %s)", len(u.spot), ", ".join(list(u.spot)[:8]))
         except Exception as e:
             u.errors["spot"] = f"Spot: {e}"
+            STAGE["spot"] = f"failed: {e}"
             log.error("Spot market unavailable: %s", e)
     if fut is not None:
         try:
+            STAGE["futures"] = "downloading trading rules"
             info = await fut.get("/fapi/v1/exchangeInfo", retries=3)
+            STAGE["futures"] = "downloading 24h tickers"
             tick = await fut.get("/fapi/v1/ticker/24hr", retries=3)
             u.futures = select_top(info, tick, "futures", top_n, list(dict.fromkeys(futures_extra + popular)), include_tradfi)
+            STAGE["futures"] = f"loaded {len(u.futures)} coins"
             log.info("Futures universe: %d symbols (top: %s)", len(u.futures), ", ".join(list(u.futures)[:8]))
         except Exception as e:
             u.errors["futures"] = f"Futures: {e}"
+            STAGE["futures"] = f"failed: {e}"
             log.error("Futures market unavailable: %s", e)
     return u
