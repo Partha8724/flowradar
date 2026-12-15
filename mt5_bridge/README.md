@@ -1,6 +1,8 @@
-# MT5 bridge (gold & silver)
+# MT5 bridge (forex, gold & silver)
 
-Sends live **XAUUSD** and **XAGUSD** prices from your MetaTrader 5 broker to FlowRadar.
+Sends live **forex** (EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, NZDUSD, popular crosses, USDINR),
+**gold (XAUUSD)**, **silver (XAGUSD)**, and oil / US indices (if your broker offers them) from MetaTrader 5 to FlowRadar.
+Choose your own list with `SYMBOLS=` in `.env`; anything your broker doesn't have is skipped.
 
 > The `MetaTrader5` Python package only works on **Windows**, on the same machine as an open MT5 terminal.
 > Use your own PC or a small Windows VPS. The main FlowRadar server can stay on Linux.
@@ -11,6 +13,7 @@ Sends live **XAUUSD** and **XAGUSD** prices from your MetaTrader 5 broker to Flo
 |---|---|---|
 | Bid / ask price, spread | your broker | yes, your broker's live quotes |
 | Tick activity (ticks per minute) | your broker | real ticks, but **not traded volume** |
+| Up-tick share (% of price moves that were up) | your broker | real, a direction gauge — not buy/sell volume |
 | Market depth (DOM) | your broker | only if your broker provides it (most forex brokers don't) |
 | Real buy/sell order flow for gold & silver | Binance `XAUUSDT` / `XAGUSDT` perpetuals (FlowRadar server) | yes, real exchange trades |
 

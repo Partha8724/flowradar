@@ -2,19 +2,19 @@ import { useEffect } from "react";
 import { live, useLive } from "../store";
 import { pct, price, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
-import type { MT5View, MetalsPair, WindowKey } from "../types";
+import type { MT5View, MetalsPair, Pressure, WindowKey } from "../types";
 
 const NAMES: Record<string, string> = { XAUUSD: "Gold", XAGUSD: "Silver" };
 
-function Spark({ series }: { series: [number, number][] }) {
-  if (series.length < 2) return <div className="spark muted small">Waiting for ticks…</div>;
+function Spark({ series, mini = false }: { series: [number, number][]; mini?: boolean }) {
+  if (series.length < 2) return mini ? <span className="muted small">…</span> : <div className="spark muted small">Waiting for ticks…</div>;
   const vals = series.map((p) => p[1]);
   const mn = Math.min(...vals), mx = Math.max(...vals);
   const W = 300, H = 60;
   const d = vals.map((v, i) => `${i ? "L" : "M"}${((i / (vals.length - 1)) * W).toFixed(1)},${(H - ((v - mn) / (mx - mn || 1)) * (H - 4) - 2).toFixed(1)}`).join("");
   const up = vals[vals.length - 1] >= vals[0];
   return (
-    <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+    <svg className={mini ? "spark mini" : "spark"} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
       <path d={d} fill="none" stroke={up ? "#2ee59d" : "#ff5470"} strokeWidth="1.5" />
     </svg>
   );
@@ -84,28 +84,103 @@ function PairCard({ pair, mt }: { pair: MetalsPair; mt?: MT5View }) {
   );
 }
 
+const CAT_ORDER = ["metals", "forex", "indices", "energy", "crypto"] as const;
+const CAT_LABEL: Record<string, string> = { metals: "Metals", forex: "Forex", indices: "Indices", energy: "Energy", crypto: "Crypto (broker CFD)" };
+
+function PressureBar({ p }: { p?: Pressure }) {
+  if (!p || p.up + p.down === 0) return <span className="muted">—</span>;
+  return (
+    <span className="press" title={`${p.up} up-ticks / ${p.down} down-ticks (${p.ticks} ticks)`}>
+      <DeltaBar buyPct={p.up_pct} />
+      <span className={p.up_pct >= 55 ? "up" : p.up_pct <= 45 ? "down" : "muted"}>{p.up_pct.toFixed(0)}%</span>
+    </span>
+  );
+}
+
+function fmtFx(v: number | undefined, digits: number) {
+  if (!v) return "—";
+  return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function FxTable({ symbols }: { symbols: MT5View[] }) {
+  if (!symbols.length) return null;
+  const groups = CAT_ORDER.map((c) => [c, symbols.filter((s) => s.category === c)] as const).filter(([, l]) => l.length);
+  return (
+    <div className="tablewrap">
+      <table className="grid fxtable">
+        <thead>
+          <tr>
+            <th className="left">Symbol</th>
+            <th>Bid</th>
+            <th>Ask</th>
+            <th>Today</th>
+            <th>Spread</th>
+            <th>Ticks/min</th>
+            <th>Up-tick share 1m</th>
+            <th>5m</th>
+            <th>15m</th>
+            <th>Last 5 min</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map(([cat, list]) => [
+            <tr className="catrow" key={cat}><td colSpan={10}>{CAT_LABEL[cat]}</td></tr>,
+            ...list.map((s) => (
+              <tr key={s.symbol} style={{ cursor: "default" }}>
+                <td className="left">
+                  <b>{s.symbol}</b>
+                  {s.broker_symbol && s.broker_symbol !== s.symbol && <span className="pill">{s.broker_symbol}</span>}
+                  {s.last_tick_age_sec !== null && s.last_tick_age_sec > 120 && <span className="pill" title="No new prices - market closed?">idle</span>}
+                </td>
+                <td className="num">{fmtFx(s.bid, s.digits)}</td>
+                <td className="num">{fmtFx(s.ask, s.digits)}</td>
+                <td className={`num ${(s.chg_pct ?? 0) >= 0 ? "up" : "down"}`}>{s.chg_pct !== null ? pct(s.chg_pct, 2) : "—"}</td>
+                <td className="num">{s.spread_pips !== null ? `${s.spread_pips} pips` : s.spread ?? "—"}</td>
+                <td className={`num ${(s.tick_activity ?? 0) >= 2 ? "hot" : ""}`}>
+                  {s.ticks_1m}{s.tick_activity ? <span className="muted small"> ×{s.tick_activity}</span> : null}
+                </td>
+                <td><PressureBar p={s.pressure?.["1m"]} /></td>
+                <td><PressureBar p={s.pressure?.["5m"]} /></td>
+                <td><PressureBar p={s.pressure?.["15m"]} /></td>
+                <td><Spark series={s.series.slice(-300)} mini /></td>
+              </tr>
+            )),
+          ])}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function Metals() {
   const metals = useLive((s) => s.metals);
   useEffect(() => {
     live.watchMetals(true);
     return () => live.watchMetals(false);
   }, []);
+  const symbols = metals ? Object.values(metals.symbols) : [];
   return (
     <div className="page">
       <div className="toolbar">
         <span className={`status ${metals?.bridge_connected ? "status-live" : "status-offline"}`}>
-          <i /> MT5 bridge {metals?.bridge_connected ? `connected · ${metals.bridge_info.broker ?? ""}` : "not connected"}
+          <i /> MT5 bridge {metals?.bridge_connected ? `connected · ${metals.bridge_info.broker ?? ""}` : "not connected — start mt5_bridge on your Windows PC"}
         </span>
+        <span className="muted small">{symbols.length ? `${symbols.length} symbols live from your broker` : ""}</span>
       </div>
       {!metals ? (
         <div className="empty">Loading…</div>
       ) : (
-        metals.pairs.map((p) => <PairCard key={p.mt5} pair={p} mt={metals.symbols[p.mt5]} />)
+        <>
+          <h2 className="sectionh">Forex & more — live from MT5</h2>
+          {symbols.length ? <FxTable symbols={symbols} /> : <div className="empty">No MT5 prices yet. Run the MT5 bridge (see mt5_bridge/README.md).</div>}
+          <h2 className="sectionh">Gold & Silver — broker price vs real exchange order flow</h2>
+          {metals.pairs.map((p) => <PairCard key={p.mt5} pair={p} mt={metals.symbols[p.mt5]} />)}
+        </>
       )}
       <p className="muted small explain">
-        Spot gold and silver trade over the counter, so no single feed sees the whole market. MT5 shows your broker's live price; the Binance
-        XAUUSDT / XAGUSDT perpetuals show real exchange buy/sell flow. Use both together. Real-time COMEX futures data (GC/SI) needs a paid
-        CME data feed and can be added later.
+        Forex, spot gold and silver trade over the counter, so there is no central volume — every broker sees only its own clients. That is why
+        forex rows show <b>up-tick share</b> (what % of price moves were up) and <b>ticks per minute</b> instead of buy/sell volume. Real exchange buy/sell
+        flow for gold and silver comes from the Binance XAUUSDT / XAGUSDT perpetuals shown below.
       </p>
     </div>
   );

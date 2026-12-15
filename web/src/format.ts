@@ -27,6 +27,9 @@ export function time(ms: number): string {
 }
 
 export function qty(v: number): string {
+  if (!v) return "0";
+  if (v < 0) return "−" + qty(-v);
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
   if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
   if (v >= 1e3) return (v / 1e3).toFixed(2) + "K";
   if (v >= 1) return v.toFixed(3);

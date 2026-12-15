@@ -75,6 +75,12 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
               </div>
               <div className={`delta ${s && s.delta_usd < 0 ? "down" : "up"}`}>{s ? usd(s.delta_usd, true) : "—"}</div>
               {s && <DeltaBar buyPct={s.buy_pct} />}
+              {s && (
+                <div className="qtyrows small">
+                  <div><span className="up">Bought</span> <b>{usd(s.buy_usd)}</b> <span className="muted">{qty(s.buy_qty)} {base}</span></div>
+                  <div><span className="down">Sold</span> <b>{usd(s.sell_usd)}</b> <span className="muted">{qty(s.sell_qty)} {base}</span></div>
+                </div>
+              )}
               <div className="row between small muted">
                 <span>Vol ×{s ? s.spike.toFixed(1) : "—"}</span>
                 <span>

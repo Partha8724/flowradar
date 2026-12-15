@@ -37,7 +37,14 @@ def load_env() -> None:
 load_env()
 SERVER_URL = os.environ.get("SERVER_URL", "ws://127.0.0.1:8080/ingest/mt5")
 TOKEN = os.environ.get("BRIDGE_TOKEN", "")
-SYMBOLS = [s.strip() for s in os.environ.get("SYMBOLS", "XAUUSD,XAGUSD").split(",") if s.strip()]
+DEFAULT_SYMBOLS = (
+    "XAUUSD,XAGUSD,"  # gold, silver
+    "EURUSD,GBPUSD,USDJPY,USDCHF,AUDUSD,USDCAD,NZDUSD,"  # majors
+    "EURJPY,GBPJPY,EURGBP,AUDJPY,EURAUD,GBPAUD,"  # popular crosses
+    "USDINR,USOIL,US30,NAS100,SPX500"  # used only if your broker has them
+)
+SYMBOLS = [s.strip() for s in os.environ.get("SYMBOLS", DEFAULT_SYMBOLS).split(",") if s.strip()]
+INFO_EVERY_SEC = 30
 MT5_PATH = os.environ.get("MT5_PATH") or None  # path to terminal64.exe if not default
 MT5_LOGIN = os.environ.get("MT5_LOGIN")
 MT5_PASSWORD = os.environ.get("MT5_PASSWORD")
@@ -63,7 +70,10 @@ def resolve_symbol(canonical: str) -> str | None:
     """Brokers name gold differently: XAUUSD, XAUUSD.m, XAUUSDm, GOLD ... find the best match."""
     if mt5.symbol_info(canonical) is not None:
         return canonical
-    aliases = {"XAUUSD": ["GOLD"], "XAGUSD": ["SILVER"]}.get(canonical, [])
+    aliases = {
+        "XAUUSD": ["GOLD"], "XAGUSD": ["SILVER"], "USOIL": ["XTIUSD", "WTI", "USCRUDE"],
+        "US30": ["DJ30", "DJI", "WS30"], "NAS100": ["USTEC", "NDX", "US100"], "SPX500": ["US500", "SP500"],
+    }.get(canonical, [])
     candidates = mt5.symbols_get() or []
     names = [s.name for s in candidates]
     for n in names:
@@ -72,13 +82,30 @@ def resolve_symbol(canonical: str) -> str | None:
     return None
 
 
+def symbol_info_items(mapping: dict[str, str]) -> list[dict]:
+    """Digits, description and today's opening price (for the daily % change)."""
+    items = []
+    for canon, broker in mapping.items():
+        info = mt5.symbol_info(broker)
+        day = mt5.copy_rates_from_pos(broker, mt5.TIMEFRAME_D1, 0, 1)
+        items.append({
+            "symbol": canon,
+            "description": getattr(info, "description", "") if info else "",
+            "path": getattr(info, "path", "") if info else "",
+            "digits": getattr(info, "digits", 5) if info else 5,
+            "point": getattr(info, "point", 0.0) if info else 0.0,
+            "day_open": float(day[0]["open"]) if day is not None and len(day) else 0.0,
+        })
+    return items
+
+
 async def run() -> None:
     init_mt5()
     mapping: dict[str, str] = {}
     for canon in SYMBOLS:
         broker = resolve_symbol(canon)
         if not broker:
-            log.error("Symbol %s not found at your broker - skipping", canon)
+            log.info("Symbol %s not offered by your broker - skipping", canon)
             continue
         if not mt5.symbol_select(broker, True):
             log.error("Could not add %s to Market Watch: %s", broker, mt5.last_error())
@@ -107,7 +134,11 @@ async def run() -> None:
                     "terminal": "MT5", "symbols": mapping,
                 }))
                 last_book = 0.0
+                last_info = 0.0
                 while True:
+                    if time.time() - last_info >= INFO_EVERY_SEC:
+                        last_info = time.time()
+                        await ws.send(json.dumps({"type": "info", "items": symbol_info_items(mapping)}))
                     items = []
                     for canon, broker in mapping.items():
                         frm = datetime.fromtimestamp(last_msc[canon] / 1000, tz=timezone.utc)

@@ -37,7 +37,7 @@ export default function App() {
   } else if (parts[0] === "whales") {
     page = <Whales />;
     active = "whales";
-  } else if (parts[0] === "metals") {
+  } else if (parts[0] === "metals" || parts[0] === "forex") {
     page = <Metals />;
     active = "metals";
   } else {
@@ -53,7 +53,7 @@ export default function App() {
         <nav>
           <a className={active === "scanner" ? "on" : ""} href="#/">Scanner</a>
           <a className={active === "whales" ? "on" : ""} href="#/whales">Whales</a>
-          <a className={active === "metals" ? "on" : ""} href="#/metals">Gold & Silver</a>
+          <a className={active === "metals" ? "on" : ""} href="#/forex">Forex & Gold</a>
         </nav>
         <StatusDot />
       </header>

@@ -23,6 +23,10 @@ export interface BookSummary {
 export interface WindowStats {
   buy_usd: number;
   sell_usd: number;
+  volume_usd: number;
+  buy_qty: number;
+  sell_qty: number;
+  net_qty: number;
   delta_usd: number;
   delta_ratio: number;
   buy_pct: number;
@@ -44,6 +48,8 @@ export interface ScannerRow extends WindowStats {
   vol24h: number;
   book: BookSummary;
   has_full_book: boolean;
+  popular: boolean;
+  tf: Record<WindowKey, { b: number; s: number; d: number; bq: number; sq: number }>;
 }
 
 export interface WhaleEvent {
@@ -94,9 +100,23 @@ export interface FocusInitMsg {
   trades: Trade[];
 }
 
+export interface Pressure {
+  ticks: number;
+  up: number;
+  down: number;
+  up_pct: number;
+}
+
 export interface MT5View {
   symbol: string;
   broker_symbol: string;
+  description: string;
+  category: "forex" | "metals" | "indices" | "energy" | "crypto";
+  digits: number;
+  spread_pips: number | null;
+  day_open: number;
+  chg_pct: number | null;
+  pressure: Record<WindowKey, Pressure>;
   bid: number;
   ask: number;
   mid: number;

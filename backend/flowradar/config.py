@@ -60,6 +60,12 @@ class Settings:
     enable_spot: bool = field(default_factory=lambda: _env("ENABLE_SPOT", "1") == "1")
     enable_futures: bool = field(default_factory=lambda: _env("ENABLE_FUTURES", "1") == "1")
     universe_refresh_sec: int = field(default_factory=lambda: _env_int("UNIVERSE_REFRESH_SEC", 3600))
+    # Popular coins that are ALWAYS tracked, even if they fall out of the top N
+    popular: list[str] = field(default_factory=lambda: _env_list(
+        "POPULAR_SYMBOLS",
+        "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,BNBUSDT,DOGEUSDT,ADAUSDT,TRXUSDT,LINKUSDT,AVAXUSDT,"
+        "SUIUSDT,DOTUSDT,LTCUSDT,BCHUSDT,SHIBUSDT,TONUSDT,PEPEUSDT,XLMUSDT,HBARUSDT,UNIUSDT,PAXGUSDT",
+    ))
     futures_extra: list[str] = field(default_factory=lambda: _env_list("FUTURES_EXTRA_SYMBOLS", "XAUUSDT,XAGUSDT"))
     streams_per_connection: int = field(default_factory=lambda: _env_int("STREAMS_PER_CONNECTION", 100))
     # depth20 snapshot speed for the scanner: "1000ms" (light) or "100ms" (heavy)

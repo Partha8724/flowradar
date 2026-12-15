@@ -268,6 +268,8 @@ class MarketCollector:
                 "vol24h": round(f.quote_volume_24h),
                 "book": f.book,
                 "has_full_book": sym in self.books.books,
+                "popular": bool(info and info.extra),
+                "tf": f.flows_compact(),
                 **w,
             })
         return rows

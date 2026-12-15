@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { live, useLive } from "../store";
-import { pct, price, usd } from "../format";
+import { pct, price, qty, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 
-type SortKey = "score" | "delta_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol";
+type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
 
 const WINDOWS: WindowKey[] = ["1m", "5m", "15m", "1h"];
 
@@ -33,6 +33,8 @@ export default function Scanner() {
   const [desc, setDesc] = useState(true);
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<Signal | "ALL">("ALL");
+  const [popularOnly, setPopularOnly] = useState<boolean>(() => load("fr.popular", false));
+  useEffect(() => save("fr.popular", popularOnly), [popularOnly]);
 
   const effMarket: Market = markets.length && !markets.includes(market) ? markets[0] : market;
 
@@ -54,19 +56,24 @@ export default function Scanner() {
           return r.book?.imbalance ?? 0;
         case "symbol":
           return r.symbol;
+        case "d1m":
+        case "d5m":
+        case "d15m":
+        case "d1h":
+          return r.tf?.[sort.slice(1) as WindowKey]?.d ?? 0;
         default:
           return r[sort];
       }
     };
     const f = q.trim().toUpperCase();
     return rows
-      .filter((r) => (!f || r.symbol.includes(f)) && (only === "ALL" || r.signal === only))
+      .filter((r) => (!f || r.symbol.includes(f)) && (only === "ALL" || r.signal === only) && (!popularOnly || r.popular))
       .sort((a, b) => {
         const x = key(a), y = key(b);
         const c = typeof x === "string" ? String(x).localeCompare(String(y)) : (x as number) - (y as number);
         return desc ? -c : c;
       });
-  }, [rows, sort, desc, q, only]);
+  }, [rows, sort, desc, q, only, popularOnly]);
 
   const topBuy = useMemo(() => rows.filter((r) => r.delta_usd > 0).sort((a, b) => b.score - a.score).slice(0, 5), [rows]);
   const topSell = useMemo(() => rows.filter((r) => r.delta_usd < 0).sort((a, b) => a.score - b.score).slice(0, 5), [rows]);
@@ -98,6 +105,10 @@ export default function Scanner() {
             <button key={w} className={win === w ? "on" : ""} onClick={() => setWin(w)}>{w}</button>
           ))}
         </div>
+        <div className="seg">
+          <button className={!popularOnly ? "on" : ""} onClick={() => setPopularOnly(false)}>All coins</button>
+          <button className={popularOnly ? "on" : ""} onClick={() => setPopularOnly(true)} title="BTC, ETH, XRP, SOL, gold, silver and other popular coins">Popular</button>
+        </div>
         <input className="search" placeholder="Search coin…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={only} onChange={(e) => setOnly(e.target.value as Signal | "ALL")}>
           <option value="ALL">All signals</option>
@@ -126,7 +137,12 @@ export default function Scanner() {
                 {head("symbol", "Coin", "left")}
                 <th>Price</th>
                 {head("chg24h", "24h")}
-                {head("delta_usd", `Delta ${win}`)}
+                {head("d1m", "Net 1m")}
+                {head("d5m", "Net 5m")}
+                {head("d15m", "Net 15m")}
+                {head("d1h", "Net 1h")}
+                {head("buy_usd", `Bought ${win}`)}
+                {head("sell_usd", `Sold ${win}`)}
                 <th>Buy / sell</th>
                 {head("spike", "Volume vs normal")}
                 {head("whales", "Whales B/S")}
@@ -145,7 +161,23 @@ export default function Scanner() {
                   </td>
                   <td className="num">{price(r.price)}</td>
                   <td className={`num ${r.chg24h >= 0 ? "up" : "down"}`}>{pct(r.chg24h)}</td>
-                  <td className={`num ${r.delta_usd >= 0 ? "up" : "down"}`}>{usd(r.delta_usd, true)}</td>
+                  {(["1m", "5m", "15m", "1h"] as WindowKey[]).map((k) => {
+                    const t = r.tf?.[k];
+                    return (
+                      <td key={k} className={`num ${!t || t.d === 0 ? "muted" : t.d > 0 ? "up" : "down"} ${k === win ? "selcol" : ""}`}
+                        title={t ? `${k}: bought ${usd(t.b)} (${qty(t.bq)} ${r.base}) · sold ${usd(t.s)} (${qty(t.sq)} ${r.base})` : ""}>
+                        {t ? usd(t.d, true) : "—"}
+                      </td>
+                    );
+                  })}
+                  <td className="num up">
+                    {usd(r.buy_usd)}
+                    <div className="sub">{qty(r.buy_qty)} {r.base}</div>
+                  </td>
+                  <td className="num down">
+                    {usd(r.sell_usd)}
+                    <div className="sub">{qty(r.sell_qty)} {r.base}</div>
+                  </td>
                   <td><DeltaBar buyPct={r.buy_pct} /></td>
                   <td className={`num ${r.spike >= 2 ? "hot" : ""}`}>{r.spike ? `×${r.spike.toFixed(1)}` : "—"}</td>
                   <td className="num">
@@ -167,7 +199,8 @@ export default function Scanner() {
         </div>
       )}
       <p className="muted small explain">
-        <b>Delta</b> = aggressive buy volume minus aggressive sell volume (market orders that hit the book). <b>Volume vs normal</b> compares this window with the
+        <b>Net</b> = aggressive buy volume minus aggressive sell volume (market orders that hit the book) in that timeframe; hover a cell to see
+        the amount bought and sold in USD and in coins. <b>Bought / Sold</b> show the selected timeframe in USD and coin quantity. <b>Volume vs normal</b> compares this window with the
         coin's average for the same length of time over the last 24h. <b>Book</b> = bid vs ask size in the top 20 levels. <b>Whales</b> = single trades
         above the coin's size threshold.
       </p>

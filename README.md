@@ -2,10 +2,10 @@
 
 FlowRadar shows **who is buying and who is selling right now** across the Binance top 100 coins, plus gold and silver:
 
-- **Scanner** — the top 100 USDT coins (spot and futures), ranked by live buy/sell pressure: net delta, buy %, volume vs normal, whale trades, order-book imbalance and the biggest wall. A "Heavy buying / Heavy selling" tag flags coins where strong one-sided flow and a volume spike happen together.
+- **Scanner** — the top 100 USDT coins (spot and futures) plus popular coins that are always included (BTC, ETH, XRP, SOL, BNB, DOGE, gold, silver…). For every coin you see net buying/selling for **1m, 5m, 15m and 1h side by side**, and the amount **bought and sold in USD and in coins** (e.g. "Bought $2.6M · 1.10M XRP"), plus volume vs normal, whale trades, order-book imbalance and the biggest wall. A **Popular** switch shows just the well-known coins. A "Heavy buying / Heavy selling" tag flags coins where strong one-sided flow and a volume spike happen together.
 - **Coin view** — order-book **heatmap** (big resting orders show as bright bands, aggressive trades as bubbles), live **order book ladder**, **trade tape** with whale trades highlighted, and **price + cumulative delta** chart.
 - **Whales** — every single trade above a coin's whale size, as it happens.
-- **Gold & Silver** — your MT5 broker's live XAUUSD / XAGUSD price next to real exchange order flow from Binance's XAUUSDT / XAGUSDT perpetuals, with the price difference between them.
+- **Forex & Gold** — live forex (EURUSD, GBPUSD, USDJPY, majors and crosses, USDINR, oil and indices if your broker has them), gold and silver from your MT5 broker: bid/ask, spread in pips, today's change, ticks per minute and up-tick share. Gold and silver also show real exchange buy/sell flow from Binance's XAUUSDT / XAGUSDT perpetuals.
 - **Telegram alerts** (optional) — very large trades and new heavy buying/selling signals.
 - **Installable web app** — works on desktop and phone (Add to Home Screen).
 

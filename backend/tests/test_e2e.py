@@ -143,6 +143,8 @@ async def test_full_pipeline(tmp_path):
             assert syms == set(SYMS)
             btc = next(r for r in sc["rows"] if r["symbol"] == "BTCUSDT")
             assert btc["buy_usd"] >= 500_000 and btc["whale_buys"] == 1
+            assert btc["buy_qty"] >= 5000 and set(btc["tf"]) == {"1m", "5m", "15m", "1h"}
+            assert btc["tf"]["1m"]["bq"] >= 5000 and btc["popular"] is True
             assert btc["book"]["ask_wall"]["price"] == 101.0
             fut = await (await s.get(api + "/api/scanner?market=futures&window=1m")).json()
             assert "XAUUSDT" in {r["symbol"] for r in fut["rows"]}

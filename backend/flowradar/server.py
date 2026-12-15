@@ -91,6 +91,7 @@ class FlowRadar:
                     self.rest["futures"] if "futures" in self.collectors else None,
                     self.cfg.top_n,
                     self.cfg.futures_extra,
+                    self.cfg.popular,
                 )
                 for m, col in self.collectors.items():
                     await col.set_universe(u.get(m))
@@ -168,8 +169,8 @@ class FlowRadar:
         for cl in subs:
             await cl.send(msg)
 
-    def metals_view(self) -> dict:
-        view = self.metals.view()
+    def metals_view(self, series_sec: int = 300) -> dict:
+        view = self.metals.view(series_sec)
         fut = self.collectors.get("futures")
         pairs = []
         for mt5_sym, bin_sym in self.cfg.mt5_pairs.items():
@@ -329,7 +330,7 @@ class FlowRadar:
         return web.json_response({"items": list(self.whales)[-limit:]}, dumps=dumps)
 
     async def metals_api(self, request: web.Request) -> web.Response:
-        return web.json_response(self.metals_view(), dumps=dumps)
+        return web.json_response(self.metals_view(900), dumps=dumps)
 
 
 @web.middleware

@@ -111,3 +111,36 @@ def test_select_top_filters():
     assert list(top) == ["BTCUSDT", "XAUUSDT"]
     assert top["BTCUSDT"].tick_size == 0.01
     assert top["XAUUSDT"].extra
+
+
+# ---------------- quantities & forex ----------------
+def test_quantities_and_all_timeframes():
+    f = SymbolFlow("spot", "XRPUSDT", quote_volume_24h=1e6)
+    t = 1_700_000_000
+    f.add_trade(t * 1000, 2.0, 50_000, True, whale_usd=1e12)   # 50k XRP bought = $100k
+    f.add_trade(t * 1000, 2.0, 20_000, False, whale_usd=1e12)  # 20k XRP sold
+    f.tick(t)
+    w = f.window_stats("1m", 0.3, 2.0, 0.15)
+    assert w["buy_qty"] == 50_000 and w["sell_qty"] == 20_000 and w["net_qty"] == 30_000
+    assert w["volume_usd"] == 140_000
+    tf = f.flows_compact()
+    assert set(tf) == {"1m", "5m", "15m", "1h"}
+    assert tf["1h"] == {"b": 100_000, "s": 40_000, "d": 60_000, "bq": 50_000, "sq": 20_000}
+    f.tick(t + 120)
+    assert f.flows_compact()["1m"]["b"] == 0 and f.flows_compact()["5m"]["b"] == 100_000
+
+
+def test_forex_tick_pressure_and_change():
+    import time as _t
+    from flowradar.metals import MetalsState
+    m = MetalsState()
+    m.handle({"type": "info", "items": [{"symbol": "EURUSD", "digits": 5, "point": 0.00001, "day_open": 1.0800, "path": "Forex\\EURUSD"}]})
+    now = int(_t.time() * 1000)
+    prices = [1.0850, 1.0851, 1.0852, 1.0851, 1.0853]
+    m.handle({"type": "ticks", "items": [{"symbol": "EURUSD", "bid": p, "ask": p + 0.0001, "time_msc": now + i} for i, p in enumerate(prices)]})
+    v = m.view()["symbols"]["EURUSD"]
+    assert v["category"] == "forex"
+    assert v["spread_pips"] == 1.0
+    assert v["chg_pct"] == pytest.approx((1.08535 - 1.08) / 1.08 * 100, abs=1e-3)
+    p1 = v["pressure"]["1m"]
+    assert (p1["up"], p1["down"], p1["ticks"]) == (3, 1, 5)

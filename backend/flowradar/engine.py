@@ -30,7 +30,7 @@ class Bucket:
     cvd: float = 0.0  # cumulative (buy - sell) in quote at end of this second
 
 
-_FIELDS = ("buy_q", "sell_q", "trades", "whale_buys", "whale_sells", "whale_buy_q", "whale_sell_q")
+_FIELDS = ("buy_q", "sell_q", "buy_b", "sell_b", "trades", "whale_buys", "whale_sells", "whale_buy_q", "whale_sell_q")
 
 
 class _Window:
@@ -95,7 +95,7 @@ class SymbolFlow:
             b.buy_q += usd
             b.buy_b += qty
             self.cvd += usd
-            tot_updates.append(("buy_q", usd))
+            tot_updates += [("buy_q", usd), ("buy_b", qty)]
             if is_whale:
                 b.whale_buys += 1
                 b.whale_buy_q += usd
@@ -104,7 +104,7 @@ class SymbolFlow:
             b.sell_q += usd
             b.sell_b += qty
             self.cvd -= usd
-            tot_updates.append(("sell_q", usd))
+            tot_updates += [("sell_q", usd), ("sell_b", qty)]
             if is_whale:
                 b.whale_sells += 1
                 b.whale_sell_q += usd
@@ -141,6 +141,10 @@ class SymbolFlow:
         return {
             "buy_usd": round(buy),
             "sell_usd": round(sell),
+            "volume_usd": round(total),
+            "buy_qty": _qty(t["buy_b"]),
+            "sell_qty": _qty(t["sell_b"]),
+            "net_qty": _qty(t["buy_b"] - t["sell_b"]),
             "delta_usd": round(delta),
             "delta_ratio": round(ratio, 3),
             "buy_pct": round(buy / total * 100, 1) if total else 50.0,
@@ -154,6 +158,18 @@ class SymbolFlow:
             "score": round(ratio * min(spike, 5.0), 3),
         }
 
+    def flows_compact(self) -> dict:
+        """Bought / sold (USD and coins) for every timeframe at once - used by the scanner."""
+        out = {}
+        for key, w in self.windows.items():
+            t = w.tot
+            b, s_ = max(t["buy_q"], 0.0), max(t["sell_q"], 0.0)
+            out[key] = {
+                "b": round(b), "s": round(s_), "d": round(b - s_),
+                "bq": _qty(t["buy_b"]), "sq": _qty(t["sell_b"]),
+            }
+        return out
+
     def change_24h_pct(self) -> float:
         if not self.open_24h:
             return 0.0
@@ -164,6 +180,16 @@ class SymbolFlow:
         for b in list(self.history)[-seconds:]:
             out.append([b.sec, b.close, round(b.cvd)])
         return out
+
+
+def _qty(v: float) -> float:
+    """Round coin quantities sensibly (BTC needs decimals, PEPE does not)."""
+    a = abs(v)
+    if a >= 1000:
+        return round(v)
+    if a >= 1:
+        return round(v, 3)
+    return float(f"{v:.6g}")
 
 
 def classify(ratio: float, spike: float, heavy_delta: float, heavy_spike: float, lean_delta: float) -> str:
