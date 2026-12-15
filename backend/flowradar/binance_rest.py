@@ -28,6 +28,7 @@ class BinanceREST:
 
     async def get(self, path: str, params: dict[str, Any] | None = None, retries: int = 5) -> Any:
         delay = 1.0
+        last_err = "no answer"
         for attempt in range(retries):
             async with self._lock:
                 if self.used_weight > self.weight_soft_limit:
@@ -35,7 +36,7 @@ class BinanceREST:
                     await asyncio.sleep(15)
                     self.used_weight = 0
             try:
-                async with self.session.get(self.base + path, params=params, timeout=aiohttp.ClientTimeout(total=20)) as r:
+                async with self.session.get(self.base + path, params=params, timeout=aiohttp.ClientTimeout(total=12)) as r:
                     w = r.headers.get("X-MBX-USED-WEIGHT-1M") or r.headers.get("X-MBX-USED-WEIGHT-1m")
                     if w and w.isdigit():
                         self.used_weight = int(w)
@@ -56,7 +57,8 @@ class BinanceREST:
                     r.raise_for_status()
                     return loads(await r.read())
             except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                last_err = f"{type(e).__name__}: {e}"[:160] or type(e).__name__
                 log.warning("GET %s%s failed (%s), attempt %d", self.base, path, e, attempt + 1)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30)
-        raise RuntimeError(f"GET {self.base}{path} failed after {retries} attempts")
+        raise RuntimeError(f"cannot reach {self.base} ({last_err}) - Binance may be blocking this server's location")

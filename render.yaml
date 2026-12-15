@@ -12,6 +12,15 @@ services:
     healthCheckPath: /api/health
     autoDeployTrigger: commit  # every push to GitHub redeploys
     envVars:
+      # Render's outgoing internet address is often seen as "USA", which Binance blocks (HTTP 451).
+      # Binance's official market-data-only servers work from there, so spot data uses them.
+      # Binance futures has no data-only server, so futures is off on Render (gold = PAXG spot).
+      - key: SPOT_REST
+        value: "https://data-api.binance.vision"
+      - key: SPOT_WS
+        value: "wss://data-stream.binance.vision:443"
+      - key: ENABLE_FUTURES
+        value: "0"
       - key: APP_PASSWORD      # your owner password (for trading); you type it when creating
         sync: false
       - key: PUBLIC_VIEW       # anyone with the link can view, trading stays owner-only
@@ -21,13 +30,11 @@ services:
       - key: TOP_N
         value: "20"
       - key: POPULAR_SYMBOLS
-        value: "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,BNBUSDT,DOGEUSDT"
+        value: "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,BNBUSDT,DOGEUSDT,PAXGUSDT"
       - key: SCANNER_DEPTH_SPEED
         value: "1000ms"
       - key: FOCUS_SPOT
-        value: "BTCUSDT,ETHUSDT"
-      - key: FOCUS_FUTURES
-        value: "BTCUSDT,ETHUSDT,XAUUSDT"
+        value: "BTCUSDT,ETHUSDT,XRPUSDT"
       - key: MAX_FOCUS_PER_MARKET
         value: "4"
       - key: HEATMAP_HISTORY_SEC

@@ -114,14 +114,19 @@ class FlowRadar:
                     self.cfg.include_stock_futures,
                 )
                 for m, col in self.collectors.items():
-                    await col.set_universe(u.get(m))
-                if self.universe_error:
-                    msg = dumps({"type": "problem", "problem": None})
+                    if m not in u.errors:
+                        await col.set_universe(u.get(m))
+                if u.errors and not any(u.get(m) for m in self.collectors):
+                    raise RuntimeError(" | ".join(u.errors.values()))
+                partial = " | ".join(u.errors.values()) or None
+                if self.universe_error != partial:
+                    msg = dumps({"type": "problem", "problem": partial})
                     for cl in list(self.clients):
                         asyncio.create_task(cl.send(msg))
-                self.universe_error = None
+                self.universe_error = partial
                 self.universe_loaded_at = time.time()
-                await asyncio.sleep(self.cfg.universe_refresh_sec)
+                # if a market failed, try it again soon instead of waiting an hour
+                await asyncio.sleep(120 if partial else self.cfg.universe_refresh_sec)
             except asyncio.CancelledError:
                 raise
             except Exception as e:

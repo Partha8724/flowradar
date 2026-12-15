@@ -14,6 +14,16 @@ Viewing is public; trading stays owner-only (and is off by default).
 
 Every time new code is pushed to GitHub, Render updates the site automatically.
 
+## Important: Binance and Render
+
+Render's outgoing internet address is often located as "USA", and Binance blocks the USA (HTTP 451 "restricted location").
+So `render.yaml` uses Binance's official **market-data-only** servers for spot data
+(`SPOT_REST=https://data-api.binance.vision`, `SPOT_WS=wss://data-stream.binance.vision:443`) and turns futures off
+(`ENABLE_FUTURES=0`) because Binance futures has no data-only server. Gold is shown through **PAXG** (a gold-backed token).
+Binance **trading** won't work from Render for the same reason - trade from your PC version or Oracle.
+
+If your service was created before this change, add those three variables in Render → **Environment**.
+
 ## What the free plan means
 
 | Free plan rule | What you'll notice |
