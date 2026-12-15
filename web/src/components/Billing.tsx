@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import QRCode from "qrcode";
 import { apiGet, apiPost, getLicense, setLicense } from "../api";
 import { useLive } from "../store";
+import { Icon } from "./Icon";
 
 export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
 export interface Network { key: string; name: string; address: string; fee: string }
@@ -74,7 +74,7 @@ export function PlanBadge() {
   const b = useBilling();
   const access = useLive((s) => s.access);
   if (!b?.enabled || access.tier === "owner") return null;
-  if (access.tier === "free") return <a className="planbadge free" href="#/pricing">⚡ Free trial</a>;
+  if (access.tier === "free") return <a className="planbadge free" href="#/pricing"><Icon name="spark" /> Free trial</a>;
   const label = access.tier === "trial" ? "Trial" : access.tier === "lite" ? "Lite" : "Pro";
   return <a className={`planbadge ${access.tier}`} href="#/pricing" title="Your plan">{label} · {left(access.exp * 1000)}</a>;
 }
@@ -88,7 +88,7 @@ export function Paywall({ feature, title, compact = false }: { feature: string; 
   const trialUsed = access.tier === "free" && !!getLicense();
   return (
     <div className={`card paywall ${compact ? "compact" : ""}`}>
-      <div className="lock">🔒</div>
+      <div className="lock"><Icon name="lock" size={22} /></div>
       <h3>{title ?? FEATURE_NAME[feature] ?? "Paid feature"}</h3>
       <p className="muted small">
         {cheapest ? `Included in ${cheapest.name} ($${cheapest.price.toFixed(2)} / ${cheapest.days} days)` : "Included in the paid plans"}
@@ -140,6 +140,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
       if (!j.ok) throw new Error(j.error);
       setInv(j);
       try { localStorage.setItem("fr.invoice", JSON.stringify(j)); } catch { /* ignore */ }
+      const QRCode = (await import("qrcode")).default; // only downloaded when someone opens checkout
       setQr(await QRCode.toDataURL(j.address, { margin: 1, width: 220, color: { dark: "#000000", light: "#ffffff" } }));
     } catch (e) {
       setErr(String((e as Error).message));
@@ -172,7 +173,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
         <button className="toast-x" onClick={onClose}>×</button>
         {done ? (
           <div className="paidok">
-            <div className="big">✅</div>
+            <div className="big up"><Icon name="checkcircle" size={44} /></div>
             <h2>Payment received - {plan.name} is active</h2>
             <p className="muted">Active until {new Date(done.until).toLocaleString()}. It's already unlocked in this browser.</p>
             <p className="small">Save your license key to use it on another phone or computer (Pricing → "I have a license key"):</p>

@@ -6,6 +6,7 @@ import { FlashNum } from "../components/Flash";
 import { startTrial } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
+import { Icon } from "../components/Icon";
 
 type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
 
@@ -163,7 +164,7 @@ export default function Scanner() {
 
       {locked > 0 && (
         <div className="lockbar">
-          <span>🔒 <b>{locked} more coins</b> with live buying/selling, heatmaps and whales are in Lite / Pro.</span>
+          <span className="row"><Icon name="lock" /> <span><b>{locked} more coins</b> with live buying/selling, heatmaps and whales are in Lite / Pro.</span></span>
           <span className="row"><button className="small primary" style={{ width: "auto" }} onClick={() => startTrial()}>Free trial</button><a className="small" href="#/pricing">Plans ›</a></span>
         </div>
       )}

@@ -22,10 +22,8 @@ export default function FlowMap({ tiles, max = 60 }: { tiles: FlowTile[]; max?: 
         {list.map((t) => {
           const strength = Math.min(1, Math.abs(t.buyPct - 50) / 20); // 70%+ buys = full green
           const buy = t.buyPct >= 50;
-          const a = 0.1 + strength * 0.55;
-          const bg = buy
-            ? `linear-gradient(160deg, rgba(48,209,88,${a + 0.08}), rgba(48,209,88,${a * 0.6}))`
-            : `linear-gradient(160deg, rgba(255,69,58,${a + 0.08}), rgba(255,69,58,${a * 0.6}))`;
+          const a = 0.08 + strength * 0.5;
+          const bg = buy ? `rgba(31,199,126,${a.toFixed(3)})` : `rgba(242,73,92,${a.toFixed(3)})`;
           const w = Math.sqrt(t.volume) / top;
           return (
             <a key={t.key} href={t.href} className="tile" style={{ background: bg, flexGrow: Math.max(w * 10, 1), minWidth: 74 + w * 120, minHeight: 54 + w * 46 }}
@@ -39,9 +37,9 @@ export default function FlowMap({ tiles, max = 60 }: { tiles: FlowTile[]; max?: 
       </div>
       <div className="maplegend small muted">
         <span>Tile size = money traded</span>
-        <span className="lg"><i style={{ background: "rgba(255,69,58,.65)" }} />Sellers winning</span>
+        <span className="lg"><i style={{ background: "rgba(242,73,92,.65)" }} />Sellers winning</span>
         <span className="lg"><i style={{ background: "rgba(255,255,255,.12)" }} />Balanced</span>
-        <span className="lg"><i style={{ background: "rgba(48,209,88,.65)" }} />Buyers winning</span>
+        <span className="lg"><i style={{ background: "rgba(31,199,126,.65)" }} />Buyers winning</span>
       </div>
     </>
   );

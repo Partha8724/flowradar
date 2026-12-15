@@ -17,7 +17,7 @@ function Spark({ series, mini = false }: { series: [number, number][]; mini?: bo
   const up = vals[vals.length - 1] >= vals[0];
   return (
     <svg className={mini ? "spark mini" : "spark"} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-      <path d={d} fill="none" stroke={up ? "#30d158" : "#ff453a"} strokeWidth="1.5" />
+      <path d={d} fill="none" stroke={up ? "#1fc77e" : "#f2495c"} strokeWidth="1.5" />
     </svg>
   );
 }

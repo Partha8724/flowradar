@@ -30,8 +30,8 @@ function ramp(stops: [number, number[]][]): Uint8ClampedArray {
   }
   return out;
 }
-const BID_PAL = ramp([[0, BG], [0.18, [6, 46, 28]], [0.5, [20, 150, 70]], [0.8, [48, 209, 88]], [1, [215, 255, 225]]]);
-const ASK_PAL = ramp([[0, BG], [0.18, [56, 12, 14]], [0.5, [176, 40, 36]], [0.8, [255, 69, 58]], [1, [255, 222, 216]]]);
+const BID_PAL = ramp([[0, BG], [0.18, [6, 46, 28]], [0.5, [20, 150, 70]], [0.8, [31, 199, 126]], [1, [215, 255, 225]]]);
+const ASK_PAL = ramp([[0, BG], [0.18, [56, 12, 14]], [0.5, [176, 40, 36]], [0.8, [242, 73, 92]], [1, [255, 222, 216]]]);
 const cssGrad = (p: Uint8ClampedArray) =>
   `linear-gradient(90deg, ${[0, 64, 128, 192, 255].map((k) => `rgb(${p[k * 3]},${p[k * 3 + 1]},${p[k * 3 + 2]})`).join(",")})`;
 
@@ -396,9 +396,9 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
         if (y < -r || y > plotH + r) return;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = a.buy ? "rgba(48,209,88,0.35)" : "rgba(255,69,58,0.35)";
+        ctx.fillStyle = a.buy ? "rgba(31,199,126,0.35)" : "rgba(242,73,92,0.35)";
         ctx.fill();
-        ctx.strokeStyle = a.buy ? "#30d158" : "#ff453a";
+        ctx.strokeStyle = a.buy ? "#1fc77e" : "#f2495c";
         ctx.lineWidth = 1.2;
         ctx.stroke();
         if (a.usd >= opts.current.whaleUsd) bubbleLabels.push({ x, y: y - r - 4, text: `${a.buy ? "Bought" : "Sold"} ${usd(a.usd)}`, buy: a.buy });
@@ -444,7 +444,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
             const val = Math.max(pb[r], pa[r]);
             if (val <= 0) continue;
             const w = Math.max(1, Math.sqrt(val / pmax) * (profW - 6));
-            ctx.fillStyle = pb[r] >= pa[r] ? "rgba(48,209,88,0.75)" : "rgba(255,69,58,0.75)";
+            ctx.fillStyle = pb[r] >= pa[r] ? "rgba(31,199,126,0.75)" : "rgba(242,73,92,0.75)";
             ctx.fillRect(x0 + profW - 3 - w, plotH - (r + 1) * rh, w, Math.max(1, rh - 0.5));
           }
           ctx.fillStyle = "rgba(255,255,255,0.08)";
@@ -477,14 +477,14 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
           const text = `${b.bid ? "BUY" : "SELL"} ${usd(b.usd)} · ${fmtQty(b.q)} ${opts.current.base}`;
           const w = ctx.measureText(text).width + 16;
           const x = plotW - w - 6;
-          ctx.strokeStyle = b.bid ? "rgba(48,209,88,0.55)" : "rgba(255,69,58,0.55)";
+          ctx.strokeStyle = b.bid ? "rgba(31,199,126,0.55)" : "rgba(242,73,92,0.55)";
           ctx.setLineDash([2, 3]);
           ctx.beginPath(); ctx.moveTo(x - 30, Math.round(b.y) + 0.5); ctx.lineTo(x, Math.round(b.y) + 0.5); ctx.stroke();
           ctx.setLineDash([]);
           ctx.fillStyle = b.bid ? "rgba(6,40,20,0.92)" : "rgba(50,10,10,0.92)";
           roundRect(ctx, x, b.y - 10, w, 20, 7);
           ctx.fill();
-          ctx.strokeStyle = b.bid ? "rgba(48,209,88,0.8)" : "rgba(255,69,58,0.8)";
+          ctx.strokeStyle = b.bid ? "rgba(31,199,126,0.8)" : "rgba(242,73,92,0.8)";
           ctx.lineWidth = 1;
           ctx.stroke();
           ctx.fillStyle = b.bid ? "#7cf29a" : "#ff8a82";
@@ -532,7 +532,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
         ctx.fillStyle = "#f5f5f7";
         roundRect(ctx, ax + 3, ly - 10, AXIS_W - 6, 20, 6);
         ctx.fill();
-        ctx.fillStyle = "#050608";
+        ctx.fillStyle = "#08090b";
         ctx.font = "600 11px Inter Variable, system-ui";
         ctx.fillText(fmtPrice(last), ax + 9, ly + 4);
       }
@@ -547,7 +547,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
         ctx.beginPath(); ctx.moveTo(Math.round(h.x) + 0.5, 0); ctx.lineTo(Math.round(h.x) + 0.5, plotH); ctx.stroke();
         ctx.setLineDash([]);
         const p = hi - (h.y / plotH) * (hi - lo);
-        ctx.fillStyle = "#0a84ff";
+        ctx.fillStyle = "#4d7cff";
         roundRect(ctx, ax + 3, h.y - 10, AXIS_W - 6, 20, 6);
         ctx.fill();
         ctx.fillStyle = "#fff";
@@ -560,8 +560,8 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
           const t = new Date((firstSec + c) * 1000).toLocaleTimeString();
           const coins = (v: number) => `${fmtQty(v / p)} ${opts.current.base}`;
           const side = bv >= av
-            ? (bv > 0 ? `<span style="color:#30d158">Buy orders waiting: <b>${usd(bv)}</b> (${coins(bv)})</span>` : `<span style="color:#8e8e93">No orders waiting here</span>`)
-            : `<span style="color:#ff453a">Sell orders waiting: <b>${usd(av)}</b> (${coins(av)})</span>`;
+            ? (bv > 0 ? `<span style="color:#1fc77e">Buy orders waiting: <b>${usd(bv)}</b> (${coins(bv)})</span>` : `<span style="color:#8e8e93">No orders waiting here</span>`)
+            : `<span style="color:#f2495c">Sell orders waiting: <b>${usd(av)}</b> (${coins(av)})</span>`;
           const dist = ((p - last) / last) * 100;
           tipEl.innerHTML = `<b>${fmtPrice(p)}</b> <span style="color:#8e8e93">${dist >= 0 ? "+" : ""}${dist.toFixed(2)}% from price</span><br>${side}<br><span style="color:#8e8e93">${t}</span>`;
           const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
@@ -600,8 +600,8 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       <div className="heatlegend">
         <span><i className="grad" style={{ background: cssGrad(BID_PAL) }} />Buy orders waiting</span>
         <span><i className="grad" style={{ background: cssGrad(ASK_PAL) }} />Sell orders waiting</span>
-        <span><i className="dot" style={{ background: "rgba(48,209,88,.4)", boxShadow: "inset 0 0 0 1.5px #30d158" }} />Market buy</span>
-        <span><i className="dot" style={{ background: "rgba(255,69,58,.4)", boxShadow: "inset 0 0 0 1.5px #ff453a" }} />Market sell</span>
+        <span><i className="dot" style={{ background: "rgba(31,199,126,.4)", boxShadow: "inset 0 0 0 1.5px #1fc77e" }} />Market buy</span>
+        <span><i className="dot" style={{ background: "rgba(242,73,92,.4)", boxShadow: "inset 0 0 0 1.5px #f2495c" }} />Market sell</span>
         <span className="muted">Brightest ≈ {scaleUsd ? usd(scaleUsd) : "—"} at one price</span>
         <span className="grow" />
         <span className="muted">Labels = biggest orders waiting right now</span>

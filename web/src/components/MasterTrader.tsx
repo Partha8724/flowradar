@@ -2,6 +2,7 @@ import CoinIcon from "./CoinIcon";
 import { price, time } from "../format";
 import { useArena } from "./BotArena";
 import { Paywall } from "./Billing";
+import { Icon } from "./Icon";
 
 interface Analyst { key: string; name: string; vote: "LONG" | "SHORT" | ""; why: string }
 interface Master {
@@ -10,7 +11,7 @@ interface Master {
   support: number | null; resistance: number | null; rsi: number | null; time: number;
 }
 
-const ICON: Record<string, string> = { bigorder: "🧱", trend: "📈", levels: "📏", candle: "🕯️", rsi: "📊", flow: "🌊", volume: "🔊", ai: "🤖" };
+const ICON: Record<string, string> = { bigorder: "wall", trend: "trend", levels: "levels", candle: "candle", rsi: "gauge", flow: "flow", volume: "volume", ai: "chip" };
 const pctb = (b: number) => `${(b / 100).toFixed(2)}%`;
 
 /** Live checklist: 8 analysts vote on every coin, the master decides HOLD / QUICK / WAIT. */
@@ -25,7 +26,7 @@ export default function MasterTraderPanel({ following, onFollow }: { following?:
     <section className="master">
       <div className="arenahead row between wrap">
         <div>
-          <h2>👑 Master Trader <span className="livebadge">LIVE</span></h2>
+          <h2>Master Trader <span className="livebadge">LIVE</span></h2>
           <p className="muted small">
             8 analysts check every coin at the same moment. The master trades only when at least {coins[0]?.[1].need ?? 5} of them confirm
             the same side. <b>HOLD</b> = strong agreement with the trend: full size, big target, stop moves to break-even, held up to 2 hours.
@@ -33,7 +34,7 @@ export default function MasterTraderPanel({ following, onFollow }: { following?:
           </p>
         </div>
         {following === "master"
-          ? <span className="small up">✓ Your bot copies the Master</span>
+          ? <span className="small up row"><Icon name="checkcircle" /> Your bot copies the Master</span>
           : <button className="primary" style={{ width: "auto" }} onClick={() => onFollow("master")}>Copy the Master with my bot</button>}
       </div>
       {row && (
@@ -69,9 +70,9 @@ export default function MasterTraderPanel({ following, onFollow }: { following?:
               <div className="checklist">
                 {m.analysts.map((x) => (
                   <div key={x.key} className={`check ${x.vote === "LONG" ? "up" : x.vote === "SHORT" ? "down" : "none"} ${side && x.vote === side ? "agree" : ""}`}>
-                    <span className="ic">{ICON[x.key] ?? "•"}</span>
+                    <span className="ic"><Icon name={ICON[x.key] ?? "spark"} size={15} /></span>
                     <span className="nm">{x.name}</span>
-                    <span className="vt">{x.vote === "LONG" ? "✓ LONG" : x.vote === "SHORT" ? "✓ SHORT" : "—"}</span>
+                    <span className="vt">{x.vote === "LONG" ? "LONG" : x.vote === "SHORT" ? "SHORT" : "—"}</span>
                     <span className="wy">{x.why}</span>
                   </div>
                 ))}

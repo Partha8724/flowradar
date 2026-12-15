@@ -7,16 +7,17 @@ import { pct, price, qty, usd } from "../format";
 import { DeltaBar } from "../components/SignalTag";
 import FlowMap, { type FlowTile } from "../components/FlowMap";
 import type { Market, MT5View, TodayRow, WindowKey } from "../types";
+import { Icon, Rank } from "../components/Icon";
 
 type MapSource = "today" | WindowKey;
 
-function Top({ title, hint, rows, value, cls }: {
-  title: string; hint: string; rows: TodayRow[]; market: Market;
+function Top({ title, icon, hint, rows, value, cls }: {
+  title: string; icon?: string; hint: string; rows: TodayRow[]; market: Market;
   value: (r: TodayRow) => JSX.Element | string; cls?: (r: TodayRow) => string;
 }) {
   return (
     <section className="card top10">
-      <h3>{title}</h3>
+      <h3 className="row">{icon && <Icon name={icon} size={15} />}{title}</h3>
       <div className="muted small hint">{hint}</div>
       {rows.length === 0 && <div className="muted small">Loading…</div>}
       {rows.map((r, i) => (
@@ -124,12 +125,12 @@ export default function Today() {
       </section>
 
       <div className="top10grid">
-        <Top title="🟢 Most buying today" hint="Biggest net money in (bought − sold)" rows={by((r) => r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "up"} />
-        <Top title="🔴 Most selling today" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
-        <Top title="🔥 Most active traders" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
-        <Top title="💰 Highest volume" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
-        <Top title="🚀 Top gainers" hint="Price change since 05:30 IST" rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
-        <Top title="📉 Top losers" hint="Price change since 05:30 IST" rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Most buying today" icon="arrowup" hint="Biggest net money in (bought − sold)" rows={by((r) => r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "up"} />
+        <Top title="Most selling today" icon="arrowdown" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
+        <Top title="Most active traders" icon="flame" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
+        <Top title="Highest volume" icon="coins" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
+        <Top title="Top gainers" icon="trend" hint="Price change since 05:30 IST" rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top losers" icon="trenddown" hint="Price change since 05:30 IST" rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
       </div>
 
       <h2 className="sectionh">Forex & gold today (MT5)</h2>
@@ -176,13 +177,13 @@ function TopBots() {
   return (
     <a className="card topbots" href="#/bot">
       <div className="row between">
-        <h3 style={{ marginBottom: 0 }}>🏆 Best AI bots right now</h3>
+        <h3 className="row" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> Best AI bots right now</h3>
         <span className="small">See the Bot Arena ›</span>
       </div>
       <div className="topbotrow">
         {top.map((r, i) => (
           <div key={r.key} className="topbot">
-            <span className="muted small">{["🥇", "🥈", "🥉"][i]} {r.name}</span>
+            <span className="muted small row"><Rank n={i + 1} /> {r.name}</span>
             <b className={(r.win_rate ?? 0) >= 0.5 ? "up" : "down"}>{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
             <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}% · {r.trades} trades</span>
           </div>
@@ -197,7 +198,7 @@ function TodayLock() {
   if (!locked) return null;
   return (
     <div className="lockbar">
-      <span>🔒 Today's full ranking of <b>{locked} more coins</b> is in Lite / Pro.</span>
+      <span className="row"><Icon name="lock" /> <span>Today's full ranking of <b>{locked} more coins</b> is in Lite / Pro.</span></span>
       <span className="row"><button className="small primary" style={{ width: "auto" }} onClick={() => startTrial()}>Free trial</button><a className="small" href="#/pricing">Plans ›</a></span>
     </div>
   );

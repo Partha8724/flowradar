@@ -368,12 +368,12 @@ function AccuracyChart({ history }: { history: BotStatus["model"]["history"] }) 
       <h3>Accuracy over time</h3>
       <svg viewBox={`0 0 ${W} ${H}`} className="accchart" preserveAspectRatio="none">
         <line x1="0" x2={W} y1={ys(0.5)} y2={ys(0.5)} stroke="rgba(255,255,255,.2)" strokeDasharray="3 4" />
-        <path d={line(1)} fill="none" stroke="#0a84ff" strokeWidth="2" />
-        <path d={line(2)} fill="none" stroke="#30d158" strokeWidth="1.5" opacity=".8" />
+        <path d={line(1)} fill="none" stroke="#4d7cff" strokeWidth="2" />
+        <path d={line(2)} fill="none" stroke="#1fc77e" strokeWidth="1.5" opacity=".8" />
       </svg>
       <div className="row small muted" style={{ gap: 14 }}>
-        <span><i className="lg" style={{ background: "#0a84ff" }} />all guesses</span>
-        <span><i className="lg" style={{ background: "#30d158" }} />confident guesses</span>
+        <span><i className="lg" style={{ background: "#4d7cff" }} />all guesses</span>
+        <span><i className="lg" style={{ background: "#1fc77e" }} />confident guesses</span>
         <span>dashed = 50% (coin flip)</span>
       </div>
     </section>
@@ -396,7 +396,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
       <label className="tfield">
         <span>Strategy</span>
         <select value={s.strategy} onChange={(e) => setS({ ...s, strategy: e.target.value })}>
-          <option value="best">🏆 Always copy the best bot (auto)</option>
+          <option value="best">Always copy the best bot (auto)</option>
           <option value="ai">AI Learner (own confidence setting)</option>
           {arena?.board.filter((r) => r.key !== "ai").map((r) => (
             <option key={r.key} value={r.key}>Copy {r.name} · win {r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}%`} · {r.trades} trades</option>
@@ -474,8 +474,8 @@ export default function BotPage() {
     <>
       <div className="page bottabs">
         <div className="seg">
-          <button className={tab === "master" ? "on" : ""} onClick={() => setTab("master")}>👑 Master Trader</button>
-          <button className={tab === "arena" ? "on" : ""} onClick={() => setTab("arena")}>🏆 Bot Arena</button>
+          <button className={tab === "master" ? "on" : ""} onClick={() => setTab("master")}>Master Trader</button>
+          <button className={tab === "arena" ? "on" : ""} onClick={() => setTab("arena")}>Bot Arena</button>
           <button className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>My bot</button>
         </div>
         {note && <div className="softbanner" style={{ margin: "12px 0 0" }}>{note}</div>}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { dismiss, updateSettings, useAlertSettings, useToasts } from "../alerts";
+import { Icon } from "./Icon";
 
 const TRADE_STEPS = [100_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000];
 const ORDER_STEPS = [250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000];
@@ -12,7 +13,7 @@ export function AlertBell() {
   return (
     <div className="bellwrap">
       <button className={`bell ${s.enabled ? "on" : ""}`} onClick={() => setOpen(!open)} aria-label="Alert settings">
-        {s.enabled ? (s.sound ? "🔔" : "🔕") : "🔕"} <span className="small">Alerts</span>
+        <Icon name={s.enabled ? "bell" : "belloff"} size={15} /> <span className="small">Alerts</span>
       </button>
       {open && (
         <div className="bellpanel card">

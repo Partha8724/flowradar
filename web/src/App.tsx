@@ -12,6 +12,16 @@ const Account = lazy(() => import("./pages/Account"));
 const BotPage = lazy(() => import("./pages/Bot"));
 const Terms = lazy(() => import("./pages/Terms"));
 
+// once the first screen is up, quietly download the other pages so every tab opens instantly
+if (typeof window !== "undefined") {
+  const warm = () => {
+    for (const load of [() => import("./pages/Coin"), () => import("./pages/Today"), () => import("./pages/Whales"),
+      () => import("./pages/Bot"), () => import("./pages/Metals"), () => import("./pages/Account")]) load().catch(() => undefined);
+  };
+  const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: object) => void }).requestIdleCallback;
+  window.addEventListener("load", () => (ric ? ric(warm, { timeout: 4000 }) : setTimeout(warm, 2500)), { once: true });
+}
+
 function PageSkeleton() {
   return (
     <div className="page">
@@ -147,7 +157,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <a className="brand" href="#/">
-          <img src="/icon.svg" alt="" width={26} height={26} />
+          <img src="/icon.svg" alt="" width={24} height={24} />
           <span>FlowRadar</span>
         </a>
         <nav>
@@ -178,6 +188,7 @@ export default function App() {
       <footer className="foot">
         Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.
         {" · "}<a href="#/pricing">Pricing</a>{" · "}<a href="#/terms">Terms &amp; Conditions</a>
+        {" · "}Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a>
         <div className="small" style={{ marginTop: 4 }}>Version {__BUILD__}</div>
       </footer>
     </div>

@@ -240,9 +240,18 @@ class LiveStore {
     };
   }
 
+  private queued = false;
   private set(p: Partial<State>) {
     this.state = { ...this.state, ...p };
-    this.listeners.forEach((l) => l());
+    // many messages can arrive in the same frame (trades, whales, scanner): repaint once per frame, not once per message
+    if (this.queued) return;
+    this.queued = true;
+    const flush = () => {
+      this.queued = false;
+      this.listeners.forEach((l) => l());
+    };
+    if (typeof document !== "undefined" && document.visibilityState === "visible" && typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
+    else setTimeout(flush, 50);
   }
 
   subscribe = (l: () => void) => {

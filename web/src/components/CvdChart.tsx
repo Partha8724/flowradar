@@ -51,12 +51,12 @@ export default function CvdChart({ model }: { model: FocusModel }) {
       line(s.map((p) => p[1]), 0, half, "#e6edf3", false);
       const cvdVals = s.map((p) => p[2] - s[0][2]);
       const net = cvdVals[cvdVals.length - 1];
-      line(cvdVals, half, half, net >= 0 ? "#30d158" : "#ff453a", true);
+      line(cvdVals, half, half, net >= 0 ? "#1fc77e" : "#f2495c", true);
       ctx.fillStyle = "#8e8e93";
       ctx.font = "11px system-ui";
       ctx.fillText("Price", W - 64, 14);
       ctx.fillText("Net delta", W - 64, half + 14);
-      ctx.fillStyle = net >= 0 ? "#30d158" : "#ff453a";
+      ctx.fillStyle = net >= 0 ? "#1fc77e" : "#f2495c";
       ctx.font = "12px ui-monospace, monospace";
       ctx.fillText(usd(net, true), W - 64, half + 30);
       ctx.fillStyle = "#1f2733";

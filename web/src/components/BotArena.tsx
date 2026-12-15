@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiGet } from "../api";
 import CoinIcon from "./CoinIcon";
 import { time } from "../format";
+import { Icon, Rank } from "./Icon";
 
 export interface BoardRow {
   key: string; name: string; style: string; about: string; rank: number;
@@ -28,7 +29,6 @@ export function useArena(): ArenaView | null {
 
 const pctv = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
 const bps = (v: number | null) => (v === null ? "—" : `${v > 0 ? "+" : ""}${(v / 100).toFixed(2)}%`);
-const MEDAL = ["🥇", "🥈", "🥉"];
 
 function Curve({ pts }: { pts: [number, number][] }) {
   if (pts.length < 2) return <svg className="curve" viewBox="0 0 120 34" />;
@@ -40,7 +40,7 @@ function Curve({ pts }: { pts: [number, number][] }) {
   return (
     <svg className="curve" viewBox="0 0 120 34" preserveAspectRatio="none">
       <line x1="0" x2="120" y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,.15)" strokeDasharray="2 3" />
-      <path d={d} fill="none" stroke={up ? "#30d158" : "#ff453a"} strokeWidth="1.6" />
+      <path d={d} fill="none" stroke={up ? "#1fc77e" : "#f2495c"} strokeWidth="1.6" />
     </svg>
   );
 }
@@ -71,7 +71,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
           return (
             <div key={r.key} className={`card botcard ${isBest ? "best" : ""} ${following === r.key ? "mine" : ""}`}>
               <div className="row between">
-                <span className="rank">{r.trades > 0 && r.pnl_bps > 0 && MEDAL[r.rank - 1] ? MEDAL[r.rank - 1] : `#${r.rank}`}</span>
+                <span className="rankcell">{r.trades > 0 && r.pnl_bps > 0 && r.rank <= 3 ? <Rank n={r.rank} /> : `#${r.rank}`}</span>
                 <span className="pill">{r.style}</span>
               </div>
               <h3 className="botname">{r.name}{isBest && <span className="bestpill">BEST</span>}</h3>
@@ -101,7 +101,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
               <div className="row between" style={{ marginTop: 10 }}>
                 <button className="small" onClick={() => setOpen(open === r.key ? null : r.key)}>{open === r.key ? "Hide trades" : "Last trades"}</button>
                 {onFollow && (following === r.key
-                  ? <span className="small up">✓ Your bot copies this</span>
+                  ? <span className="small up row"><Icon name="checkcircle" /> Your bot copies this</span>
                   : <button className="small primary" style={{ width: "auto" }} onClick={() => onFollow(r.key)}>Copy this bot</button>)}
               </div>
               {open === r.key && (
