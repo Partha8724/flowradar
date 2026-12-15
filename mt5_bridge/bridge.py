@@ -122,7 +122,8 @@ async def run() -> None:
 
     last_msc = {c: int((datetime.now(timezone.utc) - timedelta(seconds=5)).timestamp() * 1000) for c in mapping}
     acc = mt5.account_info()
-    url = SERVER_URL + ("&" if "?" in SERVER_URL else "?") + "token=" + TOKEN
+    from urllib.parse import quote
+    url = SERVER_URL + ("&" if "?" in SERVER_URL else "?") + "token=" + quote(TOKEN, safe="")
     backoff = 1
     while True:
         try:

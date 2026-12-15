@@ -102,6 +102,12 @@ Open http://localhost:8080. The scanner fills within a few seconds; heatmaps fil
 
 During web development run `npm run dev` in `web/` (http://localhost:5173, proxied to the server on :8080).
 
+## Free public website on Render (no credit card)
+
+Render dashboard → **New → Blueprint** → choose this repo. `render.yaml` sets everything up (Singapore region, public viewing,
+light settings for the free server). You get a fixed `https://….onrender.com` address. Guide: **[deploy/RENDER.md](deploy/RENDER.md)**.
+The free server sleeps after 15 minutes without visitors and wakes in about a minute on the next visit.
+
 ## Run it 24/7 for free on Oracle Cloud
 
 Step-by-step guide: **[deploy/ORACLE.md](deploy/ORACLE.md)**. On the server it's one command:

@@ -1,0 +1,38 @@
+# One-click free deploy on Render (no credit card needed for the free plan).
+# Render dashboard -> New -> Blueprint -> pick this repo. You'll be asked to choose APP_PASSWORD.
+# Free plan = 0.1 CPU / 512 MB, so this file keeps FlowRadar light: top 20 coins + popular coins.
+services:
+  - type: web
+    name: flowradar
+    runtime: docker
+    plan: free
+    region: singapore          # close to Binance; never use a US region (Binance blocks US servers)
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit  # every push to GitHub redeploys
+    envVars:
+      - key: APP_PASSWORD      # your owner password (for trading); you type it when creating
+        sync: false
+      - key: PUBLIC_VIEW       # anyone with the link can view, trading stays owner-only
+        value: "1"
+      - key: MAX_CLIENTS
+        value: "20"
+      - key: TOP_N
+        value: "20"
+      - key: POPULAR_SYMBOLS
+        value: "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,BNBUSDT,DOGEUSDT"
+      - key: SCANNER_DEPTH_SPEED
+        value: "1000ms"
+      - key: FOCUS_SPOT
+        value: "BTCUSDT,ETHUSDT"
+      - key: FOCUS_FUTURES
+        value: "BTCUSDT,ETHUSDT,XAUUSDT"
+      - key: MAX_FOCUS_PER_MARKET
+        value: "4"
+      - key: HEATMAP_HISTORY_SEC
+        value: "600"
+      - key: MT5_BRIDGE_TOKEN
+        generateValue: true
+      - key: TRADING_ENABLED
+        value: "0"
