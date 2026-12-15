@@ -78,6 +78,23 @@ Trade → **Real money** → connect a real Binance key:
 - Binance blocks its trading API from US servers, so real trading works when FlowRadar runs outside the US (e.g. your PC in India), not on Render's free plan.
 - If you open this to other people (`all`), you are running a service that holds their keys: have the Terms reviewed by a lawyer and check the rules in your country first.
 
+## Business: subscriptions paid in USDT
+
+`PAYMENTS_ENABLED=1` turns FlowRadar into a paid service (see `backend/flowradar/payments.py`):
+
+- **Free**: only `FREE_COINS` (BTC, ETH) live. **3-day free trial** (`TRIAL_DAYS`) unlocks everything once per visitor.
+- **Lite $5.99 / 30 days**: all coins live (scanner, heatmaps, whales, big orders, Today, alerts).
+  **Pro $9.99 / 30 days**: Lite + gold/forex, big-trader longs/shorts, Master Trader & bot live signals. Change with `PLANS`.
+- **Checkout** (`#/pricing`): the customer pays an exact amount (unique last digits) of USDT TRC20 or BEP20 **straight to your wallet**
+  (`USDT_TRC20_ADDRESS`, `USDT_BEP20_ADDRESS`). FlowRadar checks the blockchain (TronGrid / BSC RPC) every 15 s and unlocks the plan.
+  No payment company, no fees, no custody. Paying again extends the plan.
+- **Licenses** are signed keys (`LICENSE_SECRET`) kept in the browser, so nothing is lost when a free server restarts.
+  Customers can copy the key to other devices (Pricing → "I have a license key").
+- **Owner page** `#/admin` (after owner login): who is online / paying, payments received with blockchain links,
+  and "Give a license" for customers who paid by UPI/bank or as gifts.
+- Gating is enforced by the server (WebSocket and REST), not only hidden in the page.
+- Before selling: talk to a chartered accountant about GST, income tax and TDS on crypto received, and keep the Terms page accurate.
+
 ## AI engine v2
 
 - **22 readings** per coin: order book (top 20, within 0.25% / 1%), walls, buy/sell pressure 10s/60s/5m, price moves, activity, whales, spread, open interest, top-trader longs, volatility 5m/1h, trend, trend cleanness (efficiency ratio), time of day, funding rate.

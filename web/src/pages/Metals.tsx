@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { FxIcon } from "../components/CoinIcon";
+import { Paywall, useCan } from "../components/Billing";
 import { live, useLive } from "../store";
 import { pct, price, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
@@ -155,10 +156,14 @@ function FxTable({ symbols }: { symbols: MT5View[] }) {
 
 export default function Metals() {
   const metals = useLive((s) => s.metals);
+  const canFx = useCan("forex");
   useEffect(() => {
     live.watchMetals(true);
     return () => live.watchMetals(false);
   }, []);
+  if (!canFx) {
+    return <div className="page"><div style={{ maxWidth: 640, margin: "30px auto" }}><Paywall feature="forex" title="Gold, silver & forex live from MT5" /></div></div>;
+  }
   const symbols = metals ? Object.values(metals.symbols) : [];
   return (
     <div className="page">

@@ -6,6 +6,7 @@ import CvdChart from "../components/CvdChart";
 import Candles from "../components/Candles";
 import TradePanel from "../components/TradePanel";
 import BigTraders from "../components/BigTraders";
+import { Paywall, useCan } from "../components/Billing";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { pct, price, qty, time, usd } from "../format";
 import { FlashNum } from "../components/Flash";
@@ -44,9 +45,20 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
     if (markets.length && !markets.includes(market)) location.replace(`#/coin/${markets[0]}/${symbol}`);
   }, [markets, market, symbol]);
 
+  const canPositions = useCan("positions");
   const d = model.detail;
   const base = symbol.replace(/USDT$/, "");
 
+  if (model.error === "pro") {
+    return (
+      <div className="page">
+        <a href="#/" className="back">‹ Scanner</a>
+        <div style={{ maxWidth: 640, margin: "30px auto" }}>
+          <Paywall feature="data" title={`${symbol.replace(/USDT$/, "")} live order flow, heatmap & big orders`} />
+        </div>
+      </div>
+    );
+  }
   if (model.error) {
     return (
       <div className="page">
@@ -157,7 +169,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
         </section>
 
         <div className="sidecol">
-        <BigTraders market={market} symbol={symbol} base={base} p={d?.positions} />
+        {market === "futures" && !canPositions ? <Paywall feature="positions" compact /> : <BigTraders market={market} symbol={symbol} base={base} p={d?.positions} />}
         <TradePanel market={market} symbol={symbol} base={base} d={d} />
         <section className="card">
           <div className="row between">

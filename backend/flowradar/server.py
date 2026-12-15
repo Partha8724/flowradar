@@ -20,6 +20,7 @@ from .binance_rest import BinanceREST
 from .collector import MarketCollector
 from .config import Settings, settings
 from .engine import WINDOWS
+from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
 from .accounts import AccountStore
 from .bot import Bot, Runner, demo_trader
@@ -43,6 +44,7 @@ class Client:
         self.focus_last_sec = 0
         self.metals = False
         self.today: str | None = None
+        self.access: Access = Access("pro", set(ALL_FEATURES))
 
     async def send(self, obj: dict | str) -> None:
         if self.ws.closed:
@@ -76,6 +78,10 @@ class FlowRadar:
     async def startup(self, app: web.Application) -> None:
         self.session = aiohttp.ClientSession(headers={"User-Agent": f"flowradar/{VERSION}"})
         self.alerter = Alerter(self.session, self.cfg)
+        self.payments = Payments(self.cfg, self.session)
+        if self.payments.enabled:
+            log.warning("Subscriptions ON: plans %s, %s-day trial, networks %s", list(self.payments.plans),
+                        self.payments.trial_days, [n["key"] for n in self.payments.networks()])
         self.alerter.start()
         self.rest = {
             "spot": BinanceREST(self.session, self.cfg.spot_rest, weight_soft_limit=4800),
@@ -239,13 +245,15 @@ class FlowRadar:
         self.alerter.whale(ev)
         msg = dumps({"type": "whale", **ev})
         for cl in list(self.clients):
-            asyncio.create_task(cl.send(msg))
+            if cl.access.has("data"):
+                asyncio.create_task(cl.send(msg))
 
     def _on_bigorder(self, ev: dict) -> None:
         self.bigorders.append(ev)
         msg = dumps({"type": "bigorder", **ev})
         for cl in list(self.clients):
-            asyncio.create_task(cl.send(msg))
+            if cl.access.has("data"):
+                asyncio.create_task(cl.send(msg))
 
     def live_markets(self) -> list[str]:
         """Markets that really have coins loaded (all configured ones while still starting)."""
@@ -260,7 +268,8 @@ class FlowRadar:
         self.alerter.position(ev)
         msg = dumps(ev)
         for cl in list(self.clients):
-            asyncio.create_task(cl.send(msg))
+            if cl.access.has("positions"):
+                asyncio.create_task(cl.send(msg))
 
     def today_rows(self, market: str) -> list[dict]:
         col = self.collectors.get(market)
@@ -289,9 +298,17 @@ class FlowRadar:
         for cl in list(self.clients):
             if not cl.today:
                 continue
-            if cl.today not in cache:
-                cache[cl.today] = dumps({"type": "today", "market": cl.today, "rows": self.today_rows(cl.today), "ts": now_ms()})
-            await cl.send(cache[cl.today])
+            full = cl.access.has("data")
+            k = f"{cl.today}:{full}"
+            if k not in cache:
+                rows = self.today_rows(cl.today)
+                cache[k] = dumps({"type": "today", "market": cl.today, "rows": rows if full else self._free_rows(rows), "ts": now_ms(),
+                                  "locked": 0 if full else max(0, len(rows) - len(self._free_rows(rows)))})
+            await cl.send(cache[k])
+
+    def _free_rows(self, rows: list[dict]) -> list[dict]:
+        """Free visitors see only the free coins (FREE_COINS)."""
+        return [r for r in rows if r.get("symbol") in self.payments.free_coins]
 
     def _check_signals(self, col: MarketCollector) -> None:
         if not self.alerter.enabled:
@@ -308,15 +325,22 @@ class FlowRadar:
         for cl in list(self.clients):
             if not cl.scanner:
                 continue
-            key = cl.scanner
+            full = cl.access.has("data")
+            key = (*cl.scanner, full)
             if key not in cache:
                 col = self.collectors.get(key[0])
                 rows = col.scanner_rows(key[1]) if col else []
-                cache[key] = dumps({"type": "scanner", "market": key[0], "window": key[1], "rows": rows, "ts": now_ms()})
+                if not full:
+                    rows = self._free_rows(rows)
+                if not cl.access.has("positions"):
+                    for r in rows:
+                        r["pos"] = None
+                cache[key] = dumps({"type": "scanner", "market": key[0], "window": key[1], "rows": rows, "ts": now_ms(),
+                                    "locked": 0 if full else len(col.flows) - len(rows) if col else 0})
             await cl.send(cache[key])
 
     async def _broadcast_metals(self) -> None:
-        subs = [c for c in list(self.clients) if c.metals]
+        subs = [c for c in list(self.clients) if c.metals and c.access.has("forex")]
         if not subs:
             return
         msg = dumps({"type": "metals", **self.metals_view()})
@@ -350,7 +374,7 @@ class FlowRadar:
         if not col:
             return
         detail = col.symbol_detail(sym)
-        if detail is not None and market == "futures" and self.positions:
+        if detail is not None and market == "futures" and self.positions and cl.access.has("positions"):
             detail["positions"] = self.positions.detail(sym)
         if detail is None:
             await cl.send({"type": "focus", "market": market, "symbol": sym, "error": "Symbol not in the tracked top list"})
@@ -372,12 +396,14 @@ class FlowRadar:
         ws = web.WebSocketResponse(heartbeat=30, compress=True, max_msg_size=1 << 16)
         await ws.prepare(request)
         cl = Client(ws)
+        cl.access = self._access(request)
         self.clients.add(cl)
         await cl.send({"type": "hello", "version": VERSION, "markets": self.live_markets(), "windows": list(WINDOWS),
                        "problem": self.soft_problem or self.universe_error, "soft": bool(self.soft_problem)})
-        await cl.send({"type": "whales", "items": list(self.whales)[-100:]})
-        await cl.send({"type": "bigorders", "items": list(self.bigorders)[-100:]})
-        await cl.send({"type": "positions", "items": list(self.positions.events)[-100:] if self.positions else []})
+        await cl.send({"type": "access", **cl.access.view()})
+        await cl.send({"type": "whales", "items": list(self.whales)[-100:] if cl.access.has("data") else []})
+        await cl.send({"type": "bigorders", "items": list(self.bigorders)[-100:] if cl.access.has("data") else []})
+        await cl.send({"type": "positions", "items": list(self.positions.events)[-100:] if self.positions and cl.access.has("positions") else []})
         try:
             async for msg in ws:
                 if msg.type != aiohttp.WSMsgType.TEXT:
@@ -405,6 +431,10 @@ class FlowRadar:
             if s not in col.flows:
                 await cl.send({"type": "focus", "market": m, "symbol": s, "error": "Symbol not in the tracked top list"})
                 return
+            if not cl.access.has("data") and s not in self.payments.free_coins:
+                cl.focus = None
+                await cl.send({"type": "focus", "market": m, "symbol": s, "error": "pro", "locked": True})
+                return
             ok = col.books.ensure(s)
             cl.focus = (m, s)
             cl.focus_last_trade = 0
@@ -425,8 +455,11 @@ class FlowRadar:
                 await cl.send({"type": "today", "market": m, "rows": self.today_rows(m), "ts": now_ms()})
         elif op == "metals":
             cl.metals = bool(d.get("on", True))
-            if cl.metals:
+            if cl.metals and cl.access.has("forex"):
                 await cl.send({"type": "metals", **self.metals_view()})
+        elif op == "license":  # the visitor started a trial / paid while connected
+            cl.access = self.payments.access(d.get("token"), owner=cl.access.tier == "owner")
+            await cl.send({"type": "access", **cl.access.view()})
 
     # ---------- MT5 bridge ingest ----------
     async def mt5_ingest(self, request: web.Request) -> web.WebSocketResponse:
@@ -476,15 +509,20 @@ class FlowRadar:
         rev = request.query.get("order", "desc") == "desc"
         rows.sort(key=lambda r: (r.get(sort) or 0) if not isinstance(r.get(sort), str) else 0, reverse=rev)
         limit = int(request.query.get("limit", "200"))
+        if not self._access(request).has("data"):
+            rows = self._free_rows(rows)
         return web.json_response({"market": m, "window": w, "rows": rows[:limit], "ts": now_ms()}, dumps=dumps)
 
     async def symbol(self, request: web.Request) -> web.Response:
         col = self.collectors.get(request.match_info["market"])
         sym = request.match_info["symbol"].upper()
+        acc = self._access(request)
+        if not acc.has("data") and sym not in self.payments.free_coins:
+            return self._locked("data")
         d = col.symbol_detail(sym) if col else None
         if d is None:
             raise web.HTTPNotFound(text="symbol not tracked")
-        if request.match_info["market"] == "futures" and self.positions:
+        if request.match_info["market"] == "futures" and self.positions and acc.has("positions"):
             d["positions"] = self.positions.detail(sym)
         return web.json_response(d, dumps=dumps)
 
@@ -493,10 +531,14 @@ class FlowRadar:
         sym = request.match_info["symbol"].upper()
         if not col:
             raise web.HTTPNotFound()
+        if not self._access(request).has("data") and sym not in self.payments.free_coins:
+            return self._locked("data")
         secs = min(int(request.query.get("seconds", "600")), self.cfg.heatmap_history_sec)
         return web.json_response({"symbol": sym, "frames": col.books.heatmap(sym, secs)}, dumps=dumps)
 
     async def whales_api(self, request: web.Request) -> web.Response:
+        if not self._access(request).has("data"):
+            return self._locked("data")
         limit = int(request.query.get("limit", "100"))
         return web.json_response({"items": list(self.whales)[-limit:]}, dumps=dumps)
 
@@ -504,7 +546,8 @@ class FlowRadar:
         m = request.query.get("market", "futures")
         if m not in self.collectors:
             raise web.HTTPBadRequest(text="market must be spot|futures")
-        return web.json_response({"market": m, "rows": self.today_rows(m), "ts": now_ms()}, dumps=dumps)
+        rows = self.today_rows(m)
+        return web.json_response({"market": m, "rows": rows if self._access(request).has("data") else self._free_rows(rows), "ts": now_ms()}, dumps=dumps)
 
     async def klines_api(self, request: web.Request) -> web.Response:
         m = request.match_info["market"]
@@ -514,6 +557,8 @@ class FlowRadar:
         col = self.collectors.get(m)
         if not col or sym not in col.flows or interval not in INTERVALS:
             raise web.HTTPBadRequest(text="unknown market/symbol or interval")
+        if not self._access(request).has("data") and sym not in self.payments.free_coins:
+            return self._locked("data")
         try:
             rows = await self.klines.get(m, sym, interval, limit)
             source = "binance"
@@ -527,12 +572,16 @@ class FlowRadar:
         return web.json_response({"symbol": sym, "interval": interval, "candles": rows, "source": source}, dumps=dumps)
 
     async def positions_api(self, request: web.Request) -> web.Response:
+        if not self._access(request).has("positions"):
+            return self._locked("positions")
         limit = min(int(request.query.get("limit", 100)), 300)
         items = list(self.positions.events)[-limit:] if self.positions else []
         return web.json_response({"items": items, "available": self.positions is not None,
                                   "error": self.positions.error if self.positions else "Futures are off on this server"}, dumps=dumps)
 
     async def bigorders_api(self, request: web.Request) -> web.Response:
+        if not self._access(request).has("data"):
+            return self._locked("data")
         limit = int(request.query.get("limit", "100"))
         return web.json_response({"items": list(self.bigorders)[-limit:]}, dumps=dumps)
 
@@ -597,6 +646,69 @@ class FlowRadar:
         if b.get("confirm") is not True:
             return web.json_response({"error": "Not confirmed."}, status=400)
         return await self._trade(self._trader(request).close_position(str(b.get("symbol", "")).upper()))
+
+    # ---------- subscriptions ----------
+    def _is_owner(self, request: web.Request) -> bool:
+        return self.auth.required and self.auth.check(_token(request) or request.query.get("token"))
+
+    def _access(self, request: web.Request) -> Access:
+        lic = request.headers.get("X-FR-License") or request.query.get("lic")
+        return self.payments.access(lic, owner=self._is_owner(request))
+
+    def _locked(self, feature: str) -> web.Response:
+        return web.json_response({"error": "This is part of the paid plans.", "locked": True, "feature": feature}, status=402)
+
+    async def billing_api(self, request: web.Request) -> web.Response:
+        return web.json_response({**self.payments.public_state(), "access": self._access(request).view()})
+
+    async def billing_trial(self, request: web.Request) -> web.Response:
+        ip = request.headers.get("X-Forwarded-For", request.remote or "").split(",")[0].strip()
+        try:
+            lic, d = self.payments.start_trial(ip, request.headers.get("X-FR-License"))
+        except ValueError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, "license": lic, "until": d["exp"] * 1000})
+
+    async def billing_invoice(self, request: web.Request) -> web.Response:
+        b = await _json(request)
+        try:
+            inv = self.payments.create_invoice(str(b.get("plan", "")), str(b.get("network", "")), request.headers.get("X-FR-License"))
+        except ValueError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, **inv})
+
+    async def billing_check(self, request: web.Request) -> web.Response:
+        b = await _json(request)
+        try:
+            res = await self.payments.check_invoice(str(b.get("invoice", "")))
+        except ValueError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        except Exception as e:  # blockchain API trouble - the customer just tries again
+            log.warning("payment check failed: %s", e)
+            return web.json_response({"ok": False, "paid": False, "retry": True, "error": f"Could not reach the blockchain right now ({e}). Trying again…"})
+        return web.json_response({"ok": True, **res})
+
+    async def billing_issue(self, request: web.Request) -> web.Response:
+        """Owner only: give someone a license (paid by UPI / bank / gift)."""
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=401)
+        b = await _json(request)
+        plan = str(b.get("plan", "pro"))
+        if plan not in self.payments.plans and plan != "trial":
+            return web.json_response({"error": "Unknown plan."}, status=400)
+        days = max(0.04, min(float(b.get("days", 30)), 3660))
+        lic, d = self.payments.issue(plan, days, note=str(b.get("note", "")))
+        log.warning("license %s issued by owner: %s for %s days (%s)", d["id"], plan, days, b.get("note", ""))
+        return web.json_response({"ok": True, "license": lic, "until": d["exp"] * 1000, "id": d["id"]})
+
+    async def billing_admin(self, request: web.Request) -> web.Response:
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=401)
+        return web.json_response({**self.payments.public_state(), "payments": self.payments.paid_log[-200:][::-1],
+                                  "secret_set": bool(self.cfg.license_secret),
+                                  "online": sum(1 for _ in self.clients),
+                                  "online_paid": sum(1 for c in list(self.clients) if c.access.tier in ("lite", "pro")),
+                                  "online_trial": sum(1 for c in list(self.clients) if c.access.tier == "trial")})
 
     # ---------- accounts added from the website (Binance DEMO keys only) ----------
     def _account(self, request: web.Request) -> tuple[str, dict] | None:
@@ -762,7 +874,14 @@ class FlowRadar:
     async def arena_api(self, request: web.Request) -> web.Response:
         if not self.bot:
             return web.json_response({"available": False})
-        return web.json_response({"available": True, "market": self.bot.market, **self.bot.arena.view()}, dumps=dumps)
+        v = self.bot.arena.view()
+        if not self._access(request).has("signals"):
+            # the leaderboard stays public (it shows how good the bots are); live signals are for paid plans
+            v["master"] = {}
+            for r in v["board"]:
+                r["signals_now"] = {}
+            v["signals_locked"] = True
+        return web.json_response({"available": True, "market": self.bot.market, **v}, dumps=dumps)
 
     async def bot_status(self, request: web.Request) -> web.Response:
         if not self.bot:
@@ -810,6 +929,8 @@ class FlowRadar:
         return await self._trade(self._trader(request).set_leverage(str(b.get("symbol", "")).upper(), int(b.get("leverage", 1))))
 
     async def metals_api(self, request: web.Request) -> web.Response:
+        if not self._access(request).has("forex"):
+            return self._locked("forex")
         return web.json_response(self.metals_view(900), dumps=dumps)
 
 
@@ -829,7 +950,7 @@ async def _json(request: web.Request) -> dict:
 
 
 # paths that work without logging in
-PUBLIC_API = {"/api/login", "/api/auth", "/api/health"}
+PUBLIC_API = {"/api/login", "/api/auth", "/api/health", "/api/billing"}
 
 
 @web.middleware
@@ -840,7 +961,7 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
         resp = await handler(request)
     if request.path.startswith("/api/"):
         resp.headers["Access-Control-Allow-Origin"] = "*"
-        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-FR-Account"
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-FR-Account, X-FR-License"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
         if isinstance(resp, web.Response) and resp.body is not None and len(resp.body) > 1024:
             resp.enable_compression()
@@ -906,6 +1027,12 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/arena", fr.arena_api)
     app.router.add_post("/api/accounts", fr.account_add)
     app.router.add_get("/api/terms", fr.terms_api)
+    app.router.add_get("/api/billing", fr.billing_api)
+    app.router.add_post("/api/billing/trial", fr.billing_trial)
+    app.router.add_post("/api/billing/invoice", fr.billing_invoice)
+    app.router.add_post("/api/billing/check", fr.billing_check)
+    app.router.add_post("/api/billing/issue", fr.billing_issue)
+    app.router.add_get("/api/billing/admin", fr.billing_admin)
     app.router.add_get("/api/accounts/me", fr.account_me)
     app.router.add_delete("/api/accounts/me", fr.account_remove)
     app.router.add_post("/api/bot/{action}", fr.bot_action)

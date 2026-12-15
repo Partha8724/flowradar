@@ -1,0 +1,152 @@
+import json
+import time
+
+import aiohttp
+from aiohttp import web
+
+from flowradar.config import Settings
+from flowradar.payments import USDT_TRC20_CONTRACT, Payments
+from flowradar.server import build_app
+
+ADDR = "TXyzMyWallet1111111111111111111111"
+
+
+def cfg_on(**kw):
+    c = Settings()
+    c.payments_enabled = True
+    c.license_secret = "s3cret"
+    c.usdt_trc20_address = ADDR
+    c.usdt_bep20_address = "0x1111111111111111111111111111111111111111"
+    for k, v in kw.items():
+        setattr(c, k, v)
+    return c
+
+
+def test_licenses_and_access():
+    p = Payments(cfg_on())
+    assert p.access(None).tier == "free" and not p.access(None).has("data")
+    lic, d = p.issue("lite", 30)
+    a = p.access(lic)
+    assert a.tier == "lite" and a.has("data") and not a.has("forex")
+    pro, _ = p.issue("pro", 30)
+    assert p.access(pro).has("signals") and p.access(pro).has("forex")
+    # tampering with the token breaks the signature
+    body, sig = lic[3:].rsplit(".", 1)
+    assert p.access("FR-" + body + "x." + sig).tier == "free"
+    # a token from another server (other secret) is not valid here
+    other = Payments(cfg_on(license_secret="different"))
+    assert other.access(lic).tier == "free"
+    # expired
+    old, _ = p.issue("pro", -1)
+    assert p.access(old).tier == "free"
+    # owner and payments-off always have everything
+    assert p.access(None, owner=True).tier == "owner"
+    assert Payments(cfg_on(payments_enabled=False)).access(None).has("signals")
+
+
+def test_trial_only_once():
+    p = Payments(cfg_on())
+    lic, d = p.start_trial("1.2.3.4", None)
+    a = p.access(lic)
+    assert a.tier == "trial" and a.has("signals") and 2.9 * 86400 < d["exp"] - time.time() <= 3 * 86400
+    try:
+        p.start_trial("1.2.3.4", lic)
+        raise AssertionError("second trial while active")
+    except ValueError:
+        pass
+    ended, _ = p.issue("trial", -0.01)
+    try:
+        p.start_trial("5.6.7.8", ended)
+        raise AssertionError("trial again after it ended")
+    except ValueError as e:
+        assert "ended" in str(e)
+
+
+async def test_invoice_paid_on_tron():
+    p = Payments(cfg_on())
+    inv = p.create_invoice("pro", "trc20")
+    amt = float(inv["amount"])
+    assert 9.99 < amt < 10.09 and inv["address"] == ADDR
+    inv2 = p.create_invoice("pro", "trc20")
+    assert inv2["invoice"] != inv["invoice"]
+    paid = {"tx": []}
+
+    async def fake_tron(addr, since):
+        return paid["tx"]
+    p._tron = fake_tron
+    r = await p.check_invoice(inv["invoice"])
+    assert r["paid"] is False
+    paid["tx"] = [{"hash": "aa11", "amount": round(amt - 0.0001, 4), "time": time.time()}]  # wrong amount
+    p._check_cache.clear()
+    assert (await p.check_invoice(inv["invoice"]))["paid"] is False
+    paid["tx"].append({"hash": "bb22", "amount": amt, "time": time.time()})  # exact amount
+    p._check_cache.clear()
+    r = await p.check_invoice(inv["invoice"])
+    assert r["paid"] is True and p.access(r["license"]).tier == "pro" and p.paid_log[0]["tx"] == "bb22"
+    # a payment made long before the invoice does not count
+    p2 = Payments(cfg_on())
+    inv3 = p2.create_invoice("lite", "trc20")
+
+    async def old_tx(addr, since):
+        return [{"hash": "cc33", "amount": float(inv3["amount"]), "time": time.time() - 7200}]
+    p2._tron = old_tx
+    assert (await p2.check_invoice(inv3["invoice"]))["paid"] is False
+
+
+async def test_tron_and_bsc_parsing():
+    p = Payments(cfg_on())
+
+    async def fake_get(method, url, **kw):
+        if "trongrid" in url:
+            return {"data": [
+                {"transaction_id": "t1", "to": ADDR, "value": "9993700", "block_timestamp": 1_800_000_000_000,
+                 "token_info": {"address": USDT_TRC20_CONTRACT, "decimals": 6}},
+                {"transaction_id": "fake", "to": ADDR, "value": "9993700", "block_timestamp": 1_800_000_000_000,
+                 "token_info": {"address": "TFakeUSDT", "decimals": 6}},  # a fake token must be ignored
+            ]}
+        body = kw["json"]
+        if body["method"] == "eth_blockNumber":
+            return {"result": hex(1000)}
+        return {"result": [{"transactionHash": "b1", "data": hex(int(5.5 * 10**18))}]}
+    p._get_json = fake_get
+    tr = await p._tron(ADDR, 0)
+    assert tr == [{"hash": "t1", "amount": 9.9937, "time": 1_800_000_000.0}]
+    bs = await p._bsc("0x1111111111111111111111111111111111111111")
+    assert bs[0]["hash"] == "b1" and abs(bs[0]["amount"] - 5.5) < 1e-9
+
+
+async def test_server_gates_data_by_plan(tmp_path):
+    c = cfg_on()
+    c.enable_spot = c.enable_futures = False
+    c.app_password = "ownerpw"
+    c.public_view = True
+    c.web_dist = str(tmp_path)
+    c.bot_data_dir = str(tmp_path / "bot")
+    runner = web.AppRunner(build_app(c))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            b = await (await s.get(api + "/api/billing")).json()
+            assert b["enabled"] and b["access"]["tier"] == "free" and {p["key"] for p in b["plans"]} == {"lite", "pro"}
+            assert (await s.get(api + "/api/whales")).status == 402
+            assert (await s.get(api + "/api/positions")).status == 402
+            t = await (await s.post(api + "/api/billing/trial", json={})).json()
+            h = {"X-FR-License": t["license"]}
+            assert (await s.get(api + "/api/whales", headers=h)).status == 200
+            assert (await (await s.get(api + "/api/billing", headers=h)).json())["access"]["tier"] == "trial"
+            inv = await (await s.post(api + "/api/billing/invoice", json={"plan": "pro", "network": "trc20"})).json()
+            assert inv["ok"] and inv["address"] == ADDR
+            # only the owner can hand out licenses
+            assert (await s.post(api + "/api/billing/issue", json={"plan": "pro", "days": 30})).status == 401
+            tok = (await (await s.post(api + "/api/login", json={"password": "ownerpw"})).json())["token"]
+            o = {"Authorization": f"Bearer {tok}"}
+            g = await (await s.post(api + "/api/billing/issue", json={"plan": "lite", "days": 7, "note": "UPI"}, headers=o)).json()
+            assert g["ok"] and (await s.get(api + "/api/whales", headers={"X-FR-License": g["license"]})).status == 200
+            async with s.ws_connect(api.replace("http", "ws") + "/ws") as ws:
+                msgs = [json.loads((await ws.receive(timeout=3)).data) for _ in range(2)]
+                assert msgs[1]["type"] == "access" and msgs[1]["tier"] == "free"
+    finally:
+        await runner.cleanup()

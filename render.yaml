@@ -43,5 +43,13 @@ services:
         value: "600"
       - key: MT5_BRIDGE_TOKEN
         generateValue: true
+      - key: PAYMENTS_ENABLED       # subscriptions: 3-day trial, then Lite / Pro paid in USDT
+        value: "1"
+      - key: LICENSE_SECRET         # signs licenses - generated once by Render, never change it
+        generateValue: true
+      - key: USDT_TRC20_ADDRESS     # YOUR Tron wallet address (USDT TRC20) - type it in the Render dashboard
+        sync: false
+      - key: USDT_BEP20_ADDRESS     # optional: YOUR BNB Smart Chain address (USDT BEP20)
+        sync: false
       - key: TRADING_ENABLED
         value: "0"

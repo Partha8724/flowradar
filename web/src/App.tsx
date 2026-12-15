@@ -43,6 +43,7 @@ const NAV: [string, string, string][] = [
 import { apiUrl, live } from "./store";
 import { getToken } from "./api";
 import { AlertBell, Toasts } from "./components/AlertCenter";
+import { AdminPage, PlanBadge, PricingPage } from "./components/Billing";
 import type { Market } from "./types";
 
 function useHash(): string {
@@ -114,6 +115,12 @@ export default function App() {
   if (parts[0] === "coin" && parts[1] && parts[2]) {
     page = <Coin key={hash} market={parts[1] as Market} symbol={parts[2].toUpperCase()} />;
     active = "";
+  } else if (parts[0] === "pricing") {
+    page = <PricingPage />;
+    active = "";
+  } else if (parts[0] === "admin") {
+    page = <AdminPage />;
+    active = "";
   } else if (parts[0] === "terms") {
     page = <Terms />;
     active = "";
@@ -149,6 +156,7 @@ export default function App() {
           ))}
         </nav>
         <div className="right">
+          <PlanBadge />
           <AlertBell />
           <StatusDot />
           <LogoutButton />
@@ -169,7 +177,7 @@ export default function App() {
       <Toasts />
       <footer className="foot">
         Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.
-        {" · "}<a href="#/terms">Terms &amp; Conditions</a>
+        {" · "}<a href="#/pricing">Pricing</a>{" · "}<a href="#/terms">Terms &amp; Conditions</a>
         <div className="small" style={{ marginTop: 4 }}>Version {__BUILD__}</div>
       </footer>
     </div>

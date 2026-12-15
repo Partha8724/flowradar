@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import CoinIcon, { FxIcon } from "../components/CoinIcon";
 import { useArena } from "../components/BotArena";
+import { startTrial } from "../components/Billing";
 import { live, useLive } from "../store";
 import { pct, price, qty, usd } from "../format";
 import { DeltaBar } from "../components/SignalTag";
@@ -107,6 +108,7 @@ export default function Today() {
         </span>
       </div>
 
+      <TodayLock />
       <TopBots />
 
       <section className="card">
@@ -187,5 +189,16 @@ function TopBots() {
         ))}
       </div>
     </a>
+  );
+}
+
+function TodayLock() {
+  const locked = useLive((s) => s.todayLocked);
+  if (!locked) return null;
+  return (
+    <div className="lockbar">
+      <span>🔒 Today's full ranking of <b>{locked} more coins</b> is in Lite / Pro.</span>
+      <span className="row"><button className="small primary" style={{ width: "auto" }} onClick={() => startTrial()}>Free trial</button><a className="small" href="#/pricing">Plans ›</a></span>
+    </div>
   );
 }

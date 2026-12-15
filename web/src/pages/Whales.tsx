@@ -4,6 +4,7 @@ import { useLive } from "../store";
 import { price, qty, time, usd } from "../format";
 import type { BigOrderEvent, Market, PositionEvent } from "../types";
 import { POSITION_LABEL } from "../alerts";
+import { Paywall, useCan } from "../components/Billing";
 import { apiGet } from "../api";
 import { useEffect } from "react";
 
@@ -14,6 +15,8 @@ export default function Whales() {
   const bigorders = useLive((s) => s.bigorders);
   const [tab, setTab] = useState<"trades" | "orders" | "positions">(() => (location.hash.includes("positions") ? "positions" : "trades"));
   const positions = useLive((s) => s.positions);
+  const canData = useCan("data");
+  const canPos = useCan("positions");
   const [market, setMarket] = useState<Market | "all">("all");
   const [side, setSide] = useState<"all" | "BUY" | "SELL">("all");
   const [min, setMin] = useState(0);
@@ -50,7 +53,8 @@ export default function Whales() {
           <button className={tab === "positions" ? "on" : ""} onClick={() => setTab("positions")}>Longs &amp; shorts</button>
         </div>
       </div>
-      {tab === "positions" ? <PositionsList items={positions} /> : tab === "orders" ? <OrdersList items={bigorders} /> : <>
+      {!canData ? <Paywall feature="data" title="Whale trades & big orders, live" />
+        : tab === "positions" ? (canPos ? <PositionsList items={positions} /> : <Paywall feature="positions" />) : tab === "orders" ? <OrdersList items={bigorders} /> : <>
       <div className="toolbar">
         <div className="seg">
           {(["all", "spot", "futures"] as const).map((m) => (

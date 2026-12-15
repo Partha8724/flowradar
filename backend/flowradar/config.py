@@ -167,6 +167,19 @@ class Settings:
     bot_close_on_stop: bool = field(default_factory=lambda: _env("BOT_CLOSE_ON_STOP", "1") == "1")
     bot_data_dir: str = field(default_factory=lambda: _env("BOT_DATA_DIR", str(Path(__file__).resolve().parents[2] / "data" / "bot")))
 
+    # --- business: subscriptions paid in USDT straight to your wallet (see payments.py) ---
+    payments_enabled: bool = field(default_factory=lambda: _env("PAYMENTS_ENABLED", "0") == "1")
+    license_secret: str = field(default_factory=lambda: _env("LICENSE_SECRET", ""))  # keep it the same forever
+    usdt_trc20_address: str = field(default_factory=lambda: _env("USDT_TRC20_ADDRESS", ""))
+    usdt_bep20_address: str = field(default_factory=lambda: _env("USDT_BEP20_ADDRESS", ""))
+    trongrid_url: str = field(default_factory=lambda: _env("TRONGRID_URL", "https://api.trongrid.io"))
+    trongrid_api_key: str = field(default_factory=lambda: _env("TRONGRID_API_KEY", ""))
+    bsc_rpc: str = field(default_factory=lambda: _env("BSC_RPC", "https://bsc-dataseed.binance.org"))
+    bsc_lookback_blocks: int = field(default_factory=lambda: _env_int("BSC_LOOKBACK_BLOCKS", 3000))
+    trial_days: float = field(default_factory=lambda: _env_float("TRIAL_DAYS", 3))
+    free_coins: list[str] = field(default_factory=lambda: _env_list("FREE_COINS", "BTCUSDT,ETHUSDT"))
+    plans_json: str = field(default_factory=lambda: _env("PLANS", ""))  # optional, e.g. {"pro":{"price":7.99}}
+
     trade_symbols: list[str] = field(default_factory=lambda: _env_list("TRADE_SYMBOLS", ""))  # empty = any tracked coin
     trade_log: str = field(default_factory=lambda: _env("TRADE_LOG", str(Path(__file__).resolve().parents[2] / "data" / "trades.jsonl")))
     spot_trade_rest_live: str = field(default_factory=lambda: _env("SPOT_TRADE_REST", "https://api.binance.com"))

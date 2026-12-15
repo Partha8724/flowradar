@@ -1,0 +1,335 @@
+import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
+import { apiGet, apiPost, getLicense, setLicense } from "../api";
+import { useLive } from "../store";
+
+export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
+export interface Network { key: string; name: string; address: string; fee: string }
+export interface Billing {
+  enabled: boolean; trial_days: number; free_coins: string[]; plans: Plan[]; networks: Network[];
+  access: { tier: string; features: string[]; exp: number; id: string };
+}
+
+let cache: Billing | null = null;
+const subs = new Set<(b: Billing) => void>();
+export async function loadBilling(): Promise<Billing | null> {
+  try {
+    cache = await apiGet<Billing>("/api/billing");
+    subs.forEach((f) => f(cache!));
+    return cache;
+  } catch {
+    return null;
+  }
+}
+
+export function useBilling(): Billing | null {
+  const [b, setB] = useState<Billing | null>(cache);
+  useEffect(() => {
+    subs.add(setB);
+    if (!cache) loadBilling();
+    const on = () => loadBilling();
+    window.addEventListener("fr-license", on);
+    return () => {
+      subs.delete(setB);
+      window.removeEventListener("fr-license", on);
+    };
+  }, []);
+  return b;
+}
+
+export const FEATURE_NAME: Record<string, string> = {
+  data: "All coins live (scanner, heatmaps, whales, big orders)",
+  alerts: "Whale & signal alerts with sound",
+  forex: "Gold & forex (MT5)",
+  positions: "Big traders: longs, shorts, liquidations",
+  signals: "Master Trader & bot live signals",
+};
+
+/** What this visitor can use (everything when subscriptions are off). */
+export function useCan(feature: string): boolean {
+  const access = useLive((s) => s.access);
+  return access.tier === "owner" || access.features.includes(feature);
+}
+
+function left(ms: number): string {
+  const d = ms - Date.now();
+  if (d <= 0) return "ended";
+  const days = Math.floor(d / 86_400_000), hours = Math.floor((d % 86_400_000) / 3_600_000);
+  return days ? `${days}d ${hours}h left` : `${hours}h ${Math.floor((d % 3_600_000) / 60_000)}m left`;
+}
+
+export async function startTrial(): Promise<string | null> {
+  try {
+    const j = await apiPost<{ ok: boolean; license?: string; error?: string }>("/api/billing/trial", {});
+    if (!j.ok || !j.license) return j.error ?? "Could not start the trial";
+    setLicense(j.license);
+    return null;
+  } catch (e) {
+    return String((e as Error).message);
+  }
+}
+
+/** Small plan chip in the top bar. */
+export function PlanBadge() {
+  const b = useBilling();
+  const access = useLive((s) => s.access);
+  if (!b?.enabled || access.tier === "owner") return null;
+  if (access.tier === "free") return <a className="planbadge free" href="#/pricing">⚡ Free trial</a>;
+  const label = access.tier === "trial" ? "Trial" : access.tier === "lite" ? "Lite" : "Pro";
+  return <a className={`planbadge ${access.tier}`} href="#/pricing" title="Your plan">{label} · {left(access.exp * 1000)}</a>;
+}
+
+/** Shown instead of a paid feature. */
+export function Paywall({ feature, title, compact = false }: { feature: string; title?: string; compact?: boolean }) {
+  const b = useBilling();
+  const access = useLive((s) => s.access);
+  const [msg, setMsg] = useState<string | null>(null);
+  const cheapest = b?.plans.filter((p) => p.features.includes(feature)).sort((x, y) => x.price - y.price)[0];
+  const trialUsed = access.tier === "free" && !!getLicense();
+  return (
+    <div className={`card paywall ${compact ? "compact" : ""}`}>
+      <div className="lock">🔒</div>
+      <h3>{title ?? FEATURE_NAME[feature] ?? "Paid feature"}</h3>
+      <p className="muted small">
+        {cheapest ? `Included in ${cheapest.name} ($${cheapest.price.toFixed(2)} / ${cheapest.days} days)` : "Included in the paid plans"}
+        {b && !trialUsed ? ` · try everything free for ${b.trial_days} days, no payment needed` : ""}
+      </p>
+      <div className="row" style={{ justifyContent: "center", gap: 10 }}>
+        {b && !trialUsed && (
+          <button className="primary" style={{ width: "auto" }} onClick={async () => setMsg(await startTrial())}>
+            Start {b.trial_days}-day free trial
+          </button>
+        )}
+        <a className="primary linkbtn ghost" href="#/pricing">See plans</a>
+      </div>
+      {msg && <div className="down small" style={{ marginTop: 8 }}>{msg}</div>}
+    </div>
+  );
+}
+
+function Copy({ text, label }: { text: string; label?: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button className="small" onClick={() => { navigator.clipboard?.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500); }}>
+      {ok ? "Copied ✓" : label ?? "Copy"}
+    </button>
+  );
+}
+
+interface Invoice { invoice: string; plan_name: string; network_name: string; address: string; amount: string; expires: number; days: number }
+
+function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]; onClose: () => void }) {
+  const [net, setNet] = useState(networks[0]?.key ?? "");
+  const [inv, setInv] = useState<Invoice | null>(null);
+  const [qr, setQr] = useState("");
+  const [status, setStatus] = useState<string>("");
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ license: string; until: number } | null>(null);
+  const [, tick] = useState(0);
+  const timer = useRef<number>();
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+
+  const create = async () => {
+    setErr(null);
+    try {
+      const j = await apiPost<Invoice & { ok: boolean; error?: string }>("/api/billing/invoice", { plan: plan.key, network: net });
+      if (!j.ok) throw new Error(j.error);
+      setInv(j);
+      try { localStorage.setItem("fr.invoice", JSON.stringify(j)); } catch { /* ignore */ }
+      setQr(await QRCode.toDataURL(j.address, { margin: 1, width: 220, color: { dark: "#000000", light: "#ffffff" } }));
+    } catch (e) {
+      setErr(String((e as Error).message));
+    }
+  };
+
+  useEffect(() => {
+    if (!inv || done) return;
+    const check = async () => {
+      try {
+        const j = await apiPost<{ ok: boolean; paid?: boolean; license?: string; until?: number; error?: string; retry?: boolean }>("/api/billing/check", { invoice: inv.invoice });
+        if (j.paid && j.license) {
+          setLicense(j.license);
+          setDone({ license: j.license, until: j.until ?? 0 });
+          try { localStorage.removeItem("fr.invoice"); } catch { /* ignore */ }
+        } else setStatus(j.error ?? "Waiting for your payment on the blockchain…");
+      } catch (e) {
+        setStatus(String((e as Error).message));
+      }
+    };
+    check();
+    timer.current = window.setInterval(check, 15000);
+    const t2 = window.setInterval(() => tick((x) => x + 1), 1000);
+    return () => { window.clearInterval(timer.current); window.clearInterval(t2); };
+  }, [inv, done]);
+
+  return (
+    <div className="modalwrap" onClick={onClose}>
+      <div className="modal card" onClick={(e) => e.stopPropagation()}>
+        <button className="toast-x" onClick={onClose}>×</button>
+        {done ? (
+          <div className="paidok">
+            <div className="big">✅</div>
+            <h2>Payment received - {plan.name} is active</h2>
+            <p className="muted">Active until {new Date(done.until).toLocaleString()}. It's already unlocked in this browser.</p>
+            <p className="small">Save your license key to use it on another phone or computer (Pricing → "I have a license key"):</p>
+            <textarea readOnly className="lickey" value={done.license} />
+            <Copy text={done.license} label="Copy license key" />
+          </div>
+        ) : !inv ? (
+          <>
+            <h2>Get {plan.name} · ${plan.price.toFixed(2)}</h2>
+            <p className="muted small">{plan.days} days · pay with USDT straight to the owner's wallet. No account, no card.</p>
+            <div className="tfield"><span>Pay with</span>
+              <div className="seg full">
+                {networks.map((n) => <button key={n.key} className={net === n.key ? "on" : ""} onClick={() => setNet(n.key)}>{n.name}</button>)}
+              </div>
+            </div>
+            {err && <div className="down small">{err}</div>}
+            <button className="primary" onClick={create} disabled={!net}>Continue</button>
+          </>
+        ) : (
+          <>
+            <h2>Send exactly {inv.amount} USDT</h2>
+            <div className="realwarn" style={{ marginBottom: 10 }}>
+              Network: <b>{inv.network_name}</b>. Send the <b>exact amount</b> (the last digits identify your payment) and only on this network.
+              If you send from an exchange, make sure the amount that ARRIVES is exactly {inv.amount} (add the withdrawal fee on top).
+            </div>
+            <div className="paygrid">
+              {qr && <img src={qr} alt="wallet address QR" width={180} height={180} className="qr" />}
+              <div className="payinfo">
+                <div className="tfield"><span>Amount (USDT)</span><div className="row"><code className="big">{inv.amount}</code><Copy text={inv.amount} /></div></div>
+                <div className="tfield"><span>To address</span><div className="row"><code className="addr">{inv.address}</code><Copy text={inv.address} /></div></div>
+                <div className="small muted">Pay within {Math.max(0, Math.floor((inv.expires - Date.now()) / 60000))} minutes. Keep this window open - it checks the blockchain every 15 seconds.</div>
+              </div>
+            </div>
+            <div className="paystatus"><span className="dotlive on" /> {status || "Waiting for your payment…"}</div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** #/pricing */
+export function PricingPage() {
+  const b = useBilling();
+  const access = useLive((s) => s.access);
+  const [buy, setBuy] = useState<Plan | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [key, setKey] = useState("");
+  if (!b) return <div className="page"><div className="skel" style={{ height: 300, borderRadius: 20 }} /></div>;
+  if (!b.enabled) {
+    return <div className="page"><div className="empty">Everything is free on this server - no plans needed.</div></div>;
+  }
+  const trialUsed = access.tier === "free" && !!getLicense();
+  return (
+    <div className="page pricing">
+      <div className="pagehead center">
+        <div>
+          <h1>Simple pricing</h1>
+          <p>Live order flow, whales, heatmaps and AI trading signals. Pay with USDT - no card, no account.</p>
+        </div>
+      </div>
+      {access.tier !== "free" && access.tier !== "owner" && (
+        <div className="softbanner" style={{ margin: "0 auto 16px", maxWidth: 900 }}>
+          Your plan: <b>{access.tier === "trial" ? "Free trial" : access.tier.toUpperCase()}</b> · {left(access.exp * 1000)}. Buying now adds the days on top.
+        </div>
+      )}
+      <div className="plans">
+        <div className="card plan">
+          <div className="pname">Free trial</div>
+          <div className="pprice">$0<span> / {b.trial_days} days</span></div>
+          <ul>{Object.values(FEATURE_NAME).map((f) => <li key={f}>✓ {f}</li>)}</ul>
+          {access.tier === "free" && !trialUsed
+            ? <button className="primary" onClick={async () => setMsg(await startTrial())}>Start free trial</button>
+            : <button disabled>{access.tier === "trial" ? "Trial active" : "Trial used"}</button>}
+        </div>
+        {b.plans.map((p) => (
+          <div key={p.key} className={`card plan ${p.key === "pro" ? "featured" : ""}`}>
+            {p.key === "pro" && <div className="ribbon">Most popular</div>}
+            <div className="pname">{p.name}</div>
+            <div className="pprice">${p.price.toFixed(2)}<span> / {p.days} days</span></div>
+            <div className="muted small">{p.about}</div>
+            <ul>{Object.entries(FEATURE_NAME).map(([k, f]) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? "✓" : "—"} {f}</li>)}</ul>
+            <button className="primary" disabled={!b.networks.length} onClick={() => setBuy(p)}>{b.networks.length ? `Get ${p.name}` : "Payments not set up yet"}</button>
+          </div>
+        ))}
+      </div>
+      {msg && <div className="down small" style={{ textAlign: "center", marginTop: 10 }}>{msg}</div>}
+      <section className="card" style={{ maxWidth: 900, margin: "18px auto 0" }}>
+        <h3>I have a license key</h3>
+        <div className="row">
+          <input className="grow" placeholder="FR-…" value={key} onChange={(e) => setKey(e.target.value.trim())} />
+          <button onClick={async () => {
+            setLicense(key);
+            const nb = await loadBilling();
+            setMsg(nb && nb.access.tier !== "free" ? null : "That key is not valid (or it has ended).");
+            if (nb && nb.access.tier === "free") setLicense("");
+          }} disabled={!key.startsWith("FR-")}>Use key</button>
+        </div>
+        <p className="muted small">The key was shown after your payment. It works on any phone or computer. Keep it private.</p>
+      </section>
+      <p className="muted small explain" style={{ textAlign: "center", margin: "16px auto" }}>
+        Payments go directly to the owner's wallet on the blockchain. FlowRadar is a data and software tool, not financial advice -
+        see the <a href="#/terms">Terms</a>. Trading is risky.
+      </p>
+      {buy && <Checkout plan={buy} networks={b.networks} onClose={() => setBuy(null)} />}
+    </div>
+  );
+}
+
+/** #/admin - owner only: payments, give licenses */
+export function AdminPage() {
+  const [d, setD] = useState<(Billing & { payments: { time: number; plan: string; amount: string; network: string; tx: string; license: string; until: number }[]; secret_set: boolean; online: number; online_paid: number; online_trial: number }) | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [plan, setPlan] = useState("pro");
+  const [days, setDays] = useState(30);
+  const [note, setNote] = useState("");
+  const [made, setMade] = useState<string | null>(null);
+  const load = () => apiGet<typeof d>("/api/billing/admin").then((j) => { setD(j); setErr(null); }).catch((e) => setErr(String(e.message)));
+  useEffect(() => { load(); const iv = window.setInterval(load, 15000); return () => window.clearInterval(iv); }, []);
+  if (err) return <div className="page"><div className="empty">Owner only. Log in with the owner password (Trade → Real money → owner login), then open this page again. ({err})</div></div>;
+  if (!d) return <div className="page"><div className="skel" style={{ height: 300, borderRadius: 20 }} /></div>;
+  const income = d.payments.reduce((s, p) => s + Number(p.amount), 0);
+  return (
+    <div className="page">
+      <div className="pagehead"><div><h1>Business</h1><p>Subscriptions, payments and licenses.</p></div></div>
+      {!d.enabled && <div className="softbanner" style={{ margin: "0 0 14px" }}>Subscriptions are OFF. Set PAYMENTS_ENABLED=1, LICENSE_SECRET and USDT_TRC20_ADDRESS / USDT_BEP20_ADDRESS on the server.</div>}
+      <div className="stats">
+        <div className="card stat"><div className="label">Online now</div><div className="value">{d.online}</div><div className="foot2">{d.online_paid} paid · {d.online_trial} on trial</div></div>
+        <div className="card stat"><div className="label">Paid since restart</div><div className="value up">{income.toFixed(2)} USDT</div><div className="foot2">{d.payments.length} payments (full history: your wallet)</div></div>
+        <div className="card stat"><div className="label">Wallets</div><div className="value" style={{ fontSize: 15 }}>{d.networks.map((n) => n.key.toUpperCase()).join(" + ") || "none"}</div><div className="foot2">{d.networks.map((n) => n.address.slice(0, 6) + "…" + n.address.slice(-4)).join(" · ")}</div></div>
+        <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(" · ")}</div><div className="foot2">{d.trial_days}-day trial · free coins: {d.free_coins.join(", ")}</div></div>
+      </div>
+      <div className="cards2">
+        <section className="card trade">
+          <h3>Give a license</h3>
+          <div className="muted small">For customers who paid by UPI / bank, gifts, or partners.</div>
+          <label className="tfield"><span>Plan</span>
+            <select value={plan} onChange={(e) => setPlan(e.target.value)}>{d.plans.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select>
+          </label>
+          <label className="tfield"><span>Days</span><input type="number" value={days} onChange={(e) => setDays(Number(e.target.value))} /></label>
+          <label className="tfield"><span>Note (who / how paid)</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} /></label>
+          <button className="primary" onClick={async () => {
+            const j = await apiPost<{ license: string }>("/api/billing/issue", { plan, days, note });
+            setMade(j.license);
+          }}>Create license key</button>
+          {made && <><textarea readOnly className="lickey" value={made} /><Copy text={made} label="Copy key" /><div className="muted small">Send this key to the customer: Pricing → "I have a license key".</div></>}
+        </section>
+        <section className="card">
+          <h3>Payments received</h3>
+          {d.payments.length === 0 ? <div className="muted small">No payments since the server started. Every payment is also on the blockchain in your wallet.</div> :
+            <table className="grid mini"><thead><tr><th className="left">Time</th><th>Plan</th><th>USDT</th><th>Net</th><th className="left">Tx</th></tr></thead>
+              <tbody>{d.payments.map((p) => (
+                <tr key={p.tx} style={{ cursor: "default" }}><td className="left">{new Date(p.time).toLocaleString()}</td><td>{p.plan}</td><td className="up">{p.amount}</td><td>{p.network}</td>
+                  <td className="left"><a href={p.network === "trc20" ? `https://tronscan.org/#/transaction/${p.tx}` : `https://bscscan.com/tx/${p.tx}`} target="_blank" rel="noreferrer">{p.tx.slice(0, 10)}…</a></td></tr>
+              ))}</tbody></table>}
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -19,6 +19,27 @@ export function setToken(t: string) {
   }
 }
 
+const LICENSE = "fr.license";
+
+/** Subscription license (signed key from the server), kept in this browser. */
+export function getLicense(): string {
+  try {
+    return localStorage.getItem(LICENSE) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setLicense(t: string) {
+  try {
+    if (t) localStorage.setItem(LICENSE, t);
+    else localStorage.removeItem(LICENSE);
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event("fr-license"));
+}
+
 export type AccountKind = "demo" | "live";
 const SLOT: Record<AccountKind, string> = { demo: "fr.account", live: "fr.account.live" };
 const MODE = "fr.tradeMode";
@@ -74,6 +95,8 @@ async function call<T>(method: string, path: string, body?: unknown, account?: s
   const headers: Record<string, string> = {};
   const t = getToken();
   if (t) headers.Authorization = `Bearer ${t}`;
+  const lic = getLicense();
+  if (lic) headers["X-FR-License"] = lic;
   // the bot only ever uses the demo key; trade calls use the key of the selected mode
   const acc = account ?? (path.startsWith("/api/bot") ? getAccount("demo") : getAccount(getTradeMode()));
   if (acc) headers["X-FR-Account"] = acc;
@@ -85,7 +108,7 @@ async function call<T>(method: string, path: string, body?: unknown, account?: s
   } catch {
     /* not json */
   }
-  if (r.status === 401 && path !== "/api/login" && !path.startsWith("/api/trade/") && !path.startsWith("/api/bot") && !path.startsWith("/api/accounts")) {
+  if (r.status === 401 && path !== "/api/login" && !path.startsWith("/api/trade/") && !path.startsWith("/api/bot") && !path.startsWith("/api/accounts") && !path.startsWith("/api/billing")) {
     setToken("");
     window.dispatchEvent(new Event("fr-logout"));
   }

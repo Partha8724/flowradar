@@ -1,6 +1,7 @@
 import CoinIcon from "./CoinIcon";
 import { price, time } from "../format";
 import { useArena } from "./BotArena";
+import { Paywall } from "./Billing";
 
 interface Analyst { key: string; name: string; vote: "LONG" | "SHORT" | ""; why: string }
 interface Master {
@@ -43,8 +44,11 @@ export default function MasterTraderPanel({ following, onFollow }: { following?:
           <div className="card stat"><div className="label">Learned from</div><div className="value">{row.learned_from}</div><div className="foot2">{row.gate_on ? "AI filter ON" : "exploring (AI filter starts at 30)"}</div></div>
         </div>
       )}
+      {(a as unknown as { signals_locked?: boolean }).signals_locked && (
+        <div style={{ maxWidth: 640, margin: "18px auto" }}><Paywall feature="signals" title="See the 8 analysts' live checklist and the Master's trades as they happen" /></div>
+      )}
       <div className="mastergrid">
-        {coins.length === 0 && <div className="empty">The analysts need a few minutes of live candles to start.</div>}
+        {coins.length === 0 && !(a as unknown as { signals_locked?: boolean }).signals_locked && <div className="empty">The analysts need a few minutes of live candles to start.</div>}
         {coins.map(([sym, m]) => {
           const base = sym.replace(/USDT$/, "");
           const side = m.decision || (m.long > m.short ? "LONG" : m.short > m.long ? "SHORT" : "");

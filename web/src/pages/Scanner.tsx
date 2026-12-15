@@ -3,6 +3,7 @@ import { live, useLive } from "../store";
 import { pct, price, qty, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { FlashNum } from "../components/Flash";
+import { startTrial } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 
@@ -29,6 +30,7 @@ function save(k: string, v: unknown) {
 export default function Scanner() {
   const markets = useLive((s) => s.markets);
   const scanner = useLive((s) => s.scanner);
+  const locked = useLive((s) => s.scannerLocked);
   const [market, setMarket] = useState<Market>(() => load("fr.market", "futures"));
   const [win, setWin] = useState<WindowKey>(() => load("fr.window", "5m"));
   const [sort, setSort] = useState<SortKey>("score");
@@ -159,6 +161,12 @@ export default function Scanner() {
         <Leaders title={`Heaviest selling · ${win}`} rows={topSell} market={effMarket} side="sell" />
       </div>
 
+      {locked > 0 && (
+        <div className="lockbar">
+          <span>🔒 <b>{locked} more coins</b> with live buying/selling, heatmaps and whales are in Lite / Pro.</span>
+          <span className="row"><button className="small primary" style={{ width: "auto" }} onClick={() => startTrial()}>Free trial</button><a className="small" href="#/pricing">Plans ›</a></span>
+        </div>
+      )}
       {rows.length === 0 ? (
         <div className="card">
           <div className="muted small" style={{ marginBottom: 12 }}>Connecting to live Binance data… the first numbers appear a few seconds after the server starts.</div>

@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
 import type { BigOrderEvent, PositionEvent, FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey } from "./types";
 import { onBigOrder, onPosition, onWhale } from "./alerts";
-import { getToken, setToken } from "./api";
+import { getLicense, getToken, setToken } from "./api";
 
 type Status = "connecting" | "live" | "offline";
+
+export interface Access { tier: "owner" | "pro" | "lite" | "trial" | "free"; features: string[]; exp: number; id: string }
 
 interface State {
   status: Status;
@@ -17,6 +19,9 @@ interface State {
   positions: PositionEvent[];
   problem: string | null;
   problemSoft: boolean;
+  access: Access;
+  scannerLocked: number;
+  todayLocked: number;
   lastMessageAt: number;
 }
 
@@ -29,7 +34,9 @@ type FocusListener = (m: FocusMsg | FocusInitMsg) => void;
 function serverWsUrl(): string {
   const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
   const t = getToken();
-  const q = t ? `?token=${encodeURIComponent(t)}` : "";
+  const lic = getLicense();
+  const parts = [t ? `token=${encodeURIComponent(t)}` : "", lic ? `lic=${encodeURIComponent(lic)}` : ""].filter(Boolean);
+  const q = parts.length ? "?" + parts.join("&") : "";
   if (configured) return configured.replace(/^http/, "ws").replace(/\/$/, "") + "/ws" + q;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${location.host}/ws${q}`;
@@ -43,7 +50,8 @@ export function apiUrl(path: string): string {
 
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
-  state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, problemSoft: false, lastMessageAt: 0 };
+  state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, problemSoft: false, lastMessageAt: 0,
+    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0 };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
@@ -53,6 +61,11 @@ class LiveStore {
   private timer: number | undefined;
 
   constructor() {
+    // a new license (trial / payment / restore): tell the server, it unlocks data on this same connection
+    window.addEventListener("fr-license", () => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ op: "license", token: getLicense() }));
+      this.resubscribe();
+    });
     window.addEventListener("fr-logout", () => {
       // re-check with the server: in public mode visitors can keep viewing without a login
       const old = this.ws;
@@ -126,6 +139,9 @@ class LiveStore {
   private onMessage(m: any) {
     const now = Date.now();
     switch (m.type) {
+      case "access":
+        this.set({ access: { tier: m.tier, features: m.features, exp: m.exp, id: m.id }, lastMessageAt: now });
+        break;
       case "hello":
         this.set({ markets: m.markets, problem: m.problem ?? null, problemSoft: !!m.soft, lastMessageAt: now });
         break;
@@ -136,7 +152,7 @@ class LiveStore {
         this.set({ markets: m.markets, lastMessageAt: now });
         break;
       case "scanner":
-        this.set({ scanner: { market: m.market, window: m.window, rows: m.rows, ts: m.ts }, lastMessageAt: now });
+        this.set({ scanner: { market: m.market, window: m.window, rows: m.rows, ts: m.ts }, scannerLocked: m.locked ?? 0, lastMessageAt: now });
         break;
       case "whales":
         this.set({ whales: (m.items as WhaleEvent[]).slice().reverse(), lastMessageAt: now });
@@ -169,7 +185,7 @@ class LiveStore {
         break;
       }
       case "today":
-        this.set({ today: { market: m.market, rows: m.rows, ts: m.ts }, lastMessageAt: now });
+        this.set({ today: { market: m.market, rows: m.rows, ts: m.ts }, todayLocked: m.locked ?? 0, lastMessageAt: now });
         break;
       case "metals": {
         const { type: _t, ...rest } = m;
@@ -189,7 +205,7 @@ class LiveStore {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
   }
 
-  private resubscribe() {
+  resubscribe() {
     const w = this.wanted;
     if (w.scanner) this.send({ op: "scanner", market: w.scanner[0], window: w.scanner[1] });
     if (w.focus) this.send({ op: "focus", market: w.focus[0], symbol: w.focus[1] });
