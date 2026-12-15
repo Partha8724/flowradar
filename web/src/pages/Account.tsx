@@ -50,7 +50,7 @@ export default function Account() {
     }
   };
 
-  if (!st) return <div className="page"><div className="empty">Loading…</div></div>;
+  if (!st) return <div className="page"><div className="skel" style={{ height: 48, marginBottom: 14 }} /><div className="skel" style={{ height: 260, borderRadius: 20 }} /></div>;
   if (st === "login") return <div className="page"><div className="loginwrap inline"><Login compact /></div></div>;
   if (!st.enabled) {
     return (
@@ -70,6 +70,12 @@ export default function Account() {
   }
   return (
     <div className="page">
+      <div className="pagehead">
+        <div>
+          <h1>Trade</h1>
+          <p>Your Binance balances, open orders and positions. Every order needs a second confirm.</p>
+        </div>
+      </div>
       <ModeBanner st={st} />
       <div className="muted small" style={{ margin: "8px 0 12px" }}>Orders today: {st.orders_today} / {st.max_orders_per_day} · max leverage {st.max_leverage}x · updates every 5s</div>
       {msg && <div className="card small" style={{ marginBottom: 12 }}>{msg}</div>}

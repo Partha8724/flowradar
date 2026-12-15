@@ -82,6 +82,12 @@ export default function Today() {
 
   return (
     <div className="page">
+      <div className="pagehead">
+        <div>
+          <h1>Today</h1>
+          <p>Where the money is moving right now — the busiest coins, biggest buyers and sellers since 00:00 UTC.</p>
+        </div>
+      </div>
       <div className="toolbar">
         <div className="seg">
           {(["spot", "futures"] as Market[]).map((m) => (

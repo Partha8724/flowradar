@@ -202,3 +202,35 @@ def test_crypto_only_futures_and_1000_prefix():
     assert top["1000SHIBUSDT"].extra
     with_stocks = select_top(info, tick, "futures", top_n=10, extra=["XAUUSDT"], include_tradfi=True)
     assert "TSLAUSDT" in with_stocks and "BTCUSDT_260327" not in with_stocks
+
+
+def test_live_candles_from_trades():
+    f = SymbolFlow("spot", "BTCUSDT", quote_volume_24h=1e9)
+    t0 = 1_700_000_040  # inside a minute
+    f.add_trade(t0 * 1000, 100.0, 1.0, True, 1e12)
+    f.add_trade(t0 * 1000 + 10, 105.0, 1.0, False, 1e12)
+    f.add_trade((t0 + 5) * 1000, 95.0, 2.0, True, 1e12)
+    f.add_trade((t0 + 70) * 1000, 101.0, 1.0, True, 1e12)  # next minute
+    c = f.candles(60)
+    assert len(c) == 2
+    t, o, h, l, cl, v, b = c[0]
+    assert t == t0 // 60 * 60 and (o, h, l, cl) == (100.0, 105.0, 95.0, 95.0)
+    assert v == 100 + 105 + 190 and b == 100 + 190
+
+
+def test_today_from_kline_stream():
+    import asyncio
+    from flowradar.collector import MarketCollector
+    from flowradar.config import Settings
+    from flowradar.universe import SymbolInfo
+
+    col = MarketCollector.__new__(MarketCollector)  # no network needed for message parsing
+    col.market, col.cfg = "spot", Settings()
+    col.flows = {"XRPUSDT": SymbolFlow("spot", "XRPUSDT")}
+    col.symbols = {"XRPUSDT": SymbolInfo("XRPUSDT", "XRP", "USDT", "spot")}
+    col.walls, col.on_whale, col.on_bigorder = {}, (lambda e: None), None
+    col._on_msg("xrpusdt@kline_1d", {"k": {"o": "2.0", "h": "2.5", "l": "1.9", "c": "2.4", "v": "1000000", "q": "2300000",
+                                            "V": "600000", "Q": "1400000", "n": 54321}})
+    t = col.flows["XRPUSDT"].today
+    assert t["buy_usd"] == 1_400_000 and t["sell_usd"] == 900_000 and t["trades"] == 54321 and t["chg_pct"] == 20.0
+    asyncio.get_event_loop_policy()  # keep import used

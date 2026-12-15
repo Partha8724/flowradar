@@ -15,6 +15,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
   const [interval, setIntervalKey] = useState("1m");
   const [legend, setLegend] = useState<Candle | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState<string>("binance");
 
   useEffect(() => {
     const el = box.current;
@@ -22,17 +23,17 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
     const secs = INTERVALS.find(([k]) => k === interval)![1];
     const chart: IChartApi = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#0b0e14" }, textColor: "#7d8590", fontSize: 11 },
-      grid: { vertLines: { color: "#151a23" }, horzLines: { color: "#151a23" } },
-      crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: "#1f2733", scaleMargins: { top: 0.06, bottom: 0.3 } },
-      timeScale: { borderColor: "#1f2733", timeVisible: true, secondsVisible: false },
+      layout: { background: { type: ColorType.Solid, color: "rgba(0,0,0,0)" }, textColor: "#8e8e93", fontSize: 11, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif" },
+      grid: { vertLines: { color: "rgba(255,255,255,0.035)" }, horzLines: { color: "rgba(255,255,255,0.035)" } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "rgba(255,255,255,0.3)", labelBackgroundColor: "#0a84ff" }, horzLine: { color: "rgba(255,255,255,0.3)", labelBackgroundColor: "#0a84ff" } },
+      rightPriceScale: { borderColor: "rgba(255,255,255,0.08)", scaleMargins: { top: 0.06, bottom: 0.3 } },
+      timeScale: { borderColor: "rgba(255,255,255,0.08)", timeVisible: true, secondsVisible: false },
     });
     const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({
-      upColor: "#2ee59d", downColor: "#ff5470", borderVisible: false, wickUpColor: "#2ee59d", wickDownColor: "#ff5470",
+      upColor: "#30d158", downColor: "#ff453a", borderVisible: false, wickUpColor: "#30d158", wickDownColor: "#ff453a",
     });
-    const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: "rgba(255,84,112,.55)" });
-    const bought = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: "rgba(46,229,157,.75)" });
+    const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: "rgba(255,69,58,.45)" });
+    const bought = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: "rgba(48,209,88,.7)" });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.75, bottom: 0 } });
 
     let data: Candle[] = [];
@@ -50,8 +51,9 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
 
     const load = async () => {
       try {
-        const j = await apiGet<{ candles: number[][] }>(`/api/klines/${market}/${symbol}?interval=${interval}&limit=500`);
+        const j = await apiGet<{ candles: number[][]; source?: string }>(`/api/klines/${market}/${symbol}?interval=${interval}&limit=500`);
         if (cancelled) return;
+        setSource(j.source ?? "binance");
         data = (j.candles as number[][]).map(([t, o, h, l, c, v, b]) => ({ t, o, h, l, c, v, b }));
         byTime.clear();
         data.forEach((c) => byTime.set(c.t, c));
@@ -120,7 +122,10 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
   return (
     <section className="card candlecard">
       <div className="row between">
-        <h3>Candles <span className="muted small">(volume bar: green = bought, red = sold)</span></h3>
+        <div>
+          <h3 style={{ marginBottom: 2 }}>Candles</h3>
+          <div className="muted small">Volume bars: green = bought, red = sold{source === "live" ? " · built live since the server started" : ""}</div>
+        </div>
         <div className="seg small">
           {INTERVALS.map(([k]) => (
             <button key={k} className={interval === k ? "on" : ""} onClick={() => setIntervalKey(k)}>{k}</button>

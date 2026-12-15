@@ -1,5 +1,5 @@
 // Minimal service worker: makes the app installable. Market data is never cached.
-const SHELL = "flowradar-shell-v1";
+const SHELL = "flowradar-shell-v2";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(["/", "/icon.svg", "/manifest.webmanifest"])));
   self.skipWaiting();
@@ -13,5 +13,17 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || url.pathname.startsWith("/api") || url.pathname.startsWith("/ws")) return;
   if (e.request.mode === "navigate") {
     e.respondWith(fetch(e.request).catch(() => caches.match("/")));
+    return;
+  }
+  // hashed build files never change -> serve from cache after the first visit (instant repeat loads)
+  if (url.origin === location.origin && url.pathname.startsWith("/assets/")) {
+    e.respondWith(
+      caches.open(SHELL).then((c) =>
+        c.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+          if (res.ok) c.put(e.request, res.clone());
+          return res;
+        })),
+      ),
+    );
   }
 });

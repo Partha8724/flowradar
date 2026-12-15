@@ -79,7 +79,7 @@ export interface SymbolDetail {
   whale_threshold: number;
   book_summary: BookSummary;
   tick_size: number;
-  book: { bids: Level[]; asks: Level[]; full: boolean; update_id: number } | null;
+  book: { bids: Level[]; asks: Level[]; full: boolean; partial?: boolean; update_id: number } | null;
   big_orders: BigOrdersSummary | null;
   big_order_threshold: number;
 }

@@ -1,12 +1,41 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useLive } from "./store";
 import Scanner from "./pages/Scanner";
-import Coin from "./pages/Coin";
-import Whales from "./pages/Whales";
-import Metals from "./pages/Metals";
-import Today from "./pages/Today";
 import Login from "./pages/Login";
-import Account from "./pages/Account";
+
+// heavy pages load only when opened -> first screen appears faster
+const Coin = lazy(() => import("./pages/Coin"));
+const Whales = lazy(() => import("./pages/Whales"));
+const Metals = lazy(() => import("./pages/Metals"));
+const Today = lazy(() => import("./pages/Today"));
+const Account = lazy(() => import("./pages/Account"));
+
+function PageSkeleton() {
+  return (
+    <div className="page">
+      <div className="skel" style={{ width: 240, height: 34, marginBottom: 20 }} />
+      <div className="stats">
+        {[0, 1, 2, 3].map((i) => <div key={i} className="skel" style={{ height: 96, borderRadius: 20 }} />)}
+      </div>
+      <div className="skel" style={{ height: 420, borderRadius: 20 }} />
+    </div>
+  );
+}
+
+const ICONS: Record<string, JSX.Element> = {
+  today: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" /><circle cx="12" cy="12" r="4" /></svg>,
+  scanner: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 18V10M9 18V6M14 18v-5M19 18V8" /></svg>,
+  whales: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 13c2-4 6-6 10-6 4 0 7 2 8 5-2 3-5 5-9 5-3 0-5-1-6-2l-3 2 1-4Z" /><circle cx="16" cy="11" r=".8" fill="currentColor" /></svg>,
+  metals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M3 17h18l-3-6H6l-3 6ZM7 11l2-4h6l2 4" /></svg>,
+  account: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 7h12l-3-3M17 17H5l3 3" /></svg>,
+};
+const NAV: [string, string, string][] = [
+  ["today", "#/today", "Today"],
+  ["scanner", "#/", "Scanner"],
+  ["whales", "#/whales", "Whales"],
+  ["metals", "#/forex", "Forex"],
+  ["account", "#/account", "Trade"],
+];
 import { apiUrl, live } from "./store";
 import { getToken } from "./api";
 import { AlertBell, Toasts } from "./components/AlertCenter";
@@ -15,7 +44,10 @@ import type { Market } from "./types";
 function useHash(): string {
   const [h, setH] = useState(location.hash || "#/");
   useEffect(() => {
-    const on = () => setH(location.hash || "#/");
+    const on = () => {
+      setH(location.hash || "#/");
+      window.scrollTo({ top: 0 });
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -24,7 +56,7 @@ function useHash(): string {
 
 function StatusDot() {
   const status = useLive((s) => s.status);
-  const label = status === "live" ? "Live" : status === "connecting" ? "Connecting" : "Offline — reconnecting";
+  const label = status === "live" ? "Live" : status === "connecting" ? "Connecting" : "Reconnecting";
   return (
     <span className={`status status-${status}`} title="Connection to the FlowRadar server">
       <i /> {label}
@@ -92,18 +124,28 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
-          <a className={active === "today" ? "on" : ""} href="#/today">Today</a>
-          <a className={active === "scanner" ? "on" : ""} href="#/">Scanner</a>
-          <a className={active === "whales" ? "on" : ""} href="#/whales">Whales</a>
-          <a className={active === "metals" ? "on" : ""} href="#/forex">Forex</a>
-          <a className={active === "account" ? "on" : ""} href="#/account">Trade</a>
+          {NAV.map(([k, href, label]) => (
+            <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
+          ))}
         </nav>
-        <AlertBell />
-        <StatusDot />
-        <LogoutButton />
+        <div className="right">
+          <AlertBell />
+          <StatusDot />
+          <LogoutButton />
+        </div>
       </header>
       <ProblemBanner />
-      <main>{page}</main>
+      <main>
+        <Suspense fallback={<PageSkeleton />}>{page}</Suspense>
+      </main>
+      <nav className="tabbar">
+        {NAV.map(([k, href, label]) => (
+          <a key={k} className={active === k ? "on" : ""} href={href}>
+            {ICONS[k]}
+            <span>{label}</span>
+          </a>
+        ))}
+      </nav>
       <Toasts />
       <footer className="foot">
         Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.

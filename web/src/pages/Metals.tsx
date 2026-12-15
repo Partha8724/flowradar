@@ -15,7 +15,7 @@ function Spark({ series, mini = false }: { series: [number, number][]; mini?: bo
   const up = vals[vals.length - 1] >= vals[0];
   return (
     <svg className={mini ? "spark mini" : "spark"} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-      <path d={d} fill="none" stroke={up ? "#2ee59d" : "#ff5470"} strokeWidth="1.5" />
+      <path d={d} fill="none" stroke={up ? "#30d158" : "#ff453a"} strokeWidth="1.5" />
     </svg>
   );
 }
@@ -161,6 +161,12 @@ export default function Metals() {
   const symbols = metals ? Object.values(metals.symbols) : [];
   return (
     <div className="page">
+      <div className="pagehead">
+        <div>
+          <h1>Forex &amp; Gold</h1>
+          <p>Gold, silver and currency pairs streamed live from your MT5 broker.</p>
+        </div>
+      </div>
       <div className="toolbar">
         <span className={`status ${metals?.bridge_connected ? "status-live" : "status-offline"}`}>
           <i /> MT5 bridge {metals?.bridge_connected ? `connected · ${metals.bridge_info.broker ?? ""}` : "not connected — start mt5_bridge on your Windows PC"}

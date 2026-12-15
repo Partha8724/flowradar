@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { live } from "./store";
+import "@fontsource-variable/inter";
 import "./styles.css";
 
 live.connect();

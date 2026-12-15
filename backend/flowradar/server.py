@@ -90,7 +90,7 @@ class FlowRadar:
             asyncio.create_task(self._tick_loop()),
             asyncio.create_task(self._focus_loop()),
         ] + [
-            asyncio.create_task(p.run(lambda m=m: list(self.collectors[m].symbols)))
+            asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
         ]
 
@@ -187,7 +187,11 @@ class FlowRadar:
         if not col or not poll:
             return []
         rows = []
-        for sym, d in list(poll.data.items()):
+        # live stream data first, REST poll only fills coins the stream hasn't reported yet
+        merged = {sym: f.today for sym, f in col.flows.items() if f.today}
+        for sym, d in poll.data.items():
+            merged.setdefault(sym, d)
+        for sym, d in list(merged.items()):
             info = col.symbols.get(sym)
             f = col.flows.get(sym)
             rows.append({
@@ -426,9 +430,15 @@ class FlowRadar:
             raise web.HTTPBadRequest(text="unknown market/symbol or interval")
         try:
             rows = await self.klines.get(m, sym, interval, limit)
+            source = "binance"
         except Exception as e:
-            raise web.HTTPBadGateway(text=f"Binance klines failed: {e}")
-        return web.json_response({"symbol": sym, "interval": interval, "candles": rows}, dumps=dumps)
+            # Binance history unreachable (e.g. blocked cloud IP): build candles from live trades instead
+            secs = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600}.get(interval)
+            rows = col.flows[sym].candles(secs, limit) if secs else []
+            if not rows:
+                raise web.HTTPBadGateway(text=f"Candle history unavailable ({e}); live candles build up after a few minutes.")
+            source = "live"
+        return web.json_response({"symbol": sym, "interval": interval, "candles": rows, "source": source}, dumps=dumps)
 
     async def bigorders_api(self, request: web.Request) -> web.Response:
         limit = int(request.query.get("limit", "100"))
@@ -527,6 +537,13 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
         resp.headers["Access-Control-Allow-Origin"] = "*"
         resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        if isinstance(resp, web.Response) and resp.body is not None and len(resp.body) > 1024:
+            resp.enable_compression()
+    elif request.path.startswith("/assets/"):
+        # file names contain a content hash -> safe to cache for a year
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.path != "/ws" and not request.path.startswith("/ingest/"):
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 

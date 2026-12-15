@@ -28,6 +28,9 @@ class Bucket:
     whale_sell_q: float = 0.0
     close: float = 0.0
     cvd: float = 0.0  # cumulative (buy - sell) in quote at end of this second
+    open: float = 0.0  # first / highest / lowest trade price in this second
+    high: float = 0.0
+    low: float = 0.0
 
 
 _FIELDS = ("buy_q", "sell_q", "buy_b", "sell_b", "trades", "whale_buys", "whale_sells", "whale_buy_q", "whale_sell_q")
@@ -61,6 +64,7 @@ class SymbolFlow:
     started_at: float = field(default_factory=time.time)
     book: dict = field(default_factory=dict)
     signal_5m: str = "NEUTRAL"
+    today: dict = field(default_factory=dict)  # live from the <symbol>@kline_1d stream
 
     def __post_init__(self) -> None:
         self.windows = {k: _Window(v) for k, v in WINDOWS.items()}
@@ -88,6 +92,13 @@ class SymbolFlow:
         usd = price * qty
         sec = t_ms // 1000
         b = self._bucket(sec)
+        if b.trades == 0:
+            b.open = b.high = b.low = price
+        else:
+            if price > b.high:
+                b.high = price
+            if price < b.low:
+                b.low = price
         is_whale = usd >= whale_usd
         tot_updates: list[tuple[str, float]] = [("trades", 1)]
         b.trades += 1
@@ -169,6 +180,26 @@ class SymbolFlow:
                 "bq": _qty(t["buy_b"]), "sq": _qty(t["sell_b"]),
             }
         return out
+
+    def candles(self, interval_sec: int, limit: int = 500) -> list[list[float]]:
+        """Candles built from live trades since FlowRadar started: [t, o, h, l, c, volume_usd, bought_usd]."""
+        out: list[list[float]] = []
+        cur: list[float] | None = None
+        for b in list(self.history):
+            if b.trades == 0:
+                continue
+            t = b.sec // interval_sec * interval_sec
+            vol = b.buy_q + b.sell_q
+            if cur is None or cur[0] != t:
+                cur = [t, b.open, b.high, b.low, b.close, vol, b.buy_q]
+                out.append(cur)
+            else:
+                cur[2] = max(cur[2], b.high)
+                cur[3] = min(cur[3], b.low)
+                cur[4] = b.close
+                cur[5] += vol
+                cur[6] += b.buy_q
+        return [[c[0], c[1], c[2], c[3], c[4], round(c[5]), round(c[6])] for c in out[-limit:]]
 
     def change_24h_pct(self) -> float:
         if not self.open_24h:

@@ -16,6 +16,7 @@ from .engine import WINDOWS, SymbolFlow
 from .bigorders import WallTracker
 from .orderbook import LocalOrderBook, NeedResync, book_stats
 from .streams import StreamClient
+from .today import today_row
 from .universe import SymbolInfo
 
 log = logging.getLogger("flowradar.collector")
@@ -42,6 +43,7 @@ class FocusBooks:
         self.pinned: set[str] = set()
         self.history: dict[str, deque] = {}
         self._snap_tasks: dict[str, asyncio.Task] = {}
+        self.partial: set[str] = set()  # books fed by the top-20 stream (no REST snapshot available)
         self.client = StreamClient(session, ws_base, [], self._on_msg, f"{market}-books", on_connect=self._on_connect)
 
     @staticmethod
@@ -67,10 +69,17 @@ class FocusBooks:
             self.drop(victim)
         self.books[sym] = LocalOrderBook(self.market, sym)
         self.history[sym] = deque(maxlen=self.cfg.heatmap_history_sec)
-        self.client.subscribe([self._stream(sym)])
+        if self.partial:  # REST already failed for another coin -> don't wait, use the stream
+            self.partial.add(sym)
+            self.client.subscribe([f"{sym.lower()}@depth20@100ms"])
+        else:
+            self.client.subscribe([self._stream(sym)])
         return True
 
     def drop(self, sym: str) -> None:
+        if sym in self.partial:
+            self.partial.discard(sym)
+            self.client.unsubscribe([f"{sym.lower()}@depth20@100ms"])
         self.books.pop(sym, None)
         self.history.pop(sym, None)
         t = self._snap_tasks.pop(sym, None)
@@ -86,6 +95,15 @@ class FocusBooks:
         sym = _sym_from_stream(stream)
         book = self.books.get(sym)
         if book is None:
+            return
+        if sym in self.partial:
+            # REST snapshots unavailable: show the top levels from the partial-depth stream instead
+            if "@depth20" in stream:
+                bids = data.get("bids") if "bids" in data else data.get("b", [])
+                asks = data.get("asks") if "asks" in data else data.get("a", [])
+                book.bids = {float(p): float(q) for p, q in bids if float(q) > 0}
+                book.asks = {float(p): float(q) for p, q in asks if float(q) > 0}
+                book.synced = True
             return
         try:
             book.on_event(data)
@@ -109,10 +127,17 @@ class FocusBooks:
             log.warning("[%s] %s could not sync, will retry on next event", self.market, book.symbol)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            log.exception("[%s] snapshot failed for %s", self.market, book.symbol)
+        except Exception as e:
+            log.warning("[%s] order book snapshot for %s unavailable (%s) - using the top-20 depth stream", self.market, book.symbol, e)
+            self._use_partial(book.symbol)
         finally:
             self._snap_tasks.pop(book.symbol, None)
+
+    def _use_partial(self, sym: str) -> None:
+        self.partial.add(sym)
+        speed = "@100ms"
+        self.client.unsubscribe([self._stream(sym)])
+        self.client.subscribe([f"{sym.lower()}@depth20{speed}"])
 
     def capture_heatmap(self, now_sec: int) -> None:
         n = self.cfg.heatmap_levels
@@ -169,6 +194,9 @@ class MarketCollector:
     def _agg(self, sym: str) -> str:
         return f"{sym.lower()}@aggTrade"
 
+    def _k1d(self, sym: str) -> str:
+        return f"{sym.lower()}@kline_1d"  # today's candle incl. real taker-buy volume, updates every ~2s
+
     # ----- lifecycle -----
     async def set_universe(self, symbols: dict[str, SymbolInfo]) -> None:
         changed = set(symbols) != set(self.symbols)
@@ -195,11 +223,11 @@ class MarketCollector:
         if self.market == "spot":
             streams: list[str] = ["!miniTicker@arr"]
             for s in syms:
-                streams += [self._agg(s), self._depth20(s)]
+                streams += [self._agg(s), self._depth20(s), self._k1d(s)]
             for i, chunk in enumerate(_chunks(streams, n)):
                 new.append(StreamClient(self.session, self.trade_ws, chunk, self._on_msg, f"spot-{i}"))
         else:
-            trades = ["!miniTicker@arr"] + [self._agg(s) for s in syms]
+            trades = ["!miniTicker@arr"] + [x for s in syms for x in (self._agg(s), self._k1d(s))]
             depth = [self._depth20(s) for s in syms]
             for i, chunk in enumerate(_chunks(trades, n)):
                 new.append(StreamClient(self.session, self.trade_ws, chunk, self._on_msg, f"fut-trades-{i}"))
@@ -245,6 +273,16 @@ class MarketCollector:
                     "price": price, "qty": qty, "usd": round(price * qty), "time": int(d["T"]),
                     "threshold": round(thr),
                 })
+        elif kind == "kline_1d":
+            k = d.get("k") or {}
+            try:
+                f.today = today_row({
+                    "o": float(k["o"]), "h": float(k["h"]), "l": float(k["l"]), "c": float(k["c"]),
+                    "vol_q": float(k["q"]), "buy_q": float(k["Q"]), "sell_q": max(float(k["q"]) - float(k["Q"]), 0.0),
+                    "buy_b": float(k["V"]), "sell_b": max(float(k["v"]) - float(k["V"]), 0.0), "trades": int(k["n"]),
+                })
+            except (KeyError, ValueError, TypeError):
+                pass
         elif kind.startswith("depth20"):
             bids = d.get("bids") if "bids" in d else d.get("b")
             asks = d.get("asks") if "asks" in d else d.get("a")
@@ -318,7 +356,8 @@ class MarketCollector:
         book = self.books.books.get(sym)
         if book is not None and book.synced:
             bids, asks = book.top(depth_levels)
-            out["book"] = {"bids": bids, "asks": asks, "full": True, "update_id": book.update_id}
+            partial = sym in self.books.partial
+            out["book"] = {"bids": bids, "asks": asks, "full": not partial, "partial": partial, "update_id": book.update_id}
         else:
             out["book"] = None
         return out

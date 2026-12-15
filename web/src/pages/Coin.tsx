@@ -7,6 +7,7 @@ import Candles from "../components/Candles";
 import TradePanel from "../components/TradePanel";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { pct, price, qty, time, usd } from "../format";
+import { FlashNum, avatarColor } from "../components/Flash";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
 
 const RANGES = [0.1, 0.25, 0.5, 1, 2, 5];
@@ -41,7 +42,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
   if (model.error) {
     return (
       <div className="page">
-        <a href="#/" className="back">← Scanner</a>
+        <a href="#/" className="back">‹ Scanner</a>
         <div className="empty">{symbol}: {model.error}. Only the top coins by volume (plus gold & silver perps) are tracked.</div>
       </div>
     );
@@ -50,21 +51,27 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
   return (
     <div className="page">
       <div className="coinhead">
-        <a href="#/" className="back">← Scanner</a>
-        <h1>
-          {base}<span className="muted">/USDT</span> <span className="pill">{market === "spot" ? "Spot" : "Perp"}</span>
-        </h1>
-        {d && (
+        <a href="#/" className="back">‹ Scanner</a>
+        <div className="coincell">
+          <span className="ava" style={{ background: avatarColor(base) }}>{base.slice(0, 3)}</span>
+          <h1>
+            {base}<span className="muted" style={{ fontWeight: 500 }}>/USDT</span>
+            <span className="pill">{market === "spot" ? "Spot" : "Perp"}</span>
+          </h1>
+        </div>
+        {d ? (
           <>
-            <span className="bigprice">{price(d.price)}</span>
-            <span className={d.chg24h >= 0 ? "up" : "down"}>{pct(d.chg24h)} 24h</span>
-            <span className="muted">Vol 24h {usd(d.vol24h)}</span>
-            <span className="muted">Whale size ≥ {usd(d.whale_threshold)}</span>
+            <FlashNum className="bigprice" value={d.price} text={price(d.price)} />
+            <span className={`chgchip ${d.chg24h >= 0 ? "up" : "down"}`}>{pct(d.chg24h)}</span>
+            <span className="muted small">24h vol {usd(d.vol24h)}</span>
+            <span className="muted small">Whale ≥ {usd(d.whale_threshold)}</span>
           </>
+        ) : (
+          <span className="skel" style={{ width: 220, height: 34 }} />
         )}
         <span className="grow" />
-        <a className="muted small" href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>
-          Switch to {market === "spot" ? "futures" : "spot"} →
+        <a className="small" href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>
+          View {market === "spot" ? "futures" : "spot"} ›
         </a>
       </div>
 
@@ -77,7 +84,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
                 <span className="muted">{w}</span>
                 {s && <SignalTag s={s.signal} />}
               </div>
-              <div className={`delta ${s && s.delta_usd < 0 ? "down" : "up"}`}>{s ? usd(s.delta_usd, true) : "—"}</div>
+              {s ? <FlashNum className={`delta ${s.delta_usd < 0 ? "down" : "up"}`} value={s.delta_usd} text={usd(s.delta_usd, true)} /> : <div className="delta"><span className="skel" style={{ display: "inline-block", width: 110, height: 24 }} /></div>}
               {s && <DeltaBar buyPct={s.buy_pct} />}
               {s && (
                 <div className="qtyrows small">
@@ -98,13 +105,17 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
 
       <div className="coingrid">
         <div className="maincol">
-          <Candles market={market} symbol={symbol} model={model} />
           <section className="card heatcard">
-            <div className="row between wrap">
-              <h3>Money heatmap</h3>
+            <div className="row between wrap" style={{ marginBottom: 12 }}>
+              <div>
+                <h3 style={{ marginBottom: 2 }}>Money heatmap</h3>
+                <div className="muted small">
+                  Where money is waiting to buy and sell{d?.book?.partial ? " · top 20 levels each side (light mode)" : ""}
+                </div>
+              </div>
               <div className="row wrap">
                 <label className="chk small" title="Hide big orders that appear and disappear within 10 seconds (often fake)">
-                  <input type="checkbox" checked={realOnly} onChange={(e) => setRealOnly(e.target.checked)} /> Real orders only (stayed 10s+)
+                  <input type="checkbox" checked={realOnly} onChange={(e) => setRealOnly(e.target.checked)} /> Real orders only
                 </label>
                 <div className="seg small">
                   {RANGES.map((r) => (
@@ -113,14 +124,10 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
                 </div>
               </div>
             </div>
-            <div className="howto small muted">
-              <span><i className="sw sw-wall" /> Bright band = lots of money waiting at that price (buy orders below the price line, sell orders above)</span>
-              <span><i className="sw sw-buy" /> Green bubble = market buy executed</span>
-              <span><i className="sw sw-sell" /> Red bubble = market sell executed (bigger = more money)</span>
-            </div>
             <Heatmap model={model} rangePct={rangePct} whaleUsd={d?.whale_threshold ?? 50000} realOnly={realOnly} />
             <CvdChart model={model} />
           </section>
+          <Candles market={market} symbol={symbol} model={model} />
         </div>
 
         <section className="card">
@@ -211,8 +218,8 @@ function Tape({ model, whale, base, bigOnly }: { model: FocusModel; whale: numbe
         <span>Time</span><span>Price</span><span>{base}</span><span>USD</span><span>Side</span>
       </div>
       {trades.length === 0 && <div className="muted small">Waiting for trades…</div>}
-      {trades.map((t, i) => (
-        <div key={`${t[0]}-${i}`} className={`trow ${t[3] ? "up" : "down"} ${t[4] >= whale ? "big" : ""}`}>
+      {trades.map((t) => (
+        <div key={`${t[0]}-${t[1]}-${t[2]}`} className={`trow enter ${t[3] ? "up" : "down"} ${t[4] >= whale ? "big" : ""}`}>
           <span className="muted">{time(t[0])}</span>
           <span>{price(t[1])}</span>
           <span>{qty(t[2])}</span>

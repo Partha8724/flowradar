@@ -32,6 +32,12 @@ export default function Whales() {
 
   return (
     <div className="page">
+      <div className="pagehead">
+        <div>
+          <h1>Whales</h1>
+          <p>Single big trades as they happen, and big orders placed, filled or pulled from the book.</p>
+        </div>
+      </div>
       <div className="toolbar">
         <div className="seg">
           <button className={tab === "trades" ? "on" : ""} onClick={() => setTab("trades")}>Big trades (executed)</button>
