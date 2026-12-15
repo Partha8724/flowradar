@@ -282,6 +282,102 @@ export function PricingPage() {
   );
 }
 
+interface BizSettings {
+  enabled: boolean; trc20: string; bep20: string; binance_key: string;
+  binance_info: { read_only?: boolean; ip_restricted?: boolean; checked?: number };
+  plans: Record<string, { price: number; days: number }>; trial_days: number; free_coins: string[]; ephemeral_disk: boolean;
+}
+
+function PaymentSettings({ onSaved }: { onSaved: () => void }) {
+  const [s, setS] = useState<BizSettings | null>(null);
+  const [bk, setBk] = useState("");
+  const [bs, setBs] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { apiGet<BizSettings>("/api/billing/settings").then(setS).catch(() => undefined); }, []);
+  if (!s) return null;
+  const save = async (extra: Record<string, unknown> = {}) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const j = await apiPost<BizSettings & { ok: boolean; error?: string }>("/api/billing/settings", {
+        enabled: s.enabled, trc20: s.trc20, bep20: s.bep20, plans: s.plans, trial_days: s.trial_days, free_coins: s.free_coins, ...extra,
+      });
+      if (!j.ok) throw new Error(j.error);
+      setS(j);
+      setBk("");
+      setBs("");
+      setMsg({ ok: true, text: "Saved ✓ - customers see the new settings right away." });
+      onSaved();
+      loadBilling();
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error).message) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const plan = (k: string, f: "price" | "days", v: number) => setS({ ...s, plans: { ...s.plans, [k]: { ...s.plans[k], [f]: v } } });
+  return (
+    <section className="card trade bizsettings">
+      <div className="row between wrap">
+        <h3 style={{ margin: 0 }}>Payment settings</h3>
+        <label className="chk"><input type="checkbox" checked={s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} /> Subscriptions ON</label>
+      </div>
+      {s.ephemeral_disk && (
+        <div className="softbanner" style={{ margin: 0 }}>
+          This server is on Render's free plan: its disk is wiped on every restart, so settings saved here are lost then.
+          Also put the wallet addresses in Render → your service → Environment (USDT_TRC20_ADDRESS, USDT_BEP20_ADDRESS).
+        </div>
+      )}
+      <h4>1. Your wallet (where customers pay)</h4>
+      <label className="tfield"><span>USDT TRC20 address (Tron) - starts with T</span>
+        <input value={s.trc20} onChange={(e) => setS({ ...s, trc20: e.target.value.trim() })} placeholder="T…" spellCheck={false} />
+      </label>
+      <label className="tfield"><span>USDT BEP20 address (BNB Smart Chain) - starts with 0x (optional)</span>
+        <input value={s.bep20} onChange={(e) => setS({ ...s, bep20: e.target.value.trim() })} placeholder="0x…" spellCheck={false} />
+      </label>
+      <div className="muted small">
+        Binance: Wallet → Deposit → USDT → choose network TRX (Tron) or BSC → copy the address. Trust Wallet / TronLink addresses work too.
+        Only paste the ADDRESS - never a seed phrase or private key.
+      </div>
+      <h4>2. Binance read-only key (recommended if the address is a Binance deposit address)</h4>
+      <div className="muted small">
+        When a customer pays from their own Binance account to your Binance address, Binance often moves it inside Binance with no
+        blockchain transaction. With a read-only key FlowRadar also reads your Binance deposit history, so those payments unlock instantly too.
+        Binance → API Management → Create API → tick ONLY "Enable Reading".
+      </div>
+      {s.binance_key ? (
+        <div className="row between wrap small">
+          <span className="up">✓ Connected {s.binance_key}{s.binance_info.read_only ? " · read-only" : " · ⚠ can also trade - a read-only key is safer"}{s.binance_info.ip_restricted ? " · IP-restricted" : ""}</span>
+          <button className="small" disabled={busy} onClick={() => save({ binance_remove: true })}>Remove</button>
+        </div>
+      ) : (
+        <div className="cards2" style={{ marginBottom: 0, gap: 10 }}>
+          <label className="tfield"><span>API Key</span><input value={bk} onChange={(e) => setBk(e.target.value.trim())} autoComplete="off" spellCheck={false} /></label>
+          <label className="tfield"><span>Secret Key</span><input type="password" value={bs} onChange={(e) => setBs(e.target.value.trim())} autoComplete="off" spellCheck={false} /></label>
+        </div>
+      )}
+      <h4>3. Prices</h4>
+      <div className="cards2" style={{ marginBottom: 0, gap: 10 }}>
+        {Object.entries(s.plans).map(([k, p]) => (
+          <div key={k} className="row" style={{ gap: 8 }}>
+            <label className="tfield grow"><span>{k === "pro" ? "Pro" : "Lite"} price (USDT)</span><input type="number" step="0.01" value={p.price} onChange={(e) => plan(k, "price", Number(e.target.value))} /></label>
+            <label className="tfield" style={{ width: 90 }}><span>Days</span><input type="number" value={p.days} onChange={(e) => plan(k, "days", Number(e.target.value))} /></label>
+          </div>
+        ))}
+        <label className="tfield"><span>Free trial (days, 0 = no trial)</span><input type="number" step="1" value={s.trial_days} onChange={(e) => setS({ ...s, trial_days: Number(e.target.value) })} /></label>
+        <label className="tfield"><span>Free coins (comma separated)</span>
+          <input value={s.free_coins.map((c) => c.replace(/USDT$/, "")).join(", ")} onChange={(e) => setS({ ...s, free_coins: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) })} />
+        </label>
+      </div>
+      {msg && <div className={`small ${msg.ok ? "up" : "down"}`}>{msg.text}</div>}
+      <button className="primary" disabled={busy} onClick={() => save(bk && bs ? { binance_key: bk, binance_secret: bs } : {})}>
+        {busy ? (bk ? "Checking the Binance key…" : "Saving…") : "Save settings"}
+      </button>
+    </section>
+  );
+}
+
 /** #/admin - owner only: payments, give licenses */
 export function AdminPage() {
   const [d, setD] = useState<(Billing & { payments: { time: number; plan: string; amount: string; network: string; tx: string; license: string; until: number }[]; secret_set: boolean; online: number; online_paid: number; online_trial: number }) | null>(null);
@@ -298,14 +394,16 @@ export function AdminPage() {
   return (
     <div className="page">
       <div className="pagehead"><div><h1>Business</h1><p>Subscriptions, payments and licenses.</p></div></div>
-      {!d.enabled && <div className="softbanner" style={{ margin: "0 0 14px" }}>Subscriptions are OFF. Set PAYMENTS_ENABLED=1, LICENSE_SECRET and USDT_TRC20_ADDRESS / USDT_BEP20_ADDRESS on the server.</div>}
+      {!d.enabled && <div className="softbanner" style={{ margin: "0 0 14px" }}>Subscriptions are OFF - everyone sees everything. Turn them on in Payment settings below.</div>}
+      {d.enabled && d.networks.length === 0 && <div className="softbanner" style={{ margin: "0 0 14px" }}>Add your wallet address below - until then customers can only start the free trial.</div>}
       <div className="stats">
         <div className="card stat"><div className="label">Online now</div><div className="value">{d.online}</div><div className="foot2">{d.online_paid} paid · {d.online_trial} on trial</div></div>
         <div className="card stat"><div className="label">Paid since restart</div><div className="value up">{income.toFixed(2)} USDT</div><div className="foot2">{d.payments.length} payments (full history: your wallet)</div></div>
         <div className="card stat"><div className="label">Wallets</div><div className="value" style={{ fontSize: 15 }}>{d.networks.map((n) => n.key.toUpperCase()).join(" + ") || "none"}</div><div className="foot2">{d.networks.map((n) => n.address.slice(0, 6) + "…" + n.address.slice(-4)).join(" · ")}</div></div>
         <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(" · ")}</div><div className="foot2">{d.trial_days}-day trial · free coins: {d.free_coins.join(", ")}</div></div>
       </div>
-      <div className="cards2">
+      <PaymentSettings onSaved={load} />
+      <div className="cards2" style={{ marginTop: 14 }}>
         <section className="card trade">
           <h3>Give a license</h3>
           <div className="muted small">For customers who paid by UPI / bank, gifts, or partners.</div>

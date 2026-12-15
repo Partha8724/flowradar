@@ -78,7 +78,7 @@ class FlowRadar:
     async def startup(self, app: web.Application) -> None:
         self.session = aiohttp.ClientSession(headers={"User-Agent": f"flowradar/{VERSION}"})
         self.alerter = Alerter(self.session, self.cfg)
-        self.payments = Payments(self.cfg, self.session)
+        self.payments = Payments(self.cfg, self.session, data_dir=str(Path(self.cfg.bot_data_dir).parent))
         if self.payments.enabled:
             log.warning("Subscriptions ON: plans %s, %s-day trial, networks %s", list(self.payments.plans),
                         self.payments.trial_days, [n["key"] for n in self.payments.networks()])
@@ -113,6 +113,7 @@ class FlowRadar:
         await self.trader.start()
         self.bot: Bot | None = None
         self.accounts = AccountStore(str(Path(self.cfg.bot_data_dir).parent / "accounts"), self.cfg.max_web_accounts)
+        self.payments.fernet = self.accounts.fernet  # Binance key for payment checks is stored encrypted too
         self.web_traders: dict[str, Trader] = {}
         self._key_attempts: dict[str, list[float]] = {}
         if self.cfg.bot_enabled and self.collectors:
@@ -701,6 +702,19 @@ class FlowRadar:
         log.warning("license %s issued by owner: %s for %s days (%s)", d["id"], plan, days, b.get("note", ""))
         return web.json_response({"ok": True, "license": lic, "until": d["exp"] * 1000, "id": d["id"]})
 
+    async def billing_settings(self, request: web.Request) -> web.Response:
+        """Owner only: wallet addresses, Binance read-only key, prices, trial - saved on the server."""
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=401)
+        if request.method == "POST":
+            try:
+                view = await self.payments.update_settings(await _json(request))
+            except ValueError as e:
+                return web.json_response({"ok": False, "error": str(e)}, status=400)
+            log.warning("business settings changed by owner")
+            return web.json_response({"ok": True, **view})
+        return web.json_response({"ok": True, **self.payments.settings_view()})
+
     async def billing_admin(self, request: web.Request) -> web.Response:
         if not self._is_owner(request):
             return web.json_response({"error": "Owner login needed."}, status=401)
@@ -1033,6 +1047,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/billing/check", fr.billing_check)
     app.router.add_post("/api/billing/issue", fr.billing_issue)
     app.router.add_get("/api/billing/admin", fr.billing_admin)
+    app.router.add_get("/api/billing/settings", fr.billing_settings)
+    app.router.add_post("/api/billing/settings", fr.billing_settings)
     app.router.add_get("/api/accounts/me", fr.account_me)
     app.router.add_delete("/api/accounts/me", fr.account_remove)
     app.router.add_post("/api/bot/{action}", fr.bot_action)

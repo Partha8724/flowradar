@@ -23,6 +23,9 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+import re
+from pathlib import Path
+
 import aiohttp
 
 log = logging.getLogger("flowradar.payments")
@@ -88,21 +91,170 @@ class Access:
 
 
 class Payments:
-    def __init__(self, cfg: Any, session: aiohttp.ClientSession | None = None) -> None:
+    def __init__(self, cfg: Any, session: aiohttp.ClientSession | None = None, data_dir: str | None = None,
+                 fernet: Any = None) -> None:
         self.cfg = cfg
         self.session = session
-        self.enabled = bool(cfg.payments_enabled)
-        secret = cfg.license_secret
-        if self.enabled and not secret:
-            log.error("PAYMENTS_ENABLED=1 but LICENSE_SECRET is empty - payments are switched OFF (everyone gets full access)")
-            self.enabled = False
-        self.signer = Signer(secret or "unused")
-        self.plans = self._plans()
-        self.trial_days = float(cfg.trial_days)
-        self.free_coins = set(cfg.free_coins)
+        self.fernet = fernet  # encrypts the Binance API secret at rest (same key as the website accounts)
+        self.path = Path(data_dir) / "business.json" if data_dir else None
+        self.s: dict = {}  # settings saved from the owner page; they win over the .env values
+        if self.path and self.path.exists():
+            try:
+                self.s = json.loads(self.path.read_text())
+            except (OSError, ValueError) as e:
+                log.warning("business settings unreadable (%s)", e)
         self._trial_ips: dict[str, list[float]] = {}
         self._check_cache: dict[str, tuple[float, list[dict]]] = {}
         self.paid_log: list[dict] = []  # payments seen since start (also in the server log)
+        self._apply()
+
+    def _apply(self) -> None:
+        cfg = self.cfg
+        self.enabled = bool(self.s.get("enabled", cfg.payments_enabled))
+        secret = cfg.license_secret or self.s.get("license_secret", "")
+        if self.enabled and not secret:
+            if self.path:  # owner switched it on from the website without a secret: make one and keep it
+                secret = self.s["license_secret"] = secrets.token_urlsafe(32)
+                self._save()
+            else:
+                log.error("Payments are on but LICENSE_SECRET is empty - payments are switched OFF")
+                self.enabled = False
+        self.signer = Signer(secret or "unused")
+        self.plans = self._plans()
+        for k, v in (self.s.get("plans") or {}).items():
+            if k in self.plans:
+                if v.get("price"):
+                    self.plans[k]["price"] = round(float(v["price"]), 2)
+                if v.get("days"):
+                    self.plans[k]["days"] = int(v["days"])
+        self.trial_days = float(self.s.get("trial_days", cfg.trial_days))
+        self.free_coins = set(self.s.get("free_coins") or cfg.free_coins)
+
+    def _save(self) -> None:
+        if not self.path:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.s))
+        tmp.replace(self.path)
+
+    # ---------- owner settings (from the website) ----------
+    @property
+    def trc20(self) -> str:
+        return self.s.get("trc20") or self.cfg.usdt_trc20_address
+
+    @property
+    def bep20(self) -> str:
+        return self.s.get("bep20") or self.cfg.usdt_bep20_address
+
+    def binance_keys(self) -> tuple[str, str] | None:
+        k, enc = self.s.get("binance_key", ""), self.s.get("binance_secret", "")
+        if not k or not enc or not self.fernet:
+            return None
+        try:
+            return k, self.fernet.decrypt(enc.encode()).decode()
+        except Exception:
+            return None
+
+    def settings_view(self) -> dict:
+        bk = self.s.get("binance_key", "")
+        return {
+            "enabled": self.enabled, "trc20": self.trc20, "bep20": self.bep20,
+            "binance_key": (bk[:4] + "…" + bk[-4:]) if bk else "", "binance_info": self.s.get("binance_info", {}),
+            "plans": {k: {"price": v["price"], "days": v["days"]} for k, v in self.plans.items()},
+            "trial_days": self.trial_days, "free_coins": sorted(self.free_coins),
+            "saved_to_disk": bool(self.path),
+            # Render's free plan wipes the disk on every restart: settings typed here must also go into its Environment
+            "ephemeral_disk": bool(__import__("os").environ.get("RENDER")),
+        }
+
+    async def update_settings(self, d: dict) -> dict:
+        """Validate and save the owner's business settings. Returns the new view (raises ValueError on bad input)."""
+        new = dict(self.s)
+        if "trc20" in d:
+            a = str(d["trc20"] or "").strip()
+            if a and not re.fullmatch(r"T[1-9A-HJ-NP-Za-km-z]{33}", a):
+                raise ValueError("That is not a Tron (TRC20) address. It starts with T and has 34 characters.")
+            new["trc20"] = a
+        if "bep20" in d:
+            a = str(d["bep20"] or "").strip()
+            if a and not re.fullmatch(r"0x[0-9a-fA-F]{40}", a):
+                raise ValueError("That is not a BNB Smart Chain (BEP20) address. It starts with 0x and has 42 characters.")
+            new["bep20"] = a
+        for k in ("lite", "pro"):
+            pv = (d.get("plans") or {}).get(k) or {}
+            if pv:
+                price, days = float(pv.get("price", 0) or 0), int(pv.get("days", 0) or 0)
+                if not (0.5 <= price <= 10000) or not (1 <= days <= 3660):
+                    raise ValueError("Prices must be 0.5 - 10000 USDT and days 1 - 3660.")
+                new.setdefault("plans", {})[k] = {"price": round(price, 2), "days": days}
+        if "trial_days" in d:
+            t = float(d["trial_days"])
+            if not 0 <= t <= 30:
+                raise ValueError("Trial days must be 0 - 30.")
+            new["trial_days"] = t
+        if "free_coins" in d and isinstance(d["free_coins"], list):
+            new["free_coins"] = [c.upper() if c.upper().endswith("USDT") else c.upper() + "USDT" for c in d["free_coins"] if c][:10]
+        if "enabled" in d:
+            new["enabled"] = bool(d["enabled"])
+        if d.get("binance_remove"):
+            new.pop("binance_key", None)
+            new.pop("binance_secret", None)
+            new.pop("binance_info", None)
+        elif d.get("binance_key") and d.get("binance_secret"):
+            key, sec = str(d["binance_key"]).strip(), str(d["binance_secret"]).strip()
+            info = await self.test_binance(key, sec)
+            if not self.fernet:
+                raise ValueError("Can't store the secret safely on this server.")
+            new["binance_key"], new["binance_secret"] = key, self.fernet.encrypt(sec.encode()).decode()
+            new["binance_info"] = info
+        self.s = new
+        self._save()
+        self._apply()
+        return self.settings_view()
+
+    def _binance(self, key: str, sec: str) -> Any:
+        from .trading import BinanceAccount  # local import: trading imports config only
+        return BinanceAccount(self.session, self.cfg.spot_trade_rest_live, key, sec, "spot")
+
+    async def test_binance(self, key: str, sec: str) -> dict:
+        """The key must be able to read deposits and must NOT be able to withdraw."""
+        acc = self._binance(key, sec)
+        try:
+            r = await acc.request("GET", "/sapi/v1/account/apiRestrictions")
+        except Exception as e:
+            msg = str(e)
+            if "restricted location" in msg.lower() or "451" in msg:
+                raise ValueError("Binance blocks this server's location (cloud servers in the USA, like Render). "
+                                 "Use a normal wallet address (blockchain check) here, or run FlowRadar on your PC / an India server.")
+            raise ValueError(f"Binance did not accept this key: {msg}")
+        if r.get("enableWithdrawals"):
+            raise ValueError("This key can WITHDRAW money - refused. Make a new key with only 'Enable Reading' ticked.")
+        try:
+            await acc.request("GET", "/sapi/v1/capital/deposit/hisrec", {"coin": "USDT", "limit": 1})
+        except Exception as e:
+            raise ValueError(f"The key can't read your deposit history: {e}")
+        return {"read_only": not (r.get("enableSpotAndMarginTrading") or r.get("enableFutures")),
+                "ip_restricted": bool(r.get("ipRestrict")), "checked": int(time.time())}
+
+    async def _binance_deposits(self, since: float) -> list[dict]:
+        keys = self.binance_keys()
+        if not keys:
+            return []
+        hit = self._check_cache.get("binance")
+        if hit and time.time() - hit[0] < 10:
+            return hit[1]
+        rows = await self._binance(*keys).request("GET", "/sapi/v1/capital/deposit/hisrec", {
+            "coin": "USDT", "startTime": int(since * 1000), "limit": 1000})
+        out = []
+        for r in rows or []:
+            if int(r.get("status", 0)) not in (1, 6):  # 1 = success, 6 = credited (not yet withdrawable)
+                continue
+            net = {"TRX": "trc20", "BSC": "bep20"}.get(str(r.get("network", "")).upper(), str(r.get("network", "")).lower())
+            out.append({"hash": str(r.get("txId") or r.get("id") or ""), "amount": float(r.get("amount", 0)),
+                        "time": int(r.get("insertTime", 0)) / 1000, "net": net})
+        self._check_cache["binance"] = (time.time(), out)
+        return out
 
     def _plans(self) -> dict[str, dict]:
         plans = json.loads(json.dumps(DEFAULT_PLANS))
@@ -120,10 +272,10 @@ class Payments:
 
     def networks(self) -> list[dict]:
         out = []
-        if self.cfg.usdt_trc20_address:
-            out.append({"key": "trc20", "name": "USDT on Tron (TRC20)", "address": self.cfg.usdt_trc20_address, "fee": "low fee"})
-        if self.cfg.usdt_bep20_address:
-            out.append({"key": "bep20", "name": "USDT on BNB Smart Chain (BEP20)", "address": self.cfg.usdt_bep20_address, "fee": "lowest fee"})
+        if self.trc20:
+            out.append({"key": "trc20", "name": "USDT on Tron (TRC20)", "address": self.trc20, "fee": "low fee"})
+        if self.bep20:
+            out.append({"key": "bep20", "name": "USDT on BNB Smart Chain (BEP20)", "address": self.bep20, "fee": "lowest fee"})
         return out
 
     # ---------- access ----------
@@ -200,7 +352,20 @@ class Payments:
         if now > d["exp"] + 6 * 3600:
             raise ValueError("This invoice expired. Make a new one (don't pay an old one).")
         want = int(round(float(d["amt"]) * 10000))  # 4-decimal units
-        txs = await self._incoming(d["net"], d["addr"], d["iat"] - 60)
+        txs: list[dict] = []
+        errors = []
+        if self.binance_keys():
+            # Binance deposit history also sees Binance-to-Binance transfers, which never touch the blockchain
+            try:
+                txs += [t for t in await self._binance_deposits(d["iat"] - 60) if t["net"] == d["net"]]
+            except Exception as e:
+                errors.append(f"Binance: {e}")
+        try:
+            txs += await self._incoming(d["net"], d["addr"], d["iat"] - 60)
+        except Exception as e:
+            errors.append(str(e))
+        if not txs and errors:
+            raise RuntimeError("; ".join(errors))
         for tx in txs:
             got = int(round(tx["amount"] * 10000))
             if got == want and d["iat"] - 60 <= tx["time"] <= d["exp"] + 600:

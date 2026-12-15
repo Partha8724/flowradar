@@ -150,3 +150,52 @@ async def test_server_gates_data_by_plan(tmp_path):
                 assert msgs[1]["type"] == "access" and msgs[1]["tier"] == "free"
     finally:
         await runner.cleanup()
+
+
+async def test_owner_settings_and_binance_deposits(tmp_path):
+    from cryptography.fernet import Fernet
+    c = cfg_on(usdt_trc20_address="", usdt_bep20_address="")
+    p = Payments(c, data_dir=str(tmp_path), fernet=Fernet(Fernet.generate_key()))
+    assert p.networks() == []
+    for bad in ({"trc20": "hello"}, {"bep20": "0x12"}, {"plans": {"pro": {"price": 0, "days": 30}}}):
+        try:
+            await p.update_settings(bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    v = await p.update_settings({"trc20": "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE", "plans": {"pro": {"price": 7.99, "days": 30}},
+                                 "trial_days": 2, "free_coins": ["btc", "SOLUSDT"]})
+    assert v["plans"]["pro"]["price"] == 7.99 and v["trial_days"] == 2 and v["free_coins"] == ["BTCUSDT", "SOLUSDT"]
+    assert [n["key"] for n in p.networks()] == ["trc20"]
+    # saved: a new instance (server restart on a normal disk) reads it back
+    p2 = Payments(c, data_dir=str(tmp_path), fernet=p.fernet)
+    assert p2.plans["pro"]["price"] == 7.99 and p2.trc20 == p.trc20
+
+    # Binance key: withdrawals refused, read-only accepted and stored encrypted
+    async def test_bad(key, sec):
+        raise ValueError("This key can WITHDRAW money - refused.")
+    p.test_binance = test_bad
+    try:
+        await p.update_settings({"binance_key": "K" * 64, "binance_secret": "S" * 64})
+        raise AssertionError("withdrawal key accepted")
+    except ValueError:
+        pass
+
+    async def test_ok(key, sec):
+        return {"read_only": True, "ip_restricted": False, "checked": 1}
+    p.test_binance = test_ok
+    await p.update_settings({"binance_key": "K" * 64, "binance_secret": "S" * 64})
+    assert "S" * 64 not in (tmp_path / "business.json").read_text() and p.binance_keys() == ("K" * 64, "S" * 64)
+
+    # a Binance-to-Binance transfer (no blockchain tx) unlocks the plan via deposit history
+    inv = p.create_invoice("pro", "trc20")
+
+    async def deposits(since):
+        return [{"hash": "Off-chain transfer 123", "amount": float(inv["amount"]), "time": time.time(), "net": "trc20"}]
+
+    async def chain_down(net, addr, since):
+        raise RuntimeError("trongrid down")
+    p._binance_deposits = deposits
+    p._incoming = chain_down
+    r = await p.check_invoice(inv["invoice"])
+    assert r["paid"] and p.access(r["license"]).tier == "pro"
