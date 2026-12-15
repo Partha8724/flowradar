@@ -66,6 +66,9 @@ Run the same command again any time to update.
 3. **Windows:** double-click `start-windows.bat`. **Mac/Linux:** run `./start.sh`.
 4. Your browser opens http://localhost:8080. Keep the window open while you use it.
 
+With the PowerShell installer you get one **FlowRadar START ALL** icon: it starts the server, the free phone link and
+(if MetaTrader 5 is open) the MT5 bridge. The installer can also make it start automatically when Windows starts.
+
 On a slower PC, open `.env` in Notepad and set `TOP_N=30`.
 
 **Login password:** the installer creates one and saves it in `PASSWORD.txt` (change it with `APP_PASSWORD=` in `.env`).

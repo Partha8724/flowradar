@@ -178,9 +178,32 @@ cd /d "$Dir"
 pause
 "@ | Set-Content $runPhone -Encoding ASCII
 
+$runAll = Join-Path $Dir "start-everything.cmd"
+@"
+@echo off
+title FlowRadar - starting everything
+cd /d "$Dir"
+echo Starting FlowRadar server...
+start "FlowRadar server" "$runServer"
+timeout /t 10 /nobreak >nul
+tasklist /FI "IMAGENAME eq terminal64.exe" 2>nul | find /I "terminal64.exe" >nul
+if not errorlevel 1 (
+  echo MetaTrader 5 is open - starting the MT5 bridge...
+  start "FlowRadar MT5 bridge" "$runBridge"
+) else (
+  echo MetaTrader 5 is not open - forex/gold from MT5 skipped.
+)
+echo Starting the phone link...
+start "FlowRadar phone link" "$runPhone"
+echo.
+echo All started. You can close this small window.
+timeout /t 8 >nul
+"@ | Set-Content $runAll -Encoding ASCII
+
 $desktop = [Environment]::GetFolderPath("Desktop")
 $shell = New-Object -ComObject WScript.Shell
 foreach ($s in @(
+    @{ Name = "FlowRadar START ALL"; Target = $runAll },
     @{ Name = "FlowRadar"; Target = $runServer },
     @{ Name = "FlowRadar MT5 Bridge"; Target = $runBridge },
     @{ Name = "FlowRadar Phone Link"; Target = $runPhone }
@@ -190,22 +213,29 @@ foreach ($s in @(
     $lnk.WorkingDirectory = $Dir
     $lnk.Save()
 }
-Ok "Desktop shortcuts: FlowRadar, FlowRadar MT5 Bridge, FlowRadar Phone Link"
+Ok "Desktop shortcuts: FlowRadar START ALL, FlowRadar, FlowRadar MT5 Bridge, FlowRadar Phone Link"
+
+# Optional: start everything automatically when Windows starts
+$startup = [Environment]::GetFolderPath("Startup")
+$autoLnk = Join-Path $startup "FlowRadar START ALL.lnk"
+$ans = Read-Host "    Start FlowRadar automatically when Windows starts? (y/N)"
+if ($ans -match "^[yY]") {
+    $lnk = $shell.CreateShortcut($autoLnk)
+    $lnk.TargetPath = $runAll
+    $lnk.WorkingDirectory = $Dir
+    $lnk.WindowStyle = 7
+    $lnk.Save()
+    Ok "Auto-start ON (remove it any time by deleting 'FlowRadar START ALL' from shell:startup)"
+} elseif (Test-Path $autoLnk) {
+    Ok "Auto-start stays ON (already set up earlier)"
+}
 
 # ---------------------------------------------------------------- 6. start
-Step "Starting FlowRadar"
-Start-Process -FilePath $runServer
-$mt5 = Get-Process -Name "terminal64" -ErrorAction SilentlyContinue
-if ($mt5) {
-    Start-Sleep -Seconds 5
-    Start-Process -FilePath $runBridge
-    Ok "MetaTrader 5 is running - MT5 bridge started (forex, gold, silver)"
-} else {
-    Warn "MetaTrader 5 is not open. For forex/gold from your broker: open MT5, log in, then double-click 'FlowRadar MT5 Bridge' on your Desktop."
-}
+Step "Starting FlowRadar (server + phone link + MT5 bridge if MetaTrader is open)"
+Start-Process -FilePath $runAll
 
 Write-Host "`nDone! FlowRadar is opening at http://localhost:8080" -ForegroundColor Green
 Write-Host "Your login password: $appPw   (also saved in $Dir\PASSWORD.txt)" -ForegroundColor Yellow
-Write-Host "Next time just double-click 'FlowRadar' on your Desktop."
-Write-Host "To open it on your phone, double-click 'FlowRadar Phone Link' and open the trycloudflare.com address it shows."
+Write-Host "Next time just double-click 'FlowRadar START ALL' on your Desktop."
+Write-Host "Phone: open the https://....trycloudflare.com address shown in the 'phone link' window (it changes on every start)."
 Write-Host "Tip: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to $envFile and the phone link is sent to your Telegram automatically."
