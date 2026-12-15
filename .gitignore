@@ -13,3 +13,5 @@ run-server.cmd
 run-mt5-bridge.cmd
 run-phone-link.cmd
 data/
+PASSWORD.txt
+phone-link.txt

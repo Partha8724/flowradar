@@ -67,6 +67,13 @@ Run the same command again any time to update.
 4. Your browser opens http://localhost:8080. Keep the window open while you use it.
 
 On a slower PC, open `.env` in Notepad and set `TOP_N=30`.
+
+**Login password:** the installer creates one and saves it in `PASSWORD.txt` (change it with `APP_PASSWORD=` in `.env`).
+
+**Free phone access from anywhere:** double-click **FlowRadar Phone Link**. It opens a free Cloudflare link
+(`https://….trycloudflare.com`, no account or card needed), copies it to the clipboard and - if `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_CHAT_ID` are set in `.env` - sends it to your Telegram. The address changes each time the link restarts, and
+works only while your PC and FlowRadar are on.
 To open it on your phone, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and run `cloudflared tunnel --url http://localhost:8080` — it prints a free `https://….trycloudflare.com` address.
 
 ## Quick start (local)

@@ -114,6 +114,17 @@ if (-not (Test-Path $envFile)) {
     Ok ".env already exists (kept your settings)"
 }
 $token = ((Get-Content $envFile | Where-Object { $_ -match "^MT5_BRIDGE_TOKEN=" }) -replace "^MT5_BRIDGE_TOKEN=", "").Trim()
+
+# Login password: needed so the phone link isn't open to everyone (and required for trading)
+$pwLine = Get-Content $envFile | Where-Object { $_ -match "^APP_PASSWORD=" } | Select-Object -First 1
+$appPw = if ($pwLine) { ($pwLine -replace "^APP_PASSWORD=", "").Trim() } else { "" }
+if (-not $appPw) {
+    $appPw = -join ((50..57) + (97..107) + (109..110) + (112..122) | Get-Random -Count 10 | ForEach-Object { [char]$_ })
+    $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch "^APP_PASSWORD=" }) + "APP_PASSWORD=$appPw"
+    Write-Text $envFile $lines
+    Ok "Created a login password"
+}
+Write-Text (Join-Path $Dir "PASSWORD.txt") @("FlowRadar login password: $appPw", "(change it with APP_PASSWORD= in $envFile)")
 if (-not (Test-Path $bridgeEnv)) {
     Write-Text $bridgeEnv ((Get-Content (Join-Path $Dir "mt5_bridge\.env.example")) `
         -replace "^SERVER_URL=.*", "SERVER_URL=ws://127.0.0.1:8080/ingest/mt5" `
@@ -161,8 +172,9 @@ pause
 "@ | Set-Content $runBridge -Encoding ASCII
 @"
 @echo off
-title FlowRadar phone link - open the https://...trycloudflare.com address shown below on your phone
-cloudflared tunnel --url http://localhost:8080
+title FlowRadar phone link - open the https://...trycloudflare.com address on your phone
+cd /d "$Dir"
+"$Py" tools\phone_link.py
 pause
 "@ | Set-Content $runPhone -Encoding ASCII
 
@@ -193,5 +205,7 @@ if ($mt5) {
 }
 
 Write-Host "`nDone! FlowRadar is opening at http://localhost:8080" -ForegroundColor Green
+Write-Host "Your login password: $appPw   (also saved in $Dir\PASSWORD.txt)" -ForegroundColor Yellow
 Write-Host "Next time just double-click 'FlowRadar' on your Desktop."
 Write-Host "To open it on your phone, double-click 'FlowRadar Phone Link' and open the trycloudflare.com address it shows."
+Write-Host "Tip: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to $envFile and the phone link is sent to your Telegram automatically."
