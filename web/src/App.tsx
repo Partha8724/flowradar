@@ -170,6 +170,7 @@ export default function App() {
       <footer className="foot">
         Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.
         {" · "}<a href="#/terms">Terms &amp; Conditions</a>
+        <div className="small" style={{ marginTop: 4 }}>Version {__BUILD__}</div>
       </footer>
     </div>
   );

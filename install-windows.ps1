@@ -86,10 +86,31 @@ if (-not $Py) { Write-Host "    Python did not install. Close PowerShell, open i
 if (-not (Have "npm.cmd")) { Write-Host "    Node.js did not install. Close PowerShell, open it again and re-run." -ForegroundColor Red; return }
 
 # ---------------------------------------------------------------- 2. code
+Step "Stopping a running FlowRadar (so every file can be updated)"
+$stopped = 0
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ProcessId -ne $PID -and $_.CommandLine -and ($_.Name -match '^(python|pythonw|py|cmd|cloudflared)(\.exe)?$') -and
+    ($_.CommandLine -match 'flowradar' -or $_.CommandLine -match 'phone_link' -or $_.CommandLine -match 'trycloudflare|localhost:8080')
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $stopped++ }
+try {
+    Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction Stop | ForEach-Object {
+        $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+        if ($p -and $p.Name -match 'python') { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $stopped++ }
+    }
+} catch {}
+if ($stopped) { Ok "Stopped the old FlowRadar ($stopped windows/processes)"; Start-Sleep -Seconds 2 } else { Ok "Nothing was running" }
+
 Step "Getting FlowRadar"
 if (Test-Path (Join-Path $Dir ".git")) {
-    git -C $Dir pull --ff-only
-    if ($LASTEXITCODE -ne 0) { Warn "Could not update automatically (local changes?). Using the current copy." } else { Ok "Updated $Dir" }
+    # Force the newest version. Your .env, PASSWORD.txt, data\ (bot learning, keys) and mt5_bridge\.env are not part of
+    # the code, so they are kept. Any code file you edited by hand is saved with "git stash" first.
+    git -C $Dir stash push -q -m "flowradar-update-$(Get-Date -Format yyyyMMdd-HHmmss)" 2>$null | Out-Null
+    git -C $Dir fetch --depth 1 origin main
+    if ($LASTEXITCODE -ne 0) { Write-Host "    Could not download the update - check your internet connection." -ForegroundColor Red; return }
+    git -C $Dir reset --hard origin/main
+    if ($LASTEXITCODE -ne 0) { Write-Host "    Could not apply the update (a file may be open in another program). Close it and run this again." -ForegroundColor Red; return }
+    $ver = (git -C $Dir log -1 --format="%h  %cd  %s" --date=format:"%Y-%m-%d %H:%M") 2>$null
+    Ok "Updated to the newest version: $ver"
 } else {
     if (Test-Path $Dir) {
         # an old unzipped copy without git - keep it, but move it out of the way
@@ -146,8 +167,9 @@ Step "Building the web app (takes 1-3 minutes the first time)"
 Push-Location (Join-Path $Dir "web")
 npm.cmd ci --no-audit --no-fund --loglevel=error
 if ($LASTEXITCODE -ne 0) { Pop-Location; Write-Host "    npm install failed" -ForegroundColor Red; return }
+if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" -ErrorAction SilentlyContinue }  # never serve an old build
 npm.cmd run build --silent
-if ($LASTEXITCODE -ne 0) { Pop-Location; Write-Host "    web build failed" -ForegroundColor Red; return }
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "dist\index.html")) { Pop-Location; Write-Host "    web build failed" -ForegroundColor Red; return }
 Pop-Location
 Ok "Web app built"
 
@@ -222,7 +244,13 @@ foreach ($s in @(
     $lnk.WorkingDirectory = $Dir
     $lnk.Save()
 }
-Ok "Desktop shortcuts: FlowRadar START ALL, FlowRadar, FlowRadar MT5 Bridge, FlowRadar Phone Link"
+# one-click updater
+$upd = $shell.CreateShortcut((Join-Path $desktop "FlowRadar UPDATE.lnk"))
+$upd.TargetPath = "powershell.exe"
+$upd.Arguments = '-NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Partha8724/flowradar/main/install-windows.ps1 | iex"'
+$upd.WorkingDirectory = $env:USERPROFILE
+$upd.Save()
+Ok "Desktop shortcuts: FlowRadar START ALL, FlowRadar UPDATE, FlowRadar, FlowRadar MT5 Bridge, FlowRadar Phone Link"
 
 # Optional: start everything automatically when Windows starts
 $startup = [Environment]::GetFolderPath("Startup")
