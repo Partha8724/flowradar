@@ -112,7 +112,7 @@ class Settings:
     trading_mode: str = field(default_factory=lambda: _env("TRADING_MODE", "testnet").lower())  # testnet | live
     binance_api_key: str = field(default_factory=lambda: _env("BINANCE_API_KEY", ""))
     binance_api_secret: str = field(default_factory=lambda: _env("BINANCE_API_SECRET", ""))
-    # optional separate keys for futures (the futures demo/testnet uses different keys than spot testnet)
+    # optional separate keys for futures (normally not needed: one Demo Trading key works for spot and futures)
     binance_futures_api_key: str = field(default_factory=lambda: _env("BINANCE_FUTURES_API_KEY", ""))
     binance_futures_api_secret: str = field(default_factory=lambda: _env("BINANCE_FUTURES_API_SECRET", ""))
     max_order_usd: float = field(default_factory=lambda: _env_float("MAX_ORDER_USD", 100))
@@ -121,7 +121,7 @@ class Settings:
     trade_symbols: list[str] = field(default_factory=lambda: _env_list("TRADE_SYMBOLS", ""))  # empty = any tracked coin
     trade_log: str = field(default_factory=lambda: _env("TRADE_LOG", str(Path(__file__).resolve().parents[2] / "data" / "trades.jsonl")))
     spot_trade_rest_live: str = field(default_factory=lambda: _env("SPOT_TRADE_REST", "https://api.binance.com"))
-    spot_trade_rest_test: str = field(default_factory=lambda: _env("SPOT_TRADE_REST_TEST", "https://testnet.binance.vision"))
+    spot_trade_rest_test: str = field(default_factory=lambda: _env("SPOT_TRADE_REST_TEST", "https://demo-api.binance.com"))
     futures_trade_rest_live: str = field(default_factory=lambda: _env("FUTURES_TRADE_REST", "https://fapi.binance.com"))
     futures_trade_rest_test: str = field(default_factory=lambda: _env("FUTURES_TRADE_REST_TEST", "https://demo-fapi.binance.com"))
 

@@ -104,7 +104,7 @@ It installs Docker, opens the firewall, sets a login password and starts FlowRad
 
 ## Binance trading
 
-1. Practise first: get test keys at **testnet.binance.vision** (spot) and **Binance Demo Trading** (futures).
+1. Practise first: create one test key at **demo.binance.com** (profile icon → Demo Trading API). It works for spot and futures with fake money.
 2. On the server run `bash ~/flowradar/deploy/set-binance-keys.sh` (or set the `TRADING_*` / `BINANCE_*` values in `.env`).
 3. Open **Trade** in FlowRadar: a banner shows **TEST** or **LIVE**. Buy/sell from any coin page; every order needs a second "Confirm" click.
 4. For real money, use a Binance key with trading enabled, **withdrawals disabled**, restricted to your server's IP, then choose `live`.

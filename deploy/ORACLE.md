@@ -68,8 +68,8 @@ Open the address on your phone or PC, log in, and add it to your home screen (Ch
 bash ~/flowradar/deploy/set-binance-keys.sh
 ```
 
-- Start with **test** mode. Spot test keys: log in with GitHub at **testnet.binance.vision**.
-  Futures test keys: Binance → **Demo Trading** → API Management.
+- Start with **test** mode: go to **demo.binance.com**, log in with your normal Binance account, click the profile icon →
+  **Demo Trading API** → create a key. This one test key works for both spot and futures (fake money).
 - When you switch to **live**, create a real Binance API key with **Enable Spot & Margin Trading**
   (and **Enable Futures** if you want futures), **never enable withdrawals**, and choose **Restrict access to trusted IPs**
   with your server's IP.

@@ -56,7 +56,7 @@ export default function Account() {
           <h2>Trading is off</h2>
           {st.problem && <p className="down">{st.problem}</p>}
           <ol>
-            <li>Practise first with fake money: create a Binance test-network key at <b>testnet.binance.vision</b> (spot) and in <b>Binance Demo Trading</b> (futures).</li>
+            <li>Practise first with fake money: go to <b>demo.binance.com</b>, log in with your Binance account, profile icon → <b>Demo Trading API</b> → create a key (works for spot and futures).</li>
             <li>On your server, run <code>bash ~/flowradar/deploy/set-binance-keys.sh</code> and paste the key and secret.</li>
             <li>It sets <code>TRADING_ENABLED=1</code> and <code>TRADING_MODE=testnet</code> and restarts FlowRadar.</li>
             <li>Only when you're happy: run it again with your real Binance key and choose <b>live</b>. Never tick "Enable Withdrawals" on the key, and restrict it to your server's IP.</li>

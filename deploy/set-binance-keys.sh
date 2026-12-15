@@ -18,7 +18,7 @@ ask_secret() { local v; read -r -s -p "$1" v </dev/tty; echo >/dev/tty; printf '
 echo
 echo "FlowRadar - Binance trading setup"
 echo "---------------------------------"
-echo "Use TEST mode first. Test keys: testnet.binance.vision (spot) and Binance 'Demo Trading' (futures)."
+echo "Use TEST mode first: create ONE test key at demo.binance.com (profile icon -> Demo Trading API). It works for spot and futures."
 echo "For a REAL key: enable 'Spot & Margin Trading' (+ 'Futures' if needed), NEVER enable withdrawals,"
 echo "and restrict the key to this server's IP: $(curl -fsS https://api.ipify.org 2>/dev/null || echo '?')"
 echo
@@ -36,12 +36,12 @@ if [ "$mode" = "live" ]; then
 fi
 [ "$mode" = "live" ] && set_env TRADING_MODE live || set_env TRADING_MODE testnet
 
-key="$(ask 'Spot API key: ')"
-secret="$(ask_secret 'Spot API secret (hidden): ')"
+key="$(ask 'API key: ')"
+secret="$(ask_secret 'API secret (hidden): ')"
 [ -n "$key" ] && set_env BINANCE_API_KEY "$key"
 [ -n "$secret" ] && set_env BINANCE_API_SECRET "$secret"
 
-same="$(ask 'Use a different key for futures? (in test mode futures needs its own Demo Trading key) [y/N]: ')"
+same="$(ask 'Use a different key for futures? (usually no) [y/N]: ')"
 if [ "$same" = "y" ] || [ "$same" = "Y" ]; then
   set_env BINANCE_FUTURES_API_KEY "$(ask 'Futures API key: ')"
   set_env BINANCE_FUTURES_API_SECRET "$(ask_secret 'Futures API secret (hidden): ')"
