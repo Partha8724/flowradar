@@ -146,7 +146,7 @@ export default function Scanner() {
                 <th>Buy / sell</th>
                 {head("spike", "Volume vs normal")}
                 {head("whales", "Whales B/S")}
-                {head("imbalance", "Book")}
+                {head("imbalance", "Orders waiting (top 20)")}
                 <th>Biggest wall</th>
                 {head("score", "Signal")}
               </tr>
@@ -183,7 +183,16 @@ export default function Scanner() {
                   <td className="num">
                     <span className="up">{r.whale_buys}</span> / <span className="down">{r.whale_sells}</span>
                   </td>
-                  <td className={`num ${(r.book?.imbalance ?? 0) >= 0 ? "up" : "down"}`}>{r.book?.imbalance !== undefined ? pct(r.book.imbalance * 100, 0) : "—"}</td>
+                  <td className="num" title={r.book?.bid_usd !== undefined ? `Buy orders ${usd(r.book.bid_usd)} · Sell orders ${usd(r.book.ask_usd)}` : ""}>
+                    {r.book?.bid_qty !== undefined ? (
+                      <>
+                        <span className="up">{qty(r.book.bid_qty)}</span> / <span className="down">{qty(r.book.ask_qty ?? 0)}</span>
+                        <div className={`sub ${(r.book.imbalance ?? 0) >= 0 ? "up" : "down"}`}>
+                          {usd(r.book.bid_usd)} / {usd(r.book.ask_usd)} · {pct((r.book.imbalance ?? 0) * 100, 0)}
+                        </div>
+                      </>
+                    ) : "—"}
+                  </td>
                   <td className="num small">
                     {r.book?.bid_wall && r.book?.ask_wall
                       ? (r.book.bid_wall.usd >= r.book.ask_wall.usd
@@ -201,7 +210,7 @@ export default function Scanner() {
       <p className="muted small explain">
         <b>Net</b> = aggressive buy volume minus aggressive sell volume (market orders that hit the book) in that timeframe; hover a cell to see
         the amount bought and sold in USD and in coins. <b>Bought / Sold</b> show the selected timeframe in USD and coin quantity. <b>Volume vs normal</b> compares this window with the
-        coin's average for the same length of time over the last 24h. <b>Book</b> = bid vs ask size in the top 20 levels. <b>Whales</b> = single trades
+        coin's average for the same length of time over the last 24h. <b>Orders waiting</b> = coins waiting to be bought (green) vs sold (red) in the 20 price levels closest to the price, with their dollar value. <b>Whales</b> = single trades
         above the coin's size threshold.
       </p>
     </div>

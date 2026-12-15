@@ -67,6 +67,9 @@ class Settings:
         "SUIUSDT,DOTUSDT,LTCUSDT,BCHUSDT,SHIBUSDT,TONUSDT,PEPEUSDT,XLMUSDT,HBARUSDT,UNIUSDT,PAXGUSDT",
     ))
     futures_extra: list[str] = field(default_factory=lambda: _env_list("FUTURES_EXTRA_SYMBOLS", "XAUUSDT,XAGUSDT"))
+    # Binance also lists US stocks / ETFs as futures (TradFi perps). Off by default = crypto only
+    # (gold & silver in FUTURES_EXTRA_SYMBOLS are always kept).
+    include_stock_futures: bool = field(default_factory=lambda: _env("INCLUDE_STOCK_FUTURES", "0") == "1")
     streams_per_connection: int = field(default_factory=lambda: _env_int("STREAMS_PER_CONNECTION", 100))
     # depth20 snapshot speed for the scanner: "1000ms" (light) or "100ms" (heavy)
     scanner_depth_speed: str = field(default_factory=lambda: _env("SCANNER_DEPTH_SPEED", "1000ms"))

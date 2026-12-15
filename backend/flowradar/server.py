@@ -102,6 +102,7 @@ class FlowRadar:
                     self.cfg.top_n,
                     self.cfg.futures_extra,
                     self.cfg.popular,
+                    self.cfg.include_stock_futures,
                 )
                 for m, col in self.collectors.items():
                     await col.set_universe(u.get(m))

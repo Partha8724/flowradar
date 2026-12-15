@@ -162,6 +162,8 @@ def book_stats(bids: list[list[float]], asks: list[list[float]], wall_multiple: 
         "spread_pct": round((best_ask - best_bid) / mid * 100, 4) if mid else None,
         "bid_usd": round(tb),
         "ask_usd": round(ta),
+        "bid_qty": round(sum(q for _, q in bids), 6),
+        "ask_qty": round(sum(q for _, q in asks), 6),
         "imbalance": round((tb - ta) / (tb + ta), 3) if (tb + ta) else 0.0,
         "bid_wall": bid_wall | {"is_wall": median > 0 and bid_usd[ib] >= wall_multiple * median},
         "ask_wall": ask_wall | {"is_wall": median > 0 and ask_usd[ia] >= wall_multiple * median},

@@ -185,3 +185,20 @@ def test_today_from_daily_candle():
     r = today_row(parse_kline(k))
     assert r["buy_usd"] == 1_400_000 and r["sell_usd"] == 900_000 and r["net_usd"] == 500_000
     assert r["chg_pct"] == 20.0 and r["trades"] == 54321 and r["buy_qty"] == 600_000 and r["sell_qty"] == 400_000
+
+
+def test_crypto_only_futures_and_1000_prefix():
+    info = {"symbols": [
+        {"symbol": "BTCUSDT", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "TRADING", "contractType": "PERPETUAL"},
+        {"symbol": "TSLAUSDT", "baseAsset": "TSLA", "quoteAsset": "USDT", "status": "TRADING", "contractType": "TRADIFI_PERPETUAL"},
+        {"symbol": "XAUUSDT", "baseAsset": "XAU", "quoteAsset": "USDT", "status": "TRADING", "contractType": "TRADIFI_PERPETUAL"},
+        {"symbol": "1000SHIBUSDT", "baseAsset": "1000SHIB", "quoteAsset": "USDT", "status": "TRADING", "contractType": "PERPETUAL"},
+        {"symbol": "BTCUSDT_260327", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "TRADING", "contractType": "CURRENT_QUARTER"},
+    ]}
+    tick = [{"symbol": s, "quoteVolume": v} for s, v in
+            [("TSLAUSDT", "9e9"), ("BTCUSDT", "5e9"), ("XAUUSDT", "1e8"), ("1000SHIBUSDT", "1e7"), ("BTCUSDT_260327", "8e9")]]
+    top = select_top(info, tick, "futures", top_n=10, extra=["XAUUSDT", "SHIBUSDT"])
+    assert set(top) == {"BTCUSDT", "XAUUSDT", "1000SHIBUSDT"}
+    assert top["1000SHIBUSDT"].extra
+    with_stocks = select_top(info, tick, "futures", top_n=10, extra=["XAUUSDT"], include_tradfi=True)
+    assert "TSLAUSDT" in with_stocks and "BTCUSDT_260327" not in with_stocks

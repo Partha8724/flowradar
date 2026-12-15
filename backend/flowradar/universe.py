@@ -49,12 +49,17 @@ def _is_leveraged_token(base: str) -> bool:
     return base.endswith(("UP", "DOWN", "BULL", "BEAR")) and len(base) > 4
 
 
+# Binance futures lists some meme coins per 1000 (or 1M) units, e.g. SHIB -> 1000SHIBUSDT
+UNIT_PREFIXES = ("1000", "1000000", "1M")
+
+
 def select_top(
     exchange_info: dict,
     tickers: list[dict],
     market: str,
     top_n: int,
     extra: list[str] | None = None,
+    include_tradfi: bool = False,
 ) -> dict[str, SymbolInfo]:
     """Pure function (easy to test): filter tradable USDT pairs and keep the top N by quote volume."""
     extra = extra or []
@@ -62,7 +67,13 @@ def select_top(
     for s in exchange_info.get("symbols", []):
         if s.get("quoteAsset") != "USDT" or s.get("status") != "TRADING":
             continue
-        if market == "futures" and s.get("contractType") not in (None, "PERPETUAL", "TRADIFI_PERPETUAL") and s["symbol"] not in extra:
+        ctype = s.get("contractType")
+        if market == "futures" and s["symbol"] not in extra:
+            if ctype not in (None, "PERPETUAL", "TRADIFI_PERPETUAL"):
+                continue  # dated quarterly contracts
+            if ctype == "TRADIFI_PERPETUAL" and not include_tradfi:
+                continue  # stocks / ETFs - not crypto
+        if market == "futures" and s["symbol"] in extra and ctype not in (None, "PERPETUAL", "TRADIFI_PERPETUAL"):
             continue
         if market == "spot" and not s.get("isSpotTradingAllowed", True):
             continue
@@ -89,6 +100,11 @@ def select_top(
         m = meta[sym]
         out[sym] = SymbolInfo(sym, m["baseAsset"], m["quoteAsset"], market, _tick_size(m), qv)
     for sym in extra:
+        if sym not in meta and market == "futures":
+            # SHIBUSDT -> 1000SHIBUSDT, PEPEUSDT -> 1000PEPEUSDT ...
+            alt = next((p + sym for p in UNIT_PREFIXES if p + sym in meta), None)
+            if alt:
+                sym = alt
         if sym in out:
             out[sym].extra = True
             continue
@@ -100,7 +116,10 @@ def select_top(
     return out
 
 
-async def load_universe(spot: BinanceREST | None, fut: BinanceREST | None, top_n: int, futures_extra: list[str], popular: list[str] | None = None) -> Universe:
+async def load_universe(
+    spot: BinanceREST | None, fut: BinanceREST | None, top_n: int, futures_extra: list[str],
+    popular: list[str] | None = None, include_tradfi: bool = False,
+) -> Universe:
     popular = popular or []
     u = Universe()
     if spot is not None:
@@ -111,6 +130,6 @@ async def load_universe(spot: BinanceREST | None, fut: BinanceREST | None, top_n
     if fut is not None:
         info = await fut.get("/fapi/v1/exchangeInfo")
         tick = await fut.get("/fapi/v1/ticker/24hr")
-        u.futures = select_top(info, tick, "futures", top_n, list(dict.fromkeys(futures_extra + popular)))
+        u.futures = select_top(info, tick, "futures", top_n, list(dict.fromkeys(futures_extra + popular)), include_tradfi)
         log.info("Futures universe: %d symbols (top: %s)", len(u.futures), ", ".join(list(u.futures)[:8]))
     return u

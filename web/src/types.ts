@@ -15,6 +15,8 @@ export interface BookSummary {
   spread_pct?: number;
   bid_usd?: number;
   ask_usd?: number;
+  bid_qty?: number;
+  ask_qty?: number;
   imbalance?: number;
   bid_wall?: Wall;
   ask_wall?: Wall;
