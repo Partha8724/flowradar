@@ -87,6 +87,12 @@ class Settings:
     heavy_spike: float = field(default_factory=lambda: _env_float("HEAVY_SPIKE", 2.0))
     lean_delta_ratio: float = field(default_factory=lambda: _env_float("LEAN_DELTA_RATIO", 0.15))
     wall_multiple: float = field(default_factory=lambda: _env_float("WALL_MULTIPLE", 5.0))
+    # big limit-order alerts: order must rest >= WALL_PERSIST_SEC to count as real
+    wall_persist_sec: float = field(default_factory=lambda: _env_float("WALL_PERSIST_SEC", 10))
+    wall_alert_fraction: float = field(default_factory=lambda: _env_float("WALL_ALERT_FRACTION", 0.0005))
+    wall_alert_min_usd: float = field(default_factory=lambda: _env_float("WALL_ALERT_MIN_USD", 100_000))
+    wall_alert_max_usd: float = field(default_factory=lambda: _env_float("WALL_ALERT_MAX_USD", 5_000_000))
+    today_refresh_sec: int = field(default_factory=lambda: _env_int("TODAY_REFRESH_SEC", 30))
 
     # --- alerts (optional) ---
     telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN", ""))

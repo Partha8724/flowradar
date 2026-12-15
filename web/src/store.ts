@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import type { FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, WhaleEvent, WindowKey } from "./types";
+import type { BigOrderEvent, FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey } from "./types";
+import { onBigOrder, onWhale } from "./alerts";
 
 type Status = "connecting" | "live" | "offline";
 
@@ -9,6 +10,8 @@ interface State {
   scanner: { market: Market; window: WindowKey; rows: ScannerRow[]; ts: number } | null;
   whales: WhaleEvent[];
   metals: MetalsMsg | null;
+  today: { market: Market; rows: TodayRow[]; ts: number } | null;
+  bigorders: BigOrderEvent[];
   lastMessageAt: number;
 }
 
@@ -25,13 +28,19 @@ function serverWsUrl(): string {
   return `${proto}://${location.host}/ws`;
 }
 
+/** Full URL for a REST call to the FlowRadar server. */
+export function apiUrl(path: string): string {
+  const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
+  return configured ? configured.replace(/\/$/, "") + path : path;
+}
+
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
-  state: State = { status: "connecting", markets: [], scanner: null, whales: [], metals: null, lastMessageAt: 0 };
+  state: State = { status: "connecting", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], lastMessageAt: 0 };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
-  private wanted: { scanner?: [Market, WindowKey] | null; focus?: [Market, string] | null; metals?: boolean } = {};
+  private wanted: { scanner?: [Market, WindowKey] | null; focus?: [Market, string] | null; metals?: boolean; today?: Market | null } = {};
   private retry = 1000;
 
   connect() {
@@ -67,8 +76,22 @@ class LiveStore {
         const { type: _t, ...ev } = m;
         void _t;
         this.set({ whales: [ev as WhaleEvent, ...this.state.whales].slice(0, 500), lastMessageAt: now });
+        onWhale(ev as WhaleEvent);
         break;
       }
+      case "bigorders":
+        this.set({ bigorders: (m.items as BigOrderEvent[]).slice().reverse(), lastMessageAt: now });
+        break;
+      case "bigorder": {
+        const { type: _t, ...ev } = m;
+        void _t;
+        this.set({ bigorders: [ev as BigOrderEvent, ...this.state.bigorders].slice(0, 300), lastMessageAt: now });
+        onBigOrder(ev as BigOrderEvent);
+        break;
+      }
+      case "today":
+        this.set({ today: { market: m.market, rows: m.rows, ts: m.ts }, lastMessageAt: now });
+        break;
       case "metals": {
         const { type: _t, ...rest } = m;
         void _t;
@@ -92,6 +115,7 @@ class LiveStore {
     if (w.scanner) this.send({ op: "scanner", market: w.scanner[0], window: w.scanner[1] });
     if (w.focus) this.send({ op: "focus", market: w.focus[0], symbol: w.focus[1] });
     if (w.metals) this.send({ op: "metals", on: true });
+    if (w.today) this.send({ op: "today", market: w.today });
   }
 
   watchScanner(market: Market | null, window: WindowKey = "5m") {
@@ -102,6 +126,11 @@ class LiveStore {
   watchFocus(market: Market | null, symbol?: string) {
     this.wanted.focus = market && symbol ? [market, symbol] : null;
     this.send({ op: "focus", market, symbol: symbol ?? null });
+  }
+
+  watchToday(market: Market | null) {
+    this.wanted.today = market;
+    this.send({ op: "today", market });
   }
 
   watchMetals(on: boolean) {

@@ -1,0 +1,157 @@
+import { useEffect, useMemo, useState } from "react";
+import { live, useLive } from "../store";
+import { pct, price, qty, usd } from "../format";
+import { DeltaBar } from "../components/SignalTag";
+import FlowMap, { type FlowTile } from "../components/FlowMap";
+import type { Market, MT5View, TodayRow, WindowKey } from "../types";
+
+type MapSource = "today" | WindowKey;
+
+function Top({ title, hint, rows, value, cls }: {
+  title: string; hint: string; rows: TodayRow[]; market: Market;
+  value: (r: TodayRow) => JSX.Element | string; cls?: (r: TodayRow) => string;
+}) {
+  return (
+    <section className="card top10">
+      <h3>{title}</h3>
+      <div className="muted small hint">{hint}</div>
+      {rows.length === 0 && <div className="muted small">Loading…</div>}
+      {rows.map((r, i) => (
+        <a key={r.symbol} className="t10row" href={`#/coin/${(r as TodayRow & { market: Market }).market}/${r.symbol}`}>
+          <span className="rank">{i + 1}</span>
+          <b>{r.base}</b>
+          <span className={`num ${cls ? cls(r) : ""}`}>{value(r)}</span>
+          <DeltaBar buyPct={r.buy_pct} />
+        </a>
+      ))}
+    </section>
+  );
+}
+
+export default function Today() {
+  const markets = useLive((s) => s.markets);
+  const today = useLive((s) => s.today);
+  const scanner = useLive((s) => s.scanner);
+  const metals = useLive((s) => s.metals);
+  const [market, setMarket] = useState<Market>("futures");
+  const [popularOnly, setPopularOnly] = useState(false);
+  const [src, setSrc] = useState<MapSource>("today");
+  const eff: Market = markets.length && !markets.includes(market) ? markets[0] : market;
+
+  useEffect(() => {
+    live.watchToday(eff);
+    live.watchMetals(true);
+    return () => {
+      live.watchToday(null);
+      live.watchMetals(false);
+    };
+  }, [eff]);
+  useEffect(() => {
+    if (src === "today") return;
+    live.watchScanner(eff, src);
+    return () => live.watchScanner(null);
+  }, [eff, src]);
+
+  const rows = useMemo(() => {
+    const r = today && today.market === eff ? today.rows : [];
+    return r.filter((x) => !popularOnly || x.popular).map((x) => ({ ...x, market: eff }));
+  }, [today, eff, popularOnly]);
+
+  const by = (f: (r: TodayRow) => number, n = 10, positiveOnly = false) =>
+    [...rows].filter((r) => !positiveOnly || f(r) > 0).sort((a, b) => f(b) - f(a)).slice(0, n);
+
+  const tiles: FlowTile[] = useMemo(() => {
+    if (src === "today") {
+      return rows.map((r) => ({ key: r.symbol, label: r.base, net: r.net_usd, volume: r.volume_usd, buyPct: r.buy_pct, chg: r.chg_pct, href: `#/coin/${eff}/${r.symbol}` }));
+    }
+    const sr = scanner && scanner.market === eff && scanner.window === src ? scanner.rows : [];
+    return sr.filter((r) => !popularOnly || r.popular).map((r) => ({
+      key: r.symbol, label: r.base, net: r.delta_usd, volume: r.volume_usd, buyPct: r.buy_pct, chg: r.chg24h, href: `#/coin/${eff}/${r.symbol}`,
+    }));
+  }, [src, rows, scanner, eff, popularOnly]);
+
+  const totals = useMemo(() => {
+    let b = 0, s = 0;
+    rows.forEach((r) => { b += r.buy_usd; s += r.sell_usd; });
+    return { b, s };
+  }, [rows]);
+
+  const fx: MT5View[] = metals ? Object.values(metals.symbols).filter((s) => s.chg_pct !== null) : [];
+  const fxMovers = [...fx].sort((a, b) => Math.abs(b.chg_pct ?? 0) - Math.abs(a.chg_pct ?? 0)).slice(0, 10);
+  const fxActive = [...fx].sort((a, b) => (b.tick_activity ?? 0) - (a.tick_activity ?? 0)).slice(0, 10);
+
+  return (
+    <div className="page">
+      <div className="toolbar">
+        <div className="seg">
+          {(["spot", "futures"] as Market[]).map((m) => (
+            <button key={m} className={eff === m ? "on" : ""} disabled={markets.length > 0 && !markets.includes(m)} onClick={() => setMarket(m)}>
+              {m === "spot" ? "Spot" : "Futures"}
+            </button>
+          ))}
+        </div>
+        <div className="seg">
+          <button className={!popularOnly ? "on" : ""} onClick={() => setPopularOnly(false)}>All coins</button>
+          <button className={popularOnly ? "on" : ""} onClick={() => setPopularOnly(true)}>Popular</button>
+        </div>
+        <span className="muted small">
+          Today so far (since 05:30 IST): <b className="up">{usd(totals.b)}</b> bought · <b className="down">{usd(totals.s)}</b> sold — real Binance totals
+        </span>
+      </div>
+
+      <section className="card">
+        <div className="row between">
+          <h3>Money flow map</h3>
+          <div className="seg small">
+            {(["today", "1h", "15m", "5m"] as MapSource[]).map((s) => (
+              <button key={s} className={src === s ? "on" : ""} onClick={() => setSrc(s)}>{s === "today" ? "Today" : s}</button>
+            ))}
+          </div>
+        </div>
+        <FlowMap tiles={tiles} />
+      </section>
+
+      <div className="top10grid">
+        <Top title="🟢 Most buying today" hint="Biggest net money in (bought − sold)" rows={by((r) => r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "up"} />
+        <Top title="🔴 Most selling today" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
+        <Top title="🔥 Most active traders" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
+        <Top title="💰 Highest volume" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
+        <Top title="🚀 Top gainers" hint="Price change since 05:30 IST" rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="📉 Top losers" hint="Price change since 05:30 IST" rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+      </div>
+
+      <h2 className="sectionh">Forex & gold today (MT5)</h2>
+      {fx.length === 0 ? (
+        <div className="empty small">No MT5 data. Open MetaTrader 5 and start "FlowRadar MT5 Bridge" to see forex movers here.</div>
+      ) : (
+        <div className="cards2">
+          <section className="card top10">
+            <h3>Biggest movers today</h3>
+            {fxMovers.map((s, i) => (
+              <div key={s.symbol} className="t10row">
+                <span className="rank">{i + 1}</span><b>{s.symbol}</b>
+                <span className={`num ${(s.chg_pct ?? 0) >= 0 ? "up" : "down"}`}>{pct(s.chg_pct, 2)}</span>
+                <DeltaBar buyPct={s.pressure?.["15m"]?.up_pct ?? 50} />
+              </div>
+            ))}
+          </section>
+          <section className="card top10">
+            <h3>Most active right now</h3>
+            {fxActive.map((s, i) => (
+              <div key={s.symbol} className="t10row">
+                <span className="rank">{i + 1}</span><b>{s.symbol}</b>
+                <span className="num">{s.ticks_1m} ticks/min{s.tick_activity ? ` ×${s.tick_activity}` : ""}</span>
+                <DeltaBar buyPct={s.pressure?.["5m"]?.up_pct ?? 50} />
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
+      <p className="muted small explain">
+        Coin numbers come from Binance's own daily candle: <b>bought</b> = money spent by buyers hitting the market, <b>sold</b> = money from sellers hitting the
+        market, so it is complete for the whole day even if you started FlowRadar later. The bar next to each coin shows the buy share. Forex bars show the
+        share of up-ticks (no central volume exists for forex).
+      </p>
+    </div>
+  );
+}

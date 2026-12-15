@@ -49,6 +49,10 @@ async def start_fake_binance():
     async def depth(r):
         return web.json_response({"lastUpdateId": 1000, "bids": [["99.0", "5"], ["98.0", "1"]], "asks": [["101.0", "2"], ["102.0", "40"]]})
 
+    async def klines(r):
+        n = int(r.query.get("limit", "1"))
+        return web.json_response([[1_700_000_000_000 + i * 60_000, "100", "101", "99", "100.5", "1000", 0, "100000", 50, "600", "60000", "0"] for i in range(n)])
+
     async def ws(r):
         w = web.WebSocketResponse()
         await w.prepare(r)
@@ -99,6 +103,8 @@ async def start_fake_binance():
     app.router.add_get("/fapi/v1/exchangeInfo", fut_info)
     app.router.add_get("/fapi/v1/ticker/24hr", fut_tick)
     app.router.add_get("/fapi/v1/depth", depth)
+    app.router.add_get("/api/v3/klines", klines)
+    app.router.add_get("/fapi/v1/klines", klines)
     app.router.add_get("/stream", ws)
     app.router.add_get("/public/stream", ws)
     app.router.add_get("/market/stream", ws)
@@ -155,6 +161,12 @@ async def test_full_pipeline(tmp_path):
             d = await (await s.get(api + "/api/symbol/spot/BTCUSDT")).json()
             assert d["book"] and d["book"]["full"], d
             assert d["book"]["bids"][0][0] == 99.0
+            td = await (await s.get(api + "/api/today?market=spot")).json()
+            assert {r["symbol"] for r in td["rows"]} == set(SYMS)
+            assert td["rows"][0]["buy_usd"] == 60000 and td["rows"][0]["sell_usd"] == 40000
+            kl = await (await s.get(api + "/api/klines/spot/BTCUSDT?interval=1m&limit=50")).json()
+            assert len(kl["candles"]) == 50 and kl["candles"][0][6] == 60000
+            assert (await s.get(api + "/api/klines/spot/BTCUSDT?interval=7m")).status == 400
             wh = await (await s.get(api + "/api/whales")).json()
             assert any(w["symbol"] == "BTCUSDT" and w["side"] == "BUY" for w in wh["items"])
 
@@ -163,12 +175,13 @@ async def test_full_pipeline(tmp_path):
                 await ws.send_str(dumps({"op": "scanner", "market": "spot", "window": "5m"}))
                 await ws.send_str(dumps({"op": "focus", "market": "spot", "symbol": "BTCUSDT"}))
                 await ws.send_str(dumps({"op": "metals", "on": True}))
+                await ws.send_str(dumps({"op": "today", "market": "spot"}))
                 seen = set()
                 deadline = time.time() + 5
-                while time.time() < deadline and not {"hello", "scanner", "focus_init", "focus", "metals"} <= seen:
+                while time.time() < deadline and not {"hello", "scanner", "focus_init", "focus", "metals", "today", "bigorders"} <= seen:
                     m = await ws.receive(timeout=5)
                     seen.add(loads(m.data)["type"])
-                assert {"hello", "scanner", "focus_init", "focus", "metals"} <= seen, seen
+                assert {"hello", "scanner", "focus_init", "focus", "metals", "today", "bigorders"} <= seen, seen
 
             # MT5 bridge: bad token refused, good token accepted
             r = await s.get(api + "/ingest/mt5?token=nope")

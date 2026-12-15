@@ -18,6 +18,7 @@ from .collector import MarketCollector
 from .config import Settings, settings
 from .engine import WINDOWS
 from .metals import MetalsState
+from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import load_universe
 from .util import dumps, loads, now_ms, setup_logging
 
@@ -34,6 +35,7 @@ class Client:
         self.focus_last_trade = 0
         self.focus_last_sec = 0
         self.metals = False
+        self.today: str | None = None
 
     async def send(self, obj: dict | str) -> None:
         if self.ws.closed:
@@ -50,6 +52,9 @@ class FlowRadar:
         self.collectors: dict[str, MarketCollector] = {}
         self.clients: "weakref.WeakSet[Client]" = weakref.WeakSet()
         self.whales: deque[dict] = deque(maxlen=500)
+        self.bigorders: deque[dict] = deque(maxlen=300)
+        self.today: dict[str, TodayPoller] = {}
+        self._ticks = 0
         self.metals = MetalsState()
         self.started = time.time()
         self.universe_error: str | None = None
@@ -68,11 +73,16 @@ class FlowRadar:
         }
         markets = [m for m, on in (("spot", self.cfg.enable_spot), ("futures", self.cfg.enable_futures)) if on]
         for m in markets:
-            self.collectors[m] = MarketCollector(m, self.session, self.rest[m], self.cfg, self._on_whale)
+            self.collectors[m] = MarketCollector(m, self.session, self.rest[m], self.cfg, self._on_whale, self._on_bigorder)
+            self.today[m] = TodayPoller(m, self.rest[m], self.cfg.today_refresh_sec)
+        self.klines = KlineCache(self.rest)
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
             asyncio.create_task(self._tick_loop()),
             asyncio.create_task(self._focus_loop()),
+        ] + [
+            asyncio.create_task(p.run(lambda m=m: list(self.collectors[m].symbols)))
+            for m, p in self.today.items()
         ]
 
     async def cleanup(self, app: web.Application) -> None:
@@ -114,6 +124,9 @@ class FlowRadar:
                     self._check_signals(col)
                 await self._broadcast_scanner()
                 await self._broadcast_metals()
+                self._ticks += 1
+                if self._ticks % 5 == 0:
+                    await self._broadcast_today()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -138,6 +151,39 @@ class FlowRadar:
         msg = dumps({"type": "whale", **ev})
         for cl in list(self.clients):
             asyncio.create_task(cl.send(msg))
+
+    def _on_bigorder(self, ev: dict) -> None:
+        self.bigorders.append(ev)
+        msg = dumps({"type": "bigorder", **ev})
+        for cl in list(self.clients):
+            asyncio.create_task(cl.send(msg))
+
+    def today_rows(self, market: str) -> list[dict]:
+        col = self.collectors.get(market)
+        poll = self.today.get(market)
+        if not col or not poll:
+            return []
+        rows = []
+        for sym, d in list(poll.data.items()):
+            info = col.symbols.get(sym)
+            f = col.flows.get(sym)
+            rows.append({
+                "symbol": sym,
+                "base": info.base if info else sym.removesuffix("USDT"),
+                "popular": bool(info and info.extra),
+                **d,
+                "price": f.last_price if f and f.last_price else d["price"],
+            })
+        return rows
+
+    async def _broadcast_today(self) -> None:
+        cache: dict[str, str] = {}
+        for cl in list(self.clients):
+            if not cl.today:
+                continue
+            if cl.today not in cache:
+                cache[cl.today] = dumps({"type": "today", "market": cl.today, "rows": self.today_rows(cl.today), "ts": now_ms()})
+            await cl.send(cache[cl.today])
 
     def _check_signals(self, col: MarketCollector) -> None:
         if not self.alerter.enabled:
@@ -217,6 +263,7 @@ class FlowRadar:
         self.clients.add(cl)
         await cl.send({"type": "hello", "version": VERSION, "markets": list(self.collectors), "windows": list(WINDOWS)})
         await cl.send({"type": "whales", "items": list(self.whales)[-100:]})
+        await cl.send({"type": "bigorders", "items": list(self.bigorders)[-100:]})
         try:
             async for msg in ws:
                 if msg.type != aiohttp.WSMsgType.TEXT:
@@ -257,6 +304,11 @@ class FlowRadar:
             })
             if f.recent_trades:
                 cl.focus_last_trade = f.recent_trades[-1][0]
+        elif op == "today":
+            m = d.get("market")
+            cl.today = m if m in self.collectors else None
+            if cl.today:
+                await cl.send({"type": "today", "market": m, "rows": self.today_rows(m), "ts": now_ms()})
         elif op == "metals":
             cl.metals = bool(d.get("on", True))
             if cl.metals:
@@ -329,6 +381,30 @@ class FlowRadar:
         limit = int(request.query.get("limit", "100"))
         return web.json_response({"items": list(self.whales)[-limit:]}, dumps=dumps)
 
+    async def today_api(self, request: web.Request) -> web.Response:
+        m = request.query.get("market", "futures")
+        if m not in self.collectors:
+            raise web.HTTPBadRequest(text="market must be spot|futures")
+        return web.json_response({"market": m, "rows": self.today_rows(m), "ts": now_ms()}, dumps=dumps)
+
+    async def klines_api(self, request: web.Request) -> web.Response:
+        m = request.match_info["market"]
+        sym = request.match_info["symbol"].upper()
+        interval = request.query.get("interval", "1m")
+        limit = max(10, min(int(request.query.get("limit", "300")), 1000))
+        col = self.collectors.get(m)
+        if not col or sym not in col.flows or interval not in INTERVALS:
+            raise web.HTTPBadRequest(text="unknown market/symbol or interval")
+        try:
+            rows = await self.klines.get(m, sym, interval, limit)
+        except Exception as e:
+            raise web.HTTPBadGateway(text=f"Binance klines failed: {e}")
+        return web.json_response({"symbol": sym, "interval": interval, "candles": rows}, dumps=dumps)
+
+    async def bigorders_api(self, request: web.Request) -> web.Response:
+        limit = int(request.query.get("limit", "100"))
+        return web.json_response({"items": list(self.bigorders)[-limit:]}, dumps=dumps)
+
     async def metals_api(self, request: web.Request) -> web.Response:
         return web.json_response(self.metals_view(900), dumps=dumps)
 
@@ -356,6 +432,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)
     app.router.add_get("/api/whales", fr.whales_api)
     app.router.add_get("/api/metals", fr.metals_api)
+    app.router.add_get("/api/today", fr.today_api)
+    app.router.add_get("/api/klines/{market}/{symbol}", fr.klines_api)
+    app.router.add_get("/api/bigorders", fr.bigorders_api)
     app.router.add_get("/ws", fr.ws_handler)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)
 

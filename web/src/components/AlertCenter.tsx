@@ -1,0 +1,65 @@
+import { useState } from "react";
+import { dismiss, updateSettings, useAlertSettings, useToasts } from "../alerts";
+
+const TRADE_STEPS = [100_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000];
+const ORDER_STEPS = [250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000];
+const label = (v: number) => (v >= 1e6 ? `$${v / 1e6}M` : `$${v / 1e3}K`);
+
+/** Bell button in the top bar + settings panel. */
+export function AlertBell() {
+  const s = useAlertSettings();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bellwrap">
+      <button className={`bell ${s.enabled ? "on" : ""}`} onClick={() => setOpen(!open)} aria-label="Alert settings">
+        {s.enabled ? (s.sound ? "🔔" : "🔕") : "🔕"} <span className="small">Alerts</span>
+      </button>
+      {open && (
+        <div className="bellpanel card">
+          <div className="row between">
+            <h3>Alerts</h3>
+            <button className="small" onClick={() => setOpen(false)}>Close</button>
+          </div>
+          <label className="chk"><input type="checkbox" checked={s.enabled} onChange={(e) => updateSettings({ enabled: e.target.checked })} /> Show alerts</label>
+          <label className="chk"><input type="checkbox" checked={s.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /> Play sound (rising = buy, falling = sell)</label>
+          <label className="chk"><input type="checkbox" checked={s.desktop} onChange={(e) => updateSettings({ desktop: e.target.checked })} /> Desktop notification when this tab is hidden</label>
+          <div className="field">
+            <span>Big market buy/sell (executed) of at least</span>
+            <select value={s.minTradeUsd} onChange={(e) => updateSettings({ minTradeUsd: Number(e.target.value) })}>
+              {TRADE_STEPS.map((v) => <option key={v} value={v}>{label(v)}</option>)}
+            </select>
+          </div>
+          <label className="chk"><input type="checkbox" checked={s.bigOrders} onChange={(e) => updateSettings({ bigOrders: e.target.checked })} /> Big limit orders: placed / filled / pulled</label>
+          <div className="field">
+            <span>Big order size at least</span>
+            <select value={s.minOrderUsd} onChange={(e) => updateSettings({ minOrderUsd: Number(e.target.value) })}>
+              {ORDER_STEPS.map((v) => <option key={v} value={v}>{label(v)}</option>)}
+            </select>
+          </div>
+          <label className="chk"><input type="checkbox" checked={s.popularOnly} onChange={(e) => updateSettings({ popularOnly: e.target.checked })} /> Only popular coins (BTC, ETH, XRP, SOL, gold…)</label>
+          <div className="field">
+            <span>Only these coins (optional)</span>
+            <input placeholder="e.g. BTC, XRP, XAU" value={s.watch} onChange={(e) => updateSettings({ watch: e.target.value })} />
+          </div>
+          <p className="muted small">Big orders only count after they stay in the book 10+ seconds, so quick fake orders don't trigger alerts.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Toast stack (bottom-right). */
+export function Toasts() {
+  const toasts = useToasts();
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast toast-${t.kind}`} onClick={() => { location.hash = t.href; dismiss(t.id); }}>
+          <div className="toast-title">{t.title}</div>
+          <div className="toast-body">{t.body}</div>
+          <button className="toast-x" aria-label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(t.id); }}>×</button>
+        </div>
+      ))}
+    </div>
+  );
+}

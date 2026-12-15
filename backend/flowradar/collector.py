@@ -13,6 +13,7 @@ import aiohttp
 from .binance_rest import BinanceREST
 from .config import Settings
 from .engine import WINDOWS, SymbolFlow
+from .bigorders import WallTracker
 from .orderbook import LocalOrderBook, NeedResync, book_stats
 from .streams import StreamClient
 from .universe import SymbolInfo
@@ -136,8 +137,13 @@ class FocusBooks:
 
 
 class MarketCollector:
-    def __init__(self, market: str, session: aiohttp.ClientSession, rest: BinanceREST, cfg: Settings, on_whale: WhaleCallback) -> None:
+    def __init__(
+        self, market: str, session: aiohttp.ClientSession, rest: BinanceREST, cfg: Settings,
+        on_whale: WhaleCallback, on_bigorder: WhaleCallback | None = None,
+    ) -> None:
         self.market = market
+        self.on_bigorder = on_bigorder
+        self.walls: dict[str, WallTracker] = {}
         self.session = session
         self.rest = rest
         self.cfg = cfg
@@ -175,6 +181,7 @@ class MarketCollector:
                 f.quote_volume_24h = info.quote_volume_24h
         for sym in [s for s in self.flows if s not in symbols]:
             del self.flows[sym]
+            self.walls.pop(sym, None)
         if changed or not self.clients:
             await self._rebuild_clients()
         if not self.books.client._task:
@@ -245,6 +252,21 @@ class MarketCollector:
                 fb = [[float(p), float(q)] for p, q in bids]
                 fa = [[float(p), float(q)] for p, q in asks]
                 f.book = book_stats(fb, fa, self.cfg.wall_multiple)
+                self._track_walls(sym, f, fb, fa)
+
+    def wall_threshold(self, f: SymbolFlow) -> float:
+        c = self.cfg
+        return max(c.wall_alert_min_usd, min(c.wall_alert_max_usd, f.quote_volume_24h * c.wall_alert_fraction))
+
+    def _track_walls(self, sym: str, f: SymbolFlow, bids: list, asks: list) -> None:
+        tr = self.walls.get(sym)
+        if tr is None:
+            tr = self.walls[sym] = WallTracker(self.cfg.wall_persist_sec)
+        events = tr.update(bids, asks, self.wall_threshold(f), f.last_price)
+        if events and self.on_bigorder:
+            base = self.symbols[sym].base if sym in self.symbols else sym.removesuffix("USDT")
+            for ev in events:
+                self.on_bigorder({"market": self.market, "symbol": sym, "base": base, "time": int(time.time() * 1000), **ev})
 
     # ----- periodic -----
     def tick(self) -> None:
@@ -290,6 +312,8 @@ class MarketCollector:
             "whale_threshold": round(f.whale_threshold(cfg.whale_fraction, cfg.whale_min_usd, cfg.whale_max_usd)),
             "book_summary": f.book,
             "tick_size": self.symbols[sym].tick_size if sym in self.symbols else 0,
+            "big_orders": self.walls[sym].counts() if sym in self.walls else None,
+            "big_order_threshold": round(self.wall_threshold(f)),
         }
         book = self.books.books.get(sym)
         if book is not None and book.synced:

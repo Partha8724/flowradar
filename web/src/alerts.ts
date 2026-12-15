@@ -1,0 +1,162 @@
+import { useSyncExternalStore } from "react";
+import type { BigOrderEvent, WhaleEvent } from "./types";
+import { price, qty, usd } from "./format";
+
+/** In-browser alerts: toast + sound (+ optional desktop notification) for big trades and big orders. */
+
+export interface AlertSettings {
+  enabled: boolean;
+  sound: boolean;
+  desktop: boolean;
+  minTradeUsd: number; // big market buy/sell (executed)
+  bigOrders: boolean; // big limit orders placed / pulled / filled
+  minOrderUsd: number;
+  popularOnly: boolean;
+  watch: string; // comma separated coins, empty = all
+}
+
+export interface Toast {
+  id: number;
+  kind: "buy" | "sell" | "info";
+  title: string;
+  body: string;
+  href: string;
+  time: number;
+}
+
+const KEY = "fr.alerts.v1";
+const DEFAULTS: AlertSettings = {
+  enabled: true,
+  sound: false,
+  desktop: false,
+  minTradeUsd: 500_000,
+  bigOrders: true,
+  minOrderUsd: 1_000_000,
+  popularOnly: false,
+  watch: "",
+};
+const POPULAR = new Set(["BTC", "ETH", "XRP", "SOL", "BNB", "DOGE", "ADA", "TRX", "LINK", "AVAX", "SUI", "DOT", "LTC", "BCH", "SHIB", "PEPE", "XLM", "HBAR", "UNI", "XAU", "XAG", "PAXG"]);
+
+function loadSettings(): AlertSettings {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+let settings = loadSettings();
+let toasts: Toast[] = [];
+let nextId = 1;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
+export function useAlertSettings(): AlertSettings {
+  return useSyncExternalStore(subscribe, () => settings);
+}
+export function useToasts(): Toast[] {
+  return useSyncExternalStore(subscribe, () => toasts);
+}
+
+export function updateSettings(p: Partial<AlertSettings>) {
+  settings = { ...settings, ...p };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(settings));
+  } catch {
+    /* ignore */
+  }
+  if (p.sound) beep("info"); // also unlocks audio after a click
+  if (p.desktop && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  emit();
+}
+
+export function dismiss(id: number) {
+  toasts = toasts.filter((t) => t.id !== id);
+  emit();
+}
+
+// ---------- sound (generated, no files needed) ----------
+let ctx: AudioContext | null = null;
+function beep(kind: Toast["kind"]) {
+  try {
+    ctx = ctx ?? new AudioContext();
+    if (ctx.state === "suspended") ctx.resume();
+    const notes = kind === "buy" ? [660, 990] : kind === "sell" ? [520, 330] : [740];
+    notes.forEach((f, i) => {
+      const o = ctx!.createOscillator();
+      const g = ctx!.createGain();
+      o.type = "sine";
+      o.frequency.value = f;
+      const t = ctx!.currentTime + i * 0.13;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(g).connect(ctx!.destination);
+      o.start(t);
+      o.stop(t + 0.13);
+    });
+  } catch {
+    /* audio not available */
+  }
+}
+
+function passesCoinFilter(base: string): boolean {
+  const w = settings.watch.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  if (w.length) return w.includes(base.toUpperCase());
+  if (settings.popularOnly) return POPULAR.has(base.toUpperCase());
+  return true;
+}
+
+let lastSoundAt = 0;
+function push(t: Omit<Toast, "id" | "time">) {
+  const toast: Toast = { ...t, id: nextId++, time: Date.now() };
+  toasts = [toast, ...toasts].slice(0, 4);
+  emit();
+  setTimeout(() => dismiss(toast.id), 9_000);
+  if (settings.sound && Date.now() - lastSoundAt > 400) {
+    lastSoundAt = Date.now();
+    beep(t.kind);
+  }
+  if (settings.desktop && "Notification" in window && Notification.permission === "granted" && document.hidden) {
+    try {
+      new Notification(t.title, { body: t.body, icon: "/icon.svg", tag: t.title });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function onWhale(ev: WhaleEvent) {
+  if (!settings.enabled || ev.usd < settings.minTradeUsd) return;
+  const base = ev.symbol.replace(/USDT$/, "");
+  if (!passesCoinFilter(base)) return;
+  const buy = ev.side === "BUY";
+  push({
+    kind: buy ? "buy" : "sell",
+    title: `${buy ? "BIG BUY" : "BIG SELL"} ${base} ${usd(ev.usd)}`,
+    body: `${qty(ev.qty)} ${base} market ${buy ? "bought" : "sold"} at ${price(ev.price)} · ${ev.market === "spot" ? "Spot" : "Futures"}`,
+    href: `#/coin/${ev.market}/${ev.symbol}`,
+  });
+}
+
+export function onBigOrder(ev: BigOrderEvent) {
+  if (!settings.enabled || !settings.bigOrders || ev.usd < settings.minOrderUsd) return;
+  if (!passesCoinFilter(ev.base)) return;
+  const bid = ev.side === "BID";
+  const what = bid ? "buy order" : "sell order";
+  const title =
+    ev.event === "placed" ? `NEW BIG ${what.toUpperCase()} ${ev.base} ${usd(ev.usd)}`
+    : ev.event === "filled" ? `BIG ${what.toUpperCase()} FILLED ${ev.base}`
+    : `BIG ${what.toUpperCase()} PULLED ${ev.base}`;
+  const body =
+    ev.event === "placed" ? `${qty(ev.qty)} ${ev.base} waiting at ${price(ev.price)} (stayed ${ev.age_sec}s - real order)`
+    : ev.event === "filled" ? `${usd(ev.usd)} at ${price(ev.price)} was hit by the market`
+    : `${usd(ev.usd)} at ${price(ev.price)} removed after ${ev.age_sec}s before price reached it`;
+  push({ kind: ev.event === "pulled" ? "info" : bid ? "buy" : "sell", title, body, href: `#/coin/${ev.market}/${ev.symbol}` });
+}

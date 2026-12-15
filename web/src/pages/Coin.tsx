@@ -3,6 +3,7 @@ import { live } from "../store";
 import { FocusModel } from "../focusModel";
 import Heatmap from "../components/Heatmap";
 import CvdChart from "../components/CvdChart";
+import Candles from "../components/Candles";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { pct, price, qty, time, usd } from "../format";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
@@ -15,6 +16,8 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
   const [, setTick] = useState(0);
   const [rangePct, setRangePct] = useState(symbol.startsWith("BTC") || symbol.startsWith("XAU") ? 0.25 : 0.5);
   const [groupMul, setGroupMul] = useState(10);
+  const [realOnly, setRealOnly] = useState(true);
+  const [bigOnly, setBigOnly] = useState(false);
 
   useEffect(() => {
     const off = live.onFocus((m) => {
@@ -93,18 +96,31 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
       </div>
 
       <div className="coingrid">
-        <section className="card heatcard">
-          <div className="row between">
-            <h3>Order book heatmap <span className="muted small">(bright = big resting orders · bubbles = aggressive trades)</span></h3>
-            <div className="seg small">
-              {RANGES.map((r) => (
-                <button key={r} className={rangePct === r ? "on" : ""} onClick={() => setRangePct(r)}>±{r}%</button>
-              ))}
+        <div className="maincol">
+          <Candles market={market} symbol={symbol} model={model} />
+          <section className="card heatcard">
+            <div className="row between wrap">
+              <h3>Money heatmap</h3>
+              <div className="row wrap">
+                <label className="chk small" title="Hide big orders that appear and disappear within 10 seconds (often fake)">
+                  <input type="checkbox" checked={realOnly} onChange={(e) => setRealOnly(e.target.checked)} /> Real orders only (stayed 10s+)
+                </label>
+                <div className="seg small">
+                  {RANGES.map((r) => (
+                    <button key={r} className={rangePct === r ? "on" : ""} onClick={() => setRangePct(r)}>±{r}%</button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
-          <Heatmap model={model} rangePct={rangePct} whaleUsd={d?.whale_threshold ?? 50000} />
-          <CvdChart model={model} />
-        </section>
+            <div className="howto small muted">
+              <span><i className="sw sw-wall" /> Bright band = lots of money waiting at that price (buy orders below the price line, sell orders above)</span>
+              <span><i className="sw sw-buy" /> Green bubble = market buy executed</span>
+              <span><i className="sw sw-sell" /> Red bubble = market sell executed (bigger = more money)</span>
+            </div>
+            <Heatmap model={model} rangePct={rangePct} whaleUsd={d?.whale_threshold ?? 50000} realOnly={realOnly} />
+            <CvdChart model={model} />
+          </section>
+        </div>
 
         <section className="card">
           <div className="row between">
@@ -116,11 +132,15 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
             </select>
           </div>
           <Ladder d={d} groupMul={groupMul} />
+          <BigOrders d={d} base={base} />
         </section>
 
         <section className="card">
-          <h3>Trades</h3>
-          <Tape model={model} whale={d?.whale_threshold ?? 50000} />
+          <div className="row between">
+            <h3>Live trades</h3>
+            <label className="chk small"><input type="checkbox" checked={bigOnly} onChange={(e) => setBigOnly(e.target.checked)} /> Big only</label>
+          </div>
+          <Tape model={model} whale={d?.whale_threshold ?? 50000} base={base} bigOnly={bigOnly} />
         </section>
       </div>
     </div>
@@ -178,19 +198,47 @@ function Ladder({ d, groupMul }: { d: SymbolDetail | null; groupMul: number }) {
   );
 }
 
-function Tape({ model, whale }: { model: FocusModel; whale: number }) {
-  const trades = model.trades.slice(-60).reverse();
+function Tape({ model, whale, base, bigOnly }: { model: FocusModel; whale: number; base: string; bigOnly: boolean }) {
+  const src = bigOnly ? model.trades.filter((t) => t[4] >= whale * 0.1) : model.trades;
+  const trades = src.slice(-80).reverse();
   return (
     <div className="tape">
+      <div className="trow thead muted">
+        <span>Time</span><span>Price</span><span>{base}</span><span>USD</span><span>Side</span>
+      </div>
       {trades.length === 0 && <div className="muted small">Waiting for trades…</div>}
       {trades.map((t, i) => (
         <div key={`${t[0]}-${i}`} className={`trow ${t[3] ? "up" : "down"} ${t[4] >= whale ? "big" : ""}`}>
           <span className="muted">{time(t[0])}</span>
           <span>{price(t[1])}</span>
+          <span>{qty(t[2])}</span>
           <span>{usd(t[4])}</span>
-          <span title={t[4] >= whale ? "Whale trade" : ""}>{t[4] >= whale ? "WHALE" : t[3] ? "buy" : "sell"}</span>
+          <span title={t[4] >= whale ? "Whale trade" : ""}>{t[4] >= whale ? "WHALE" : t[3] ? "BUY" : "SELL"}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function BigOrders({ d, base }: { d: SymbolDetail | null; base: string }) {
+  const b = d?.big_orders;
+  if (!d || !b) return null;
+  return (
+    <div className="bigorders">
+      <h4>Real big orders (≥ {usd(d.big_order_threshold)}, waiting 10s+)</h4>
+      {b.resting.length === 0 && <div className="muted small">None near the price right now.</div>}
+      {b.resting.map((o) => (
+        <div key={o.side + o.price} className={`borow ${o.side === "BID" ? "up" : "down"}`}>
+          <span>{o.side === "BID" ? "BUY" : "SELL"}</span>
+          <span>{price(o.price)}</span>
+          <span>{qty(o.qty)} {base}</span>
+          <b>{usd(o.usd)}</b>
+          <span className="muted">{o.age_sec >= 60 ? `${Math.floor(o.age_sec / 60)}m` : `${o.age_sec}s`}</span>
+        </div>
+      ))}
+      <div className="muted small" style={{ marginTop: 6 }}>
+        Last hour: {b.real_placed_1h} real big orders · {b.flashed_1h} flashed and vanished in under 10s (likely fake, hidden)
+      </div>
     </div>
   );
 }

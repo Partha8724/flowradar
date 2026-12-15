@@ -4,6 +4,8 @@ import Scanner from "./pages/Scanner";
 import Coin from "./pages/Coin";
 import Whales from "./pages/Whales";
 import Metals from "./pages/Metals";
+import Today from "./pages/Today";
+import { AlertBell, Toasts } from "./components/AlertCenter";
 import type { Market } from "./types";
 
 function useHash(): string {
@@ -34,6 +36,9 @@ export default function App() {
   if (parts[0] === "coin" && parts[1] && parts[2]) {
     page = <Coin key={hash} market={parts[1] as Market} symbol={parts[2].toUpperCase()} />;
     active = "";
+  } else if (parts[0] === "today") {
+    page = <Today />;
+    active = "today";
   } else if (parts[0] === "whales") {
     page = <Whales />;
     active = "whales";
@@ -51,13 +56,16 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
+          <a className={active === "today" ? "on" : ""} href="#/today">Today</a>
           <a className={active === "scanner" ? "on" : ""} href="#/">Scanner</a>
           <a className={active === "whales" ? "on" : ""} href="#/whales">Whales</a>
-          <a className={active === "metals" ? "on" : ""} href="#/forex">Forex & Gold</a>
+          <a className={active === "metals" ? "on" : ""} href="#/forex">Forex</a>
         </nav>
+        <AlertBell />
         <StatusDot />
       </header>
       <main>{page}</main>
+      <Toasts />
       <footer className="foot">
         Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.
       </footer>

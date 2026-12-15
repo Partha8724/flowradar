@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
 import { useLive } from "../store";
-import { price, time, usd } from "../format";
-import type { Market } from "../types";
+import { price, qty, time, usd } from "../format";
+import type { BigOrderEvent, Market } from "../types";
 
 const MINS = [0, 100_000, 250_000, 500_000, 1_000_000];
 
 export default function Whales() {
   const whales = useLive((s) => s.whales);
+  const bigorders = useLive((s) => s.bigorders);
+  const [tab, setTab] = useState<"trades" | "orders">("trades");
   const [market, setMarket] = useState<Market | "all">("all");
   const [side, setSide] = useState<"all" | "BUY" | "SELL">("all");
   const [min, setMin] = useState(0);
@@ -30,6 +32,13 @@ export default function Whales() {
 
   return (
     <div className="page">
+      <div className="toolbar">
+        <div className="seg">
+          <button className={tab === "trades" ? "on" : ""} onClick={() => setTab("trades")}>Big trades (executed)</button>
+          <button className={tab === "orders" ? "on" : ""} onClick={() => setTab("orders")}>Big orders (placed / filled / pulled)</button>
+        </div>
+      </div>
+      {tab === "orders" ? <OrdersList items={bigorders} /> : <>
       <div className="toolbar">
         <div className="seg">
           {(["all", "spot", "futures"] as const).map((m) => (
@@ -81,6 +90,52 @@ export default function Whales() {
           </table>
         </div>
       )}
+      </>}
     </div>
+  );
+}
+
+function OrdersList({ items }: { items: BigOrderEvent[] }) {
+  const [ev, setEv] = useState<"all" | "placed" | "filled" | "pulled">("all");
+  const list = items.filter((o) => ev === "all" || o.event === ev);
+  return (
+    <>
+      <div className="toolbar">
+        <div className="seg">
+          {(["all", "placed", "filled", "pulled"] as const).map((k) => (
+            <button key={k} className={ev === k ? "on" : ""} onClick={() => setEv(k)}>
+              {k === "all" ? "All" : k === "placed" ? "New real orders" : k === "filled" ? "Filled (hit by market)" : "Pulled (cancelled)"}
+            </button>
+          ))}
+        </div>
+        <span className="muted small">Only orders that stayed in the book 10+ seconds are counted as real.</span>
+      </div>
+      {list.length === 0 ? (
+        <div className="empty">No big orders yet. They appear when a large limit order sits in the book for 10+ seconds.</div>
+      ) : (
+        <div className="tablewrap">
+          <table className="grid">
+            <thead>
+              <tr><th className="left">Time</th><th className="left">Coin</th><th>Market</th><th>What happened</th><th>Side</th><th>Price</th><th>Amount</th><th>Size</th><th>Stayed</th></tr>
+            </thead>
+            <tbody>
+              {list.slice(0, 300).map((o, i) => (
+                <tr key={`${o.time}-${o.symbol}-${o.price}-${i}`} onClick={() => (location.hash = `#/coin/${o.market}/${o.symbol}`)}>
+                  <td className="left muted">{time(o.time)}</td>
+                  <td className="left"><b>{o.base}</b></td>
+                  <td>{o.market === "spot" ? "Spot" : "Perp"}</td>
+                  <td>{o.event === "placed" ? "New order" : o.event === "filled" ? "Filled" : "Pulled"}</td>
+                  <td className={o.side === "BID" ? "up" : "down"}>{o.side === "BID" ? "Buy order" : "Sell order"}</td>
+                  <td className="num">{price(o.price)}</td>
+                  <td className="num">{qty(o.qty)} {o.base}</td>
+                  <td className={`num ${o.side === "BID" ? "up" : "down"}`}><b>{usd(o.usd)}</b></td>
+                  <td className="num muted">{o.age_sec >= 60 ? `${Math.floor(o.age_sec / 60)}m` : `${o.age_sec}s`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }

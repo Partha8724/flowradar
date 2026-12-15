@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { FocusModel } from "../focusModel";
-import { price as fmtPrice } from "../format";
+import { price as fmtPrice, usd } from "../format";
 
 const COL_W = 3; // px per second
 const ROW_H = 3; // px per price row
@@ -28,10 +28,12 @@ function palette(): Uint8ClampedArray {
 }
 const PAL = palette();
 
-export default function Heatmap({ model, rangePct, whaleUsd }: { model: FocusModel; rangePct: number; whaleUsd: number }) {
+export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, persistSec = 10 }: {
+  model: FocusModel; rangePct: number; whaleUsd: number; realOnly?: boolean; persistSec?: number;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const opts = useRef({ rangePct, whaleUsd });
-  opts.current = { rangePct, whaleUsd };
+  const opts = useRef({ rangePct, whaleUsd, realOnly, persistSec });
+  opts.current = { rangePct, whaleUsd, realOnly, persistSec };
 
   useEffect(() => {
     let raf = 0;
@@ -43,7 +45,7 @@ export default function Heatmap({ model, rangePct, whaleUsd }: { model: FocusMod
       if (!cv) return;
       const dpr = window.devicePixelRatio || 1;
       const W = cv.clientWidth, H = cv.clientHeight;
-      const size = `${W}x${H}x${dpr}x${opts.current.rangePct}`;
+      const size = `${W}x${H}x${dpr}x${opts.current.rangePct}x${opts.current.realOnly}`;
       if (model.version === lastVersion && size === lastSize) return;
       lastVersion = model.version;
       lastSize = size;
@@ -75,6 +77,7 @@ export default function Heatmap({ model, rangePct, whaleUsd }: { model: FocusMod
       const xOf = (sec: number) => (sec - firstSec) * COL_W;
       const yOf = (p: number) => H - ((p - lo) / step) * ROW_H;
 
+      let refUsd = 0;
       // grid of USD resting size per (column, row)
       const grid = new Float32Array(cols * rows);
       let maxV = 0;
@@ -106,6 +109,27 @@ export default function Heatmap({ model, rangePct, whaleUsd }: { model: FocusMod
         for (let i = 0; i < grid.length; i++) if (grid[i] > 0) nz.push(grid[i]);
         nz.sort((a, b) => a - b);
         const ref = nz[Math.floor(nz.length * 0.99)] || maxV;
+        refUsd = ref;
+        if (opts.current.realOnly) {
+          // "Real orders only": a big amount must sit at the same price for persistSec seconds.
+          // Big orders that flash and vanish faster (likely fake) are shown as if they weren't there.
+          const big = ref * 0.15;
+          const need = opts.current.persistSec;
+          for (let r = 0; r < rows; r++) {
+            let start = -1;
+            for (let c = 0; c <= cols; c++) {
+              const isBig = c < cols && grid[c * rows + r] >= big;
+              if (isBig && start < 0) start = c;
+              if (!isBig && start >= 0) {
+                // too short (or still unproven at the right edge) -> treat as not a real order
+                if (c - start < need) {
+                  for (let k = start; k < c; k++) grid[k * rows + r] = Math.min(grid[k * rows + r], big * 0.3);
+                }
+                start = -1;
+              }
+            }
+          }
+        }
         for (let c = 0; c < cols; c++) {
           for (let r = 0; r < rows; r++) {
             const v = grid[c * rows + r];
@@ -171,6 +195,23 @@ export default function Heatmap({ model, rangePct, whaleUsd }: { model: FocusMod
         ctx.fillText(fmtPrice(p), plotW + 6, Math.min(H - 4, Math.max(10, y + 4)));
         ctx.fillRect(plotW, y, 4, 1);
       }
+      // colour legend
+      if (refUsd > 0) {
+        const lx = 10, ly = 10, lw = 130;
+        ctx.fillStyle = "rgba(11,14,20,.8)";
+        ctx.fillRect(lx - 6, ly - 4, lw + 12, 34);
+        for (let i = 0; i < lw; i++) {
+          const k = Math.floor((i / (lw - 1)) * 255);
+          ctx.fillStyle = `rgb(${PAL[k * 3]},${PAL[k * 3 + 1]},${PAL[k * 3 + 2]})`;
+          ctx.fillRect(lx + i, ly, 1, 8);
+        }
+        ctx.fillStyle = "#9aa4b2";
+        ctx.font = "10px system-ui";
+        ctx.fillText("small", lx, ly + 22);
+        const t = `${usd(refUsd)}+ waiting`;
+        ctx.fillText(t, lx + lw - ctx.measureText(t).width, ly + 22);
+      }
+
       const last = model.detail?.price ?? mid;
       const ly = yOf(last);
       ctx.fillStyle = "#e6edf3";

@@ -144,3 +144,44 @@ def test_forex_tick_pressure_and_change():
     assert v["chg_pct"] == pytest.approx((1.08535 - 1.08) / 1.08 * 100, abs=1e-3)
     p1 = v["pressure"]["1m"]
     assert (p1["up"], p1["down"], p1["ticks"]) == (3, 1, 5)
+
+
+# ---------------- big orders (real vs flashed) ----------------
+def test_wall_tracker_real_flash_pulled_filled():
+    from flowradar.bigorders import WallTracker
+    tr = WallTracker(persist_sec=10)
+    bids = [[100.0, 1.0], [99.0, 5000.0], [98.0, 1.0]]   # $495k bid at 99
+    asks = [[101.0, 1.0], [102.0, 1.0], [103.0, 1.0]]
+    t0 = 1_000_000
+    assert tr.update(bids, asks, 100_000, 100.5, t0) == []
+    ev = tr.update(bids, asks, 100_000, 100.5, t0 + 11_000)
+    assert ev and ev[0]["event"] == "placed" and ev[0]["side"] == "BID" and ev[0]["price"] == 99.0
+    # cancelled while price stays above it -> pulled
+    ev = tr.update([[100.0, 1.0], [99.0, 1.0], [98.0, 1.0]], asks, 100_000, 100.4, t0 + 12_000)
+    assert ev[0]["event"] == "pulled"
+    # flash: appears and disappears within 3s -> never reported, counted as flash
+    big_ask = [[101.0, 1.0], [102.0, 4000.0], [103.0, 1.0]]
+    tr.update(bids[:1] + [[99.0, 1.0], [98.0, 1.0]], big_ask, 100_000, 100.4, t0 + 13_000)
+    assert tr.update(bids[:1] + [[99.0, 1.0], [98.0, 1.0]], asks, 100_000, 100.4, t0 + 15_000) == []
+    assert len(tr.flashes) == 1
+    # real ask that price trades through -> filled
+    tr.update([[100.0, 1.0], [99.0, 1.0], [98.0, 1.0]], big_ask, 100_000, 100.4, t0 + 20_000)
+    tr.update([[100.0, 1.0], [99.0, 1.0], [98.0, 1.0]], big_ask, 100_000, 100.4, t0 + 31_000)
+    ev = tr.update([[102.0, 1.0], [101.5, 1.0], [101.0, 1.0]], [[102.5, 1.0], [103.0, 1.0], [104.0, 1.0]], 100_000, 102.1, t0 + 32_000)
+    assert ev and ev[0]["event"] == "filled"
+
+
+def test_wall_tracker_ignores_scrolled_out_levels():
+    from flowradar.bigorders import WallTracker
+    tr = WallTracker(persist_sec=0)
+    tr.update([[100.0, 1.0], [99.0, 5000.0]], [[101.0, 1.0], [102.0, 1.0]], 100_000, 100.5, 0)
+    # price jumps up: the 99 bid is now below the visible window -> no event
+    assert tr.update([[110.0, 1.0], [109.0, 1.0]], [[111.0, 1.0], [112.0, 1.0]], 100_000, 110.5, 1000) == []
+
+
+def test_today_from_daily_candle():
+    from flowradar.today import parse_kline, today_row
+    k = [0, "2.00", "2.50", "1.90", "2.40", "1000000", 0, "2300000", 54321, "600000", "1400000", "0"]
+    r = today_row(parse_kline(k))
+    assert r["buy_usd"] == 1_400_000 and r["sell_usd"] == 900_000 and r["net_usd"] == 500_000
+    assert r["chg_pct"] == 20.0 and r["trades"] == 54321 and r["buy_qty"] == 600_000 and r["sell_qty"] == 400_000

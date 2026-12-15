@@ -78,6 +78,8 @@ export interface SymbolDetail {
   book_summary: BookSummary;
   tick_size: number;
   book: { bids: Level[]; asks: Level[]; full: boolean; update_id: number } | null;
+  big_orders: BigOrdersSummary | null;
+  big_order_threshold: number;
 }
 
 export interface FocusMsg {
@@ -146,4 +148,43 @@ export interface MetalsMsg {
   last_seen_sec: number | null;
   symbols: Record<string, MT5View>;
   pairs: MetalsPair[];
+}
+
+export interface BigOrderEvent {
+  market: Market;
+  symbol: string;
+  base: string;
+  time: number;
+  event: "placed" | "pulled" | "filled";
+  side: "BID" | "ASK";
+  price: number;
+  usd: number;
+  qty: number;
+  age_sec: number;
+}
+
+export interface TodayRow {
+  symbol: string;
+  base: string;
+  popular: boolean;
+  open: number;
+  high: number;
+  low: number;
+  price: number;
+  chg_pct: number;
+  range_pct: number;
+  volume_usd: number;
+  buy_usd: number;
+  sell_usd: number;
+  net_usd: number;
+  buy_pct: number;
+  buy_qty: number;
+  sell_qty: number;
+  trades: number;
+}
+
+export interface BigOrdersSummary {
+  real_placed_1h: number;
+  flashed_1h: number;
+  resting: { side: "BID" | "ASK"; price: number; usd: number; qty: number; age_sec: number }[];
 }
