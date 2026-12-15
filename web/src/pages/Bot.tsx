@@ -421,6 +421,12 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
             );
           })}
         </div>
+        {!(st.available_markets ?? [st.market]).includes("futures") && (
+          <div className="hot small" style={{ marginTop: 4 }}>
+            Futures is not available on this server: Binance blocks futures from this server's location (cloud servers in the USA,
+            like Render). Run FlowRadar on your PC and open http://localhost:8080 to trade futures.
+          </div>
+        )}
       </div>
       <label className="tfield">
         <span>Coins (comma separated)</span>
