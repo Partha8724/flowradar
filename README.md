@@ -43,6 +43,20 @@ All data is live from Binance's public market feeds and your MT5 broker. There i
 
 ## Run it free on your own PC
 
+### Easiest: one PowerShell command (Windows 10/11)
+
+Open **PowerShell** and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/Partha8724/flowradar/main/install-windows.ps1 | iex
+```
+
+It installs Git, Python, Node.js and cloudflared (only what's missing), downloads FlowRadar to your user folder, sets everything up,
+creates **FlowRadar**, **FlowRadar MT5 Bridge** and **FlowRadar Phone Link** shortcuts on your Desktop, and opens http://localhost:8080.
+Run the same command again any time to update.
+
+### Manual
+
 1. Install [Python](https://www.python.org/downloads/) (tick **Add Python to PATH**), [Node.js LTS](https://nodejs.org/) and [Git](https://git-scm.com/).
 2. Download this repo: `git clone https://github.com/Partha8724/flowradar.git` (or **Code → Download ZIP** and unzip).
 3. **Windows:** double-click `start-windows.bat`. **Mac/Linux:** run `./start.sh`.

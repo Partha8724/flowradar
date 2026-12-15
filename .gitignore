@@ -9,3 +9,6 @@ node_modules/
 web/dist/
 .DS_Store
 *.log
+run-server.cmd
+run-mt5-bridge.cmd
+run-phone-link.cmd
