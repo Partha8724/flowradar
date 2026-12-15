@@ -106,6 +106,10 @@ class Settings:
     # --- login (protects the whole site + trading) ---
     app_password: str = field(default_factory=lambda: _env("APP_PASSWORD", ""))
     session_hours: int = field(default_factory=lambda: _env_int("SESSION_HOURS", 168))
+    # 1 = anyone can VIEW FlowRadar without a password; trading still needs APP_PASSWORD
+    public_view: bool = field(default_factory=lambda: _env("PUBLIC_VIEW", "0") == "1")
+    # protect your PC/server: maximum number of people connected at the same time
+    max_clients: int = field(default_factory=lambda: _env_int("MAX_CLIENTS", 50))
 
     # --- Binance trading (off by default) ---
     trading_enabled: bool = field(default_factory=lambda: _env("TRADING_ENABLED", "0") == "1")

@@ -210,3 +210,51 @@ async def test_login_protects_site(tmp_path):
             assert (await s.post(api + "/api/login", json={"password": "secret-pass"})).status == 429
     finally:
         await runner.cleanup()
+
+
+async def test_public_view_keeps_trading_locked(tmp_path):
+    cfg = Settings()
+    cfg.enable_spot = cfg.enable_futures = False
+    cfg.app_password = "secret-pass"
+    cfg.public_view = True
+    cfg.max_clients = 1
+    cfg.web_dist = str(tmp_path)
+    runner = web.AppRunner(build_app(cfg))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            assert (await s.get(api + "/api/whales")).status == 200          # anyone can view
+            a = await (await s.get(api + "/api/auth")).json()
+            assert a["required"] is False and a["trade_login"] is True and a["public"] is True
+            assert (await s.get(api + "/api/trade/status")).status == 401    # trading locked
+            assert (await s.post(api + "/api/trade/order", json={"confirm": True})).status == 401
+            async with s.ws_connect(api.replace("http", "ws") + "/ws") as ws:  # live data without login
+                assert json.loads((await ws.receive(timeout=3)).data)["type"] == "hello"
+                with pytest.raises(aiohttp.WSServerHandshakeError):            # visitor limit
+                    await s.ws_connect(api.replace("http", "ws") + "/ws")
+            token = (await (await s.post(api + "/api/login", json={"password": "secret-pass"})).json())["token"]
+            assert (await s.get(api + "/api/trade/status", headers={"Authorization": f"Bearer {token}"})).status == 200
+    finally:
+        await runner.cleanup()
+
+
+async def test_no_password_local_mode_still_open(tmp_path):
+    cfg = Settings()
+    cfg.enable_spot = cfg.enable_futures = False
+    cfg.app_password = ""
+    cfg.web_dist = str(tmp_path)
+    runner = web.AppRunner(build_app(cfg))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            assert (await s.get(api + "/api/whales")).status == 200
+            st = await (await s.get(api + "/api/trade/status")).json()
+            assert st["enabled"] is False
+    finally:
+        await runner.cleanup()

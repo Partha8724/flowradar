@@ -125,6 +125,15 @@ if (-not $appPw) {
     Ok "Created a login password"
 }
 Write-Text (Join-Path $Dir "PASSWORD.txt") @("FlowRadar login password: $appPw", "(change it with APP_PASSWORD= in $envFile)")
+
+# Public mode: anyone with the link can view; trading always needs the password
+$pubLine = Get-Content $envFile | Where-Object { $_ -match "^PUBLIC_VIEW=" } | Select-Object -First 1
+$isPublic = $pubLine -match "^PUBLIC_VIEW=1"
+$ans2 = Read-Host "    Let ANYONE with your link view FlowRadar without a password? Trading stays password-protected. (y/N)"
+if ($ans2 -match "^[yY]") { $isPublic = $true } elseif ($ans2 -match "^[nN]") { $isPublic = $false }
+$lines = @(Get-Content $envFile | Where-Object { $_ -notmatch "^PUBLIC_VIEW=" }) + ("PUBLIC_VIEW=" + ($(if ($isPublic) { "1" } else { "0" })))
+Write-Text $envFile $lines
+if ($isPublic) { Ok "Public mode ON: anyone with the link can view; only you can trade" } else { Ok "Private mode: the password is needed to view" }
 if (-not (Test-Path $bridgeEnv)) {
     Write-Text $bridgeEnv ((Get-Content (Join-Path $Dir "mt5_bridge\.env.example")) `
         -replace "^SERVER_URL=.*", "SERVER_URL=ws://127.0.0.1:8080/ingest/mt5" `

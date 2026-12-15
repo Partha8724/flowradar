@@ -267,6 +267,8 @@ class FlowRadar:
 
     # ---------- client websocket ----------
     async def ws_handler(self, request: web.Request) -> web.WebSocketResponse:
+        if len(self.clients) >= self.cfg.max_clients:
+            raise web.HTTPServiceUnavailable(text="FlowRadar is full right now - try again in a minute.")
         ws = web.WebSocketResponse(heartbeat=30, compress=True, max_msg_size=1 << 16)
         await ws.prepare(request)
         cl = Client(ws)
@@ -432,7 +434,12 @@ class FlowRadar:
         return web.json_response({"token": token})
 
     async def auth_api(self, request: web.Request) -> web.Response:
-        return web.json_response({"required": self.auth.required, "ok": self.auth.check(_token(request))})
+        return web.json_response({
+            "required": self.auth.required and not self.cfg.public_view,  # login needed just to view
+            "trade_login": self.auth.required,  # login needed for trading
+            "public": self.cfg.public_view,
+            "ok": self.auth.check(_token(request)),
+        })
 
     # ---------- trading ----------
     async def _trade(self, coro) -> web.Response:  # type: ignore[no-untyped-def]
@@ -512,7 +519,12 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
 async def require_login(request: web.Request, handler):  # type: ignore[no-untyped-def]
     fr: FlowRadar = request.app[FR_KEY]
     path = request.path
-    needs = (path.startswith("/api/") and path not in PUBLIC_API) or path == "/ws"
+    if path.startswith("/api/trade/"):
+        needs = True  # trading ALWAYS needs the password, even in public mode
+    elif fr.cfg.public_view:
+        needs = False  # public mode: anyone can view
+    else:
+        needs = (path.startswith("/api/") and path not in PUBLIC_API) or path == "/ws"
     if needs and request.method != "OPTIONS" and not fr.auth.check(_token(request)):
         return web.json_response({"error": "Please log in."}, status=401, headers={"Access-Control-Allow-Origin": "*"})
     # The login token travels in a header (not a cookie), so other websites can't trade for you.

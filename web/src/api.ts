@@ -39,7 +39,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   } catch {
     /* not json */
   }
-  if (r.status === 401 && path !== "/api/login") {
+  if (r.status === 401 && path !== "/api/login" && !path.startsWith("/api/trade/")) {
     setToken("");
     window.dispatchEvent(new Event("fr-logout"));
   }

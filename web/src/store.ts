@@ -51,8 +51,11 @@ class LiveStore {
 
   constructor() {
     window.addEventListener("fr-logout", () => {
-      this.set({ auth: "needed", status: "offline" });
-      this.ws?.close();
+      // re-check with the server: in public mode visitors can keep viewing without a login
+      const old = this.ws;
+      this.ws = null;
+      old?.close();
+      this.connect();
     });
   }
 
@@ -64,6 +67,7 @@ class LiveStore {
       if (!r.ok) return j.error || "Login failed";
       setToken(j.token);
       this.set({ auth: "ok" });
+      window.dispatchEvent(new Event("fr-login"));
       this.connect();
       return null;
     } catch {
@@ -106,6 +110,7 @@ class LiveStore {
       this.resubscribe();
     };
     ws.onclose = () => {
+      if (this.ws !== ws) return; // an older connection we replaced on purpose
       this.ws = null;
       this.set({ status: "offline" });
       if (this.state.auth === "needed") return;

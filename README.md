@@ -10,7 +10,7 @@ FlowRadar shows **who is buying and who is selling right now** across the Binanc
 - **Forex & Gold** — live forex (EURUSD, GBPUSD, USDJPY, majors and crosses, USDINR, oil and indices if your broker has them), gold and silver from your MT5 broker: bid/ask, spread in pips, today's change, ticks per minute and up-tick share. Gold and silver also show real exchange buy/sell flow from Binance's XAUUSDT / XAGUSDT perpetuals.
 - **Telegram alerts** (optional) — very large trades and new heavy buying/selling signals.
 - **Binance trading** (optional, off by default) — buy/sell spot and futures from the coin page, see balances, positions and open orders, close positions and cancel orders. Starts in **test mode** (Binance test network, fake money). The server enforces a max order size, max orders per day and max leverage, keeps your API keys on the server only, and logs every order.
-- **Password login** — set `APP_PASSWORD` and the whole site (and trading) needs it.
+- **Password login** — set `APP_PASSWORD` and the whole site (and trading) needs it. Or set `PUBLIC_VIEW=1` to let **anyone with your link view** FlowRadar while **trading stays owner-only** (`MAX_CLIENTS` limits how many people can be connected at once).
 - **Installable web app** — works on desktop and phone (Add to Home Screen).
 
 All data is live from Binance's public market feeds and your MT5 broker. There is no demo or simulated mode.

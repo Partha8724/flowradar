@@ -234,3 +234,5 @@ button.primary.sellbtn { background: var(--down); border-color: var(--down); col
 table.grid.mini td, table.grid.mini th { padding: 5px 6px; font-size: 12px; }
 .guide ol { line-height: 1.8; padding-left: 20px; }
 .guide code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
+.loginwrap.inline { min-height: 50vh; }
+.loginbox.compact { padding: 22px; }

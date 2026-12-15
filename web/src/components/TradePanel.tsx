@@ -1,17 +1,29 @@
 import { useEffect, useState } from "react";
-import { apiGet, apiPost, type TradeStatus } from "../api";
+import { ApiError, apiGet, apiPost, type TradeStatus } from "../api";
 import { price, usd } from "../format";
 import type { Market, SymbolDetail } from "../types";
 
-export function useTradeStatus(): TradeStatus | null {
-  const [st, setSt] = useState<TradeStatus | null>(null);
+/** null = loading, "login" = visitor must log in (public mode), otherwise the status. */
+export function useTradeStatus(): TradeStatus | null | "login" {
+  const [st, setSt] = useState<TradeStatus | null | "login">(null);
   useEffect(() => {
-    apiGet<TradeStatus>("/api/trade/status").then(setSt).catch(() => setSt(null));
+    const load = () =>
+      apiGet<TradeStatus>("/api/trade/status")
+        .then(setSt)
+        .catch((e) => setSt(e instanceof ApiError && e.status === 401 ? "login" : null));
+    load();
+    window.addEventListener("fr-login", load);
+    window.addEventListener("fr-logout", load);
+    return () => {
+      window.removeEventListener("fr-login", load);
+      window.removeEventListener("fr-logout", load);
+    };
   }, []);
   return st;
 }
 
 export function ModeBanner({ st }: { st: TradeStatus }) {
+
   return st.mode === "live" ? (
     <div className="modebanner live">LIVE TRADING — REAL MONEY · max {usd(st.max_order_usd)} per order</div>
   ) : (
@@ -32,6 +44,14 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!st) return null;
+  if (st === "login") {
+    return (
+      <section className="card trade">
+        <h3>Trade</h3>
+        <div className="muted small">Trading is for the owner only. <a href="#/account">Owner login →</a></div>
+      </section>
+    );
+  }
   if (!st.enabled) {
     return (
       <section className="card trade">

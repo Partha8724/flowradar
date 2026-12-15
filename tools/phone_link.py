@@ -34,7 +34,7 @@ def load_env() -> dict[str, str]:
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 env[k.strip()] = v.split(" #", 1)[0].strip().strip('"').strip("'")
-    env.update({k: v for k, v in os.environ.items() if k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "APP_PASSWORD", "PORT")})
+    env.update({k: v for k, v in os.environ.items() if k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "APP_PASSWORD", "PORT", "PUBLIC_VIEW")})
     return env
 
 
@@ -59,14 +59,18 @@ def copy_to_clipboard(text: str) -> None:
 def banner(url: str) -> None:
     line = "=" * (len(url) + 8)
     print(f"\n{line}\n    {url}\n{line}")
-    print("  Open this address on your phone (copied to the clipboard).")
+    print("  Open this address on your phone or share it (copied to the clipboard).")
     print("  Keep this window AND the FlowRadar window open. Close this window to stop phone access.\n")
 
 
 def main() -> int:
     env = load_env()
-    if not env.get("APP_PASSWORD"):
+    public = env.get("PUBLIC_VIEW") == "1"
+    if public:
+        print("PUBLIC MODE: anyone with the link can VIEW FlowRadar. Trading still needs your password.")
+    if not env.get("APP_PASSWORD") and not public:
         print("APP_PASSWORD is empty in .env - the phone link would let ANYONE open your FlowRadar.")
+        print("Either set APP_PASSWORD=your-password, or set PUBLIC_VIEW=1 if you WANT everyone to see it.")
         print(f"Open {ROOT / '.env'} in Notepad, set APP_PASSWORD=your-password, restart FlowRadar, then try again.")
         return 1
     override = os.environ.get("CLOUDFLARED")  # for testing only

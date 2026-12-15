@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
 import { ModeBanner, useTradeStatus } from "../components/TradePanel";
+import Login from "./Login";
 import { price, qty, time, usd } from "../format";
 import type { Market } from "../types";
 
@@ -30,12 +31,13 @@ export default function Account() {
     setErr(e);
   }, []);
 
+  const enabled = !!st && st !== "login" && st.enabled;
   useEffect(() => {
-    if (!st?.enabled) return;
+    if (!enabled) return;
     load();
     const iv = setInterval(load, 5000);
     return () => clearInterval(iv);
-  }, [st?.enabled, load]);
+  }, [enabled, load]);
 
   const act = async (path: string, body: unknown, ok: string) => {
     setMsg(null);
@@ -49,6 +51,7 @@ export default function Account() {
   };
 
   if (!st) return <div className="page"><div className="empty">Loading…</div></div>;
+  if (st === "login") return <div className="page"><div className="loginwrap inline"><Login compact /></div></div>;
   if (!st.enabled) {
     return (
       <div className="page">

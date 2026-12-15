@@ -8,6 +8,7 @@ import Today from "./pages/Today";
 import Login from "./pages/Login";
 import Account from "./pages/Account";
 import { apiUrl, live } from "./store";
+import { getToken } from "./api";
 import { AlertBell, Toasts } from "./components/AlertCenter";
 import type { Market } from "./types";
 
@@ -32,11 +33,18 @@ function StatusDot() {
 }
 
 function LogoutButton() {
-  const [required, setRequired] = useState(false);
+  const [has, setHas] = useState(!!getToken());
   useEffect(() => {
-    fetch(apiUrl("/api/auth")).then((r) => r.json()).then((a) => setRequired(!!a.required)).catch(() => undefined);
+    const on = () => setHas(!!getToken());
+    window.addEventListener("fr-login", on);
+    window.addEventListener("fr-logout", on);
+    return () => {
+      window.removeEventListener("fr-login", on);
+      window.removeEventListener("fr-logout", on);
+    };
   }, []);
-  if (!required) return null;
+  void apiUrl;
+  if (!has) return null;
   return <button className="small" onClick={() => live.logout()} title="Log out">Log out</button>;
 }
 
