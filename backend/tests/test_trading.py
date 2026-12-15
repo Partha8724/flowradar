@@ -309,6 +309,7 @@ async def test_blocked_location_is_reported(tmp_path):
     base = f"http://127.0.0.1:{fsite._server.sockets[0].getsockname()[1]}"
     cfg = Settings()
     cfg.spot_rest = cfg.futures_rest = base
+    cfg.spot_ws = cfg.futures_ws_market = base.replace("http", "ws")  # the stream fallback is blocked too
     cfg.web_dist = str(tmp_path)
     runner = web.AppRunner(build_app(cfg))
     await runner.setup()
@@ -318,8 +319,11 @@ async def test_blocked_location_is_reported(tmp_path):
     try:
         async with aiohttp.ClientSession() as s:
             import asyncio
-            await asyncio.sleep(1.0)
-            h = await (await s.get(api + "/api/health")).json()
+            for _ in range(30):
+                await asyncio.sleep(0.5)
+                h = await (await s.get(api + "/api/health")).json()
+                if h.get("universe_error"):
+                    break
             assert h["ok"] is False and "blocks this server's location" in h["universe_error"]
             async with s.ws_connect(api.replace("http", "ws") + "/ws") as ws:
                 hello = json.loads((await ws.receive(timeout=3)).data)

@@ -19,10 +19,10 @@ services:
         value: "https://data-api.binance.vision"
       - key: SPOT_WS
         value: "wss://data-stream.binance.vision:443"
-      - key: ENABLE_FUTURES   # futures REST is blocked from Render, so it loads through the live stream
-        value: "1"
-      - key: FOCUS_FUTURES
-        value: "BTCUSDT,ETHUSDT"
+      - key: ENABLE_FUTURES   # Binance blocks futures (REST and streams) from Render's US servers
+        value: "0"
+      - key: BOT_MARKET
+        value: "spot"
       - key: APP_PASSWORD      # your owner password (for trading); you type it when creating
         sync: false
       - key: PUBLIC_VIEW       # anyone with the link can view, trading stays owner-only

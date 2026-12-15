@@ -130,7 +130,7 @@ export default function Scanner() {
       <div className="toolbar">
         <div className="seg">
           {(["spot", "futures"] as Market[]).map((m) => (
-            <button key={m} className={effMarket === m ? "on" : ""} disabled={markets.length > 0 && !markets.includes(m)} onClick={() => setMarket(m)}>
+            <button key={m} className={effMarket === m ? "on" : ""} disabled={markets.length > 0 && !markets.includes(m)} title={markets.length > 0 && !markets.includes(m) ? "Not available on this server - Binance blocks it from here (works when FlowRadar runs on your PC)" : undefined} onClick={() => setMarket(m)}>
               {m === "spot" ? "Spot" : "Futures"}
             </button>
           ))}
