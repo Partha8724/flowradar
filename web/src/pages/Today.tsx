@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import CoinIcon, { FxIcon } from "../components/CoinIcon";
+import { useArena } from "../components/BotArena";
 import { live, useLive } from "../store";
 import { pct, price, qty, usd } from "../format";
 import { DeltaBar } from "../components/SignalTag";
@@ -106,6 +107,8 @@ export default function Today() {
         </span>
       </div>
 
+      <TopBots />
+
       <section className="card">
         <div className="row between">
           <h3>Money flow map</h3>
@@ -160,5 +163,29 @@ export default function Today() {
         share of up-ticks (no central volume exists for forex).
       </p>
     </div>
+  );
+}
+
+function TopBots() {
+  const a = useArena();
+  if (!a?.available) return null;
+  const top = a.board.filter((r) => r.trades > 0).slice(0, 3);
+  if (!top.length) return null;
+  return (
+    <a className="card topbots" href="#/bot">
+      <div className="row between">
+        <h3 style={{ marginBottom: 0 }}>🏆 Best AI bots right now</h3>
+        <span className="small">See the Bot Arena ›</span>
+      </div>
+      <div className="topbotrow">
+        {top.map((r, i) => (
+          <div key={r.key} className="topbot">
+            <span className="muted small">{["🥇", "🥈", "🥉"][i]} {r.name}</span>
+            <b className={(r.win_rate ?? 0) >= 0.5 ? "up" : "down"}>{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
+            <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}% · {r.trades} trades</span>
+          </div>
+        ))}
+      </div>
+    </a>
   );
 }

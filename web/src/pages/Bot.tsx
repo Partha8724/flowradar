@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
 import CoinIcon from "../components/CoinIcon";
 import ConnectBinance from "../components/ConnectBinance";
+import BotArena, { useArena } from "../components/BotArena";
+import { getAccount } from "../api";
 import { ApiError } from "../api";
 import { pct, price, time, usd } from "../format";
 
@@ -12,7 +14,7 @@ interface Weight { key: string; label: string; w: number }
 interface Signal { p: number; price: number; reasons: string[]; time: number }
 interface OpenPos { symbol: string; side: "LONG" | "SHORT"; qty: number; entry: number; usd: number; opened: number; p: number; reasons: string[]; price: number; move_bps: number; pnl: number }
 interface Trade { symbol: string; side: string; entry: number; exit: number; usd: number; opened: number; closed: number; p: number; reason: string; move_bps: number; pnl: number; win: boolean; why: string[]; lesson: string }
-interface Settings { symbols: string[]; order_usd: number; confidence: number; tp_bps: number; sl_bps: number; max_hold_sec: number; max_open: number; leverage: number }
+interface Settings { symbols: string[]; order_usd: number; confidence: number; tp_bps: number; sl_bps: number; max_hold_sec: number; max_open: number; leverage: number; strategy: string }
 interface BotStatus {
   available: boolean;
   owner: boolean;
@@ -24,6 +26,7 @@ interface BotStatus {
   why_not_ready: string;
   pause_reason: string;
   settings: Settings;
+  following: string;
   limits: { max_order_usd: number; max_leverage: number; horizon_sec: number; min_samples: number };
   model: { samples: number; learned_trades: number; accuracy: number | null; accuracy_n: number; confident_accuracy: number | null; confident_n: number; weights: Weight[]; history: [number, number | null, number | null, number][] };
   signals: Record<string, Signal>;
@@ -62,7 +65,7 @@ function useBot() {
   return { st, setSt, err, load, needKey };
 }
 
-export default function BotPage() {
+function MyBot() {
   const { st, setSt, err, needKey } = useBot();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -127,7 +130,9 @@ export default function BotPage() {
         <span className={`dotlive ${st.running ? "on" : ""}`} />
         <b>{stateText}</b>
         <span className="muted small">
-          {st.pause_reason || (!st.ready ? st.why_not_ready : `Trades when it is ${(st.settings.confidence * 100).toFixed(0)}%+ sure · ${st.market} demo`)}
+          {st.pause_reason || (st.settings.strategy !== "ai"
+            ? (st.following ? `Copies the "${st.following}" bot from the Bot Arena · ${st.market} demo` : "Waiting for a bot with 30+ trades and profit to copy")
+            : !st.ready ? st.why_not_ready : `Trades when it is ${(st.settings.confidence * 100).toFixed(0)}%+ sure · ${st.market} demo`)}
         </span>
       </div>
 
@@ -296,7 +301,8 @@ function AccuracyChart({ history }: { history: BotStatus["model"]["history"] }) 
 
 function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: boolean; onSave: (s: Partial<Settings>) => void; onReset: () => void }) {
   const [s, setS] = useState<Settings>(st.settings);
-  useEffect(() => setS(st.settings), [st.settings.symbols.join(), st.settings.order_usd, st.settings.confidence]); // eslint-disable-line react-hooks/exhaustive-deps
+  const arena = useArena();
+  useEffect(() => setS(st.settings), [st.settings.symbols.join(), st.settings.order_usd, st.settings.confidence, st.settings.strategy]); // eslint-disable-line react-hooks/exhaustive-deps
   const num = (k: keyof Settings, label: string, step = 1, hint = "") => (
     <label className="tfield">
       <span>{label} {hint && <span className="muted">{hint}</span>}</span>
@@ -306,6 +312,16 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
   return (
     <section className="card trade">
       <h3>Settings</h3>
+      <label className="tfield">
+        <span>Strategy</span>
+        <select value={s.strategy} onChange={(e) => setS({ ...s, strategy: e.target.value })}>
+          <option value="best">🏆 Always copy the best bot (auto)</option>
+          <option value="ai">AI Learner (own confidence setting)</option>
+          {arena?.board.filter((r) => r.key !== "ai").map((r) => (
+            <option key={r.key} value={r.key}>Copy {r.name} · win {r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}%`} · {r.trades} trades</option>
+          ))}
+        </select>
+      </label>
       <label className="tfield">
         <span>Coins (comma separated)</span>
         <input value={s.symbols.map((x) => x.replace(/USDT$/, "")).join(", ")}
@@ -323,5 +339,41 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
       <button className="primary" disabled={busy} onClick={() => onSave(s)}>Save settings</button>
       {st.owner && <button className="small" disabled={busy} onClick={onReset}>Reset learning</button>}
     </section>
+  );
+}
+
+export default function BotPage() {
+  const [tab, setTab] = useState<"arena" | "mine">(() => (getAccount("demo") ? "mine" : "arena"));
+  const [following, setFollowing] = useState<string | undefined>();
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!getAccount("demo")) return;
+    apiGet<BotStatus>("/api/bot").then((j) => setFollowing(j.settings?.strategy)).catch(() => undefined);
+  }, [tab]);
+  const follow = async (key: string) => {
+    if (!getAccount("demo")) {
+      setNote("Connect your Binance demo account first - then your bot copies this one.");
+      setTab("mine");
+      return;
+    }
+    try {
+      await apiPost("/api/bot/settings", { strategy: key });
+      setFollowing(key);
+      setNote(null);
+    } catch (e) {
+      setNote(String((e as Error).message));
+    }
+  };
+  return (
+    <>
+      <div className="page bottabs">
+        <div className="seg">
+          <button className={tab === "arena" ? "on" : ""} onClick={() => setTab("arena")}>🏆 Bot Arena</button>
+          <button className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>My bot</button>
+        </div>
+        {note && <div className="softbanner" style={{ margin: "12px 0 0" }}>{note}</div>}
+      </div>
+      {tab === "arena" ? <div className="page" style={{ paddingTop: 8 }}><BotArena following={following} onFollow={follow} /></div> : <MyBot />}
+    </>
   );
 }

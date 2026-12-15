@@ -1,0 +1,133 @@
+import { useEffect, useState } from "react";
+import { apiGet } from "../api";
+import CoinIcon from "./CoinIcon";
+import { time } from "../format";
+
+export interface BoardRow {
+  key: string; name: string; style: string; about: string; rank: number;
+  trades: number; wins: number; win_rate: number | null; accuracy: number | null; recent_win_rate: number | null;
+  pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number;
+  learned_from: number; gate_on: boolean; shadow: number; open: number; curve: [number, number][]; score: number;
+  signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
+}
+export interface ArenaView {
+  available: boolean; market: string; started: number; fee_bps: number; board: BoardRow[]; best: string | null;
+  recent: Record<string, { symbol: string; side: string; net_bps: number; win: boolean; reason: string; why: string; closed: number }[]>;
+}
+
+export function useArena(): ArenaView | null {
+  const [a, setA] = useState<ArenaView | null>(null);
+  useEffect(() => {
+    const load = () => apiGet<ArenaView>("/api/arena").then(setA).catch(() => undefined);
+    load();
+    const iv = window.setInterval(load, 3000);
+    return () => window.clearInterval(iv);
+  }, []);
+  return a;
+}
+
+const pctv = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
+const bps = (v: number | null) => (v === null ? "—" : `${v > 0 ? "+" : ""}${(v / 100).toFixed(2)}%`);
+const MEDAL = ["🥇", "🥈", "🥉"];
+
+function Curve({ pts }: { pts: [number, number][] }) {
+  if (pts.length < 2) return <svg className="curve" viewBox="0 0 120 34" />;
+  const vals = [0, ...pts.map((p) => p[1])];
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const y = (v: number) => 31 - ((v - lo) / (hi - lo || 1)) * 28;
+  const d = vals.map((v, i) => `${i ? "L" : "M"}${((i / (vals.length - 1)) * 120).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const up = vals[vals.length - 1] >= 0;
+  return (
+    <svg className="curve" viewBox="0 0 120 34" preserveAspectRatio="none">
+      <line x1="0" x2="120" y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,.15)" strokeDasharray="2 3" />
+      <path d={d} fill="none" stroke={up ? "#30d158" : "#ff453a"} strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+/** Public leaderboard of all strategy bots (paper trading on live data, after fees). */
+export default function BotArena({ following, onFollow }: { following?: string; onFollow?: (key: string) => void }) {
+  const a = useArena();
+  const [open, setOpen] = useState<string | null>(null);
+  if (!a) return <div className="skel" style={{ height: 320, borderRadius: 20 }} />;
+  if (!a.available) return <div className="empty">The bot arena is turned off on this server.</div>;
+  const hours = Math.max(0, (Date.now() - a.started) / 3_600_000);
+  const total = a.board.reduce((s, r) => s + r.trades, 0);
+  return (
+    <section className="arena">
+      <div className="arenahead">
+        <div>
+          <h2>Bot Arena <span className="livebadge">LIVE</span></h2>
+          <p className="muted small">
+            {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after
+            {` ${(a.fee_bps * 2 / 100).toFixed(2)}%`} fees. {total.toLocaleString()} trades in {hours < 48 ? `${hours.toFixed(1)} hours` : `${(hours / 24).toFixed(0)} days`}.
+          </p>
+        </div>
+      </div>
+      <div className="arenagrid">
+        {a.board.map((r) => {
+          const isBest = a.best === r.key;
+          const sigs = Object.entries(r.signals_now);
+          return (
+            <div key={r.key} className={`card botcard ${isBest ? "best" : ""} ${following === r.key ? "mine" : ""}`}>
+              <div className="row between">
+                <span className="rank">{r.trades > 0 && r.pnl_bps > 0 && MEDAL[r.rank - 1] ? MEDAL[r.rank - 1] : `#${r.rank}`}</span>
+                <span className="pill">{r.style}</span>
+              </div>
+              <h3 className="botname">{r.name}{isBest && <span className="bestpill">BEST</span>}</h3>
+              <div className="muted small about">{r.about}</div>
+              <div className="bignums">
+                <div><span className="muted small">Win rate</span><b className={(r.win_rate ?? 0) >= 0.5 ? "up" : r.win_rate === null ? "" : "down"}>{pctv(r.win_rate)}</b></div>
+                <div><span className="muted small">Profit</span><b className={r.trades === 0 ? "" : r.pnl_bps >= 0 ? "up" : "down"}>{r.trades ? bps(r.pnl_bps) : "—"}</b></div>
+                <div><span className="muted small">Trades</span><b>{r.trades}</b></div>
+              </div>
+              <Curve pts={r.curve} />
+              <div className="botmeta small">
+                <span>Direction right <b>{pctv(r.accuracy)}</b></span>
+                <span>Last 50 <b>{pctv(r.recent_win_rate)}</b></span>
+                <span>Avg/trade <b className={(r.avg_bps ?? 0) >= 0 ? "up" : "down"}>{bps(r.avg_bps)}</b></span>
+                <span>Profit factor <b>{r.profit_factor ?? "—"}</b></span>
+                <span>Worst drop <b className="down">{r.trades ? bps(-r.max_dd_bps) : "—"}</b></span>
+                <span title="It learns from every signal it tested, also the ones it skipped">Learned from <b>{r.learned_from}</b> {r.gate_on ? "· filter ON" : "· exploring"}</span>
+              </div>
+              <div className="sigchips">
+                {sigs.length === 0 ? <span className="muted small">No signal right now</span> : sigs.slice(0, 4).map(([sym, s]) => (
+                  <span key={sym} className={`chip ${s.side === "LONG" ? "up" : "down"}`} title={s.why}>
+                    <CoinIcon base={sym.replace(/USDT$/, "")} size={14} /> {sym.replace(/USDT$/, "")} {s.side}
+                  </span>
+                ))}
+              </div>
+              <div className="row between" style={{ marginTop: 10 }}>
+                <button className="small" onClick={() => setOpen(open === r.key ? null : r.key)}>{open === r.key ? "Hide trades" : "Last trades"}</button>
+                {onFollow && (following === r.key
+                  ? <span className="small up">✓ Your bot copies this</span>
+                  : <button className="small primary" style={{ width: "auto" }} onClick={() => onFollow(r.key)}>Copy this bot</button>)}
+              </div>
+              {open === r.key && (
+                <div className="minitrades">
+                  {(a.recent[r.key] ?? []).length === 0 && <div className="muted small">No finished trades yet.</div>}
+                  {(a.recent[r.key] ?? []).map((t) => (
+                    <div key={t.closed + t.symbol} className="small mtrow" title={t.why}>
+                      <span className="muted">{time(t.closed)}</span>
+                      <b>{t.symbol.replace(/USDT$/, "")}</b>
+                      <span className={t.side === "LONG" ? "up" : "down"}>{t.side}</span>
+                      <span className={t.win ? "up" : "down"}>{bps(t.net_bps)}</span>
+                      <span className="muted">{t.reason}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="muted small explain">
+        How the arena works: every bot reads the same live data and suggests trades with its own take-profit, stop-loss and time limit.
+        All suggestions are tested with pretend money. Each bot has its own small learning filter: after 30 results it only takes the
+        kind of signals that have been winning, and keeps testing the rest in the background so it keeps learning. Ranking = average
+        profit per trade after fees, adjusted for how many trades it has made. A bot that did well before can still lose - no bot wins
+        every trade.
+      </p>
+    </section>
+  );
+}

@@ -78,6 +78,22 @@ Trade → **Real money** → connect a real Binance key:
 - Binance blocks its trading API from US servers, so real trading works when FlowRadar runs outside the US (e.g. your PC in India), not on Render's free plan.
 - If you open this to other people (`all`), you are running a service that holds their keys: have the Terms reviewed by a lawyer and check the rules in your country first.
 
+## Bot Arena (7 strategy bots, public leaderboard)
+
+AI Bot → **Bot Arena** shows a team of bots that all paper-trade the live order book 24/7 (no keys needed), ranked after fees:
+
+| Bot | Idea |
+|---|---|
+| AI Learner | online model on 15 order-book/flow features (the brain above) |
+| Wall Bounce | bounce off a real big order (stayed 20s+) just below/above the price |
+| Book Pressure | much more money waiting on one side near the price + flow on the same side |
+| Whale Follow | whales hit one side hard in the last minute |
+| Volume Breakout | break of the 15-min high/low on a volume spike with flow agreeing |
+| Exhaustion Fade | fade a sharp 5-min move when the pushing side runs out of steam |
+| Team | votes of all bots, weighted by each bot's recent win rate |
+
+Each bot has its own learning filter: after 30 results it only takes the kind of signals that won before; the rest keep being tested in the background ("shadow" trades) so it keeps learning. Leaderboard: win rate, direction accuracy, profit after fees, profit factor, worst drawdown, equity curve, live signals. Your demo bot can copy any arena bot or "always the best bot" (needs 30+ trades and profit). Today shows the top 3. Data: `data/bot/arena.json`.
+
 ## Big traders: longs, shorts, liquidations (futures)
 
 Real Binance futures data, shown on every futures coin page ("Big traders" card), in the scanner ("Big traders 5m" column) and on Whales → "Longs & shorts":

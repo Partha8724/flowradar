@@ -193,6 +193,7 @@ class BotSettings:
     max_hold_sec: int = 600
     max_open: int = 3
     leverage: int = 2
+    strategy: str = "ai"  # ai | a Bot Arena strategy key | best
 
     def clean(self, cap_usd: float, max_lev: int) -> None:
         self.symbols = [s.upper().strip() for s in self.symbols if s.strip()][:12]
@@ -203,6 +204,8 @@ class BotSettings:
         self.max_hold_sec = int(max(30, min(int(self.max_hold_sec), 86400)))
         self.max_open = int(max(1, min(int(self.max_open), 10)))
         self.leverage = int(max(1, min(int(self.leverage), max_lev)))
+        if not isinstance(self.strategy, str) or not self.strategy:
+            self.strategy = "ai"
 
 
 @dataclass
@@ -217,6 +220,10 @@ class Position:
     x: list[float]
     reasons: list[str]
     close_qty: str = ""
+    tp_bps: float = 0.0  # 0 = use the runner's settings
+    sl_bps: float = 0.0
+    hold_sec: int = 0
+    strategy: str = "ai"
 
 
 @dataclass
@@ -426,6 +433,8 @@ class Runner:
         for k in ("order_usd", "confidence", "tp_bps", "sl_bps", "max_hold_sec", "max_open", "leverage"):
             if k in d and d[k] is not None:
                 setattr(self.settings, k, d[k])
+        if isinstance(d.get("strategy"), str) and (d["strategy"] in ("ai", "best") or d["strategy"] in self.bot.arena.by_key):
+            self.settings.strategy = d["strategy"]
         if isinstance(d.get("symbols"), list):
             tracked = set(self.bot.flows())
             self.settings.symbols = [s for s in (x.upper() for x in d["symbols"]) if s in tracked]
@@ -437,9 +446,27 @@ class Runner:
     async def step(self, now: float) -> None:
         for sym in list(self.open):
             await self._manage(sym, now)
-        if self.running and now >= self.paused_until:
+        if self.running and now >= self.paused_until and self.settings.strategy == "ai":
             for sym in self.settings.symbols:
                 await self._maybe_open(sym, now)
+
+    def follows(self) -> str:
+        """The arena strategy this runner copies ("" = its own AI logic)."""
+        s = self.settings.strategy
+        if s == "best":
+            return self.bot.arena.best() or ""
+        return "" if s == "ai" else s
+
+    async def copy(self, p: Any, now: float) -> None:
+        """Copy a trade that an arena bot just took (same side, same exits), on this account's demo key."""
+        if not self.running or now < self.paused_until or p.symbol not in self.settings.symbols:
+            return
+        if p.symbol in self.open or len(self.open) >= self.settings.max_open or now < self.cooldown.get(p.symbol, 0):
+            return
+        if p.side == "SHORT" and self.market == "spot":
+            return
+        await self._open(p.symbol, p.side, now, 0.5 + p.strength / 2, list(p.x), [f"{self.bot.arena.by_key[p.strategy].name}: {p.reason}"],
+                         p.tp_bps, p.sl_bps, p.hold_sec, p.strategy)
 
     async def _maybe_open(self, sym: str, now: float) -> None:
         brain = self.bot.brain
@@ -454,6 +481,10 @@ class Runner:
         side = "LONG" if p >= conf else "SHORT" if p <= 1 - conf else None
         if side is None or (side == "SHORT" and self.market == "spot"):
             return
+        await self._open(sym, side, now, p, list(x), sig["reasons"])
+
+    async def _open(self, sym: str, side: str, now: float, p: float, x: list[float], reasons: list[str],
+                    tp: float = 0.0, sl: float = 0.0, hold: int = 0, strategy: str = "ai") -> None:
         f = self.bot.flows().get(sym)
         if f is None:
             return
@@ -475,8 +506,9 @@ class Runner:
             fee = sum(float(fl.get("commission") or 0) for fl in order.get("fills", []) if fl.get("commissionAsset") == base)
             qty = max(qty - fee, 0.0)
         avg = float(order.get("avgPrice") or 0) or (float(order.get("cummulativeQuoteQty") or 0) / qty if qty else 0) or f.last_price
-        self.open[sym] = Position(sym, side, qty, avg, self.settings.order_usd, now, p, list(x), sig["reasons"])
-        log.info("bot[%s] OPEN %s %s qty=%s @ %s (p=%.3f)", self.rid[:6], side, sym, qty, avg, p)
+        self.open[sym] = Position(sym, side, qty, avg, self.settings.order_usd, now, p, x, reasons,
+                                  tp_bps=tp, sl_bps=sl, hold_sec=hold, strategy=strategy)
+        log.info("bot[%s] OPEN %s %s qty=%s @ %s (%s)", self.rid[:6], side, sym, qty, avg, strategy)
         self.save()
 
     async def _manage(self, sym: str, now: float) -> None:
@@ -488,11 +520,14 @@ class Runner:
         d = 1 if pos.side == "LONG" else -1
         move = (px / pos.entry - 1) * 1e4 * d if pos.entry else 0.0
         reason = None
-        if move >= self.settings.tp_bps:
+        tp = pos.tp_bps or self.settings.tp_bps
+        sl = pos.sl_bps or self.settings.sl_bps
+        hold = pos.hold_sec or self.settings.max_hold_sec
+        if move >= tp:
             reason = "Take profit"
-        elif move <= -self.settings.sl_bps:
+        elif move <= -sl:
             reason = "Stop loss"
-        elif now - pos.opened >= self.settings.max_hold_sec:
+        elif now - pos.opened >= hold:
             reason = "Time limit"
         elif not self.running and self.cfg.bot_close_on_stop:
             reason = "Bot stopped"
@@ -528,7 +563,7 @@ class Runner:
         move = (px / pos.entry - 1) * 1e4 * d if pos.entry else 0.0
         pnl = pos.usd * (move - 2 * self.cfg.bot_fee_bps) / 1e4
         win = pnl > 0
-        lesson = self.bot.brain.learn_from_trade(pos, px)
+        lesson = self.bot.brain.learn_from_trade(pos, px) if len(pos.x) == NF else "Learned by the bot you copy."
         if move > 0 and not win:
             lesson = "Direction was right, but the move was too small to beat the fees - it needs bigger moves."
         self.loss_streak = 0 if win else self.loss_streak + 1
@@ -540,6 +575,7 @@ class Runner:
         t = {
             "symbol": sym, "side": pos.side, "entry": pos.entry, "exit": px, "usd": pos.usd, "qty": pos.qty,
             "opened": int(pos.opened * 1000), "closed": int(now * 1000), "p": round(pos.p, 3), "reason": reason,
+            "strategy": pos.strategy,
             "move_bps": round(move, 1), "pnl": round(pnl, 2), "win": win, "why": pos.reasons, "lesson": lesson,
         }
         self.trades.append(t)
@@ -573,6 +609,7 @@ class Runner:
             "has_keys": self.has_keys, "ready": ok, "why_not_ready": why,
             "pause_reason": self.pause_reason if now < self.paused_until else "",
             "settings": dataclasses.asdict(self.settings),
+            "following": self.follows(),
             "limits": {"max_order_usd": self.cfg.bot_max_order_usd, "max_leverage": self.cfg.bot_max_leverage,
                        "horizon_sec": self.cfg.bot_horizon_sec, "min_samples": self.cfg.bot_min_samples},
             "model": brain.view(),
@@ -602,6 +639,9 @@ class Bot:
         positions: Callable[[str], dict | None],
         symbols_fn: Callable[[str], dict],
         price_fn: Callable[[str, str], float],
+        walls: Callable[[str], dict | None] | None = None,
+        whale_thr: Callable[[SymbolFlow], float] | None = None,
+        wall_thr: Callable[[SymbolFlow], float] | None = None,
     ) -> None:
         self.cfg, self.session, self.market = cfg, session, market
         self.flows, self.book, self.ensure_book, self.positions = flows, book, ensure_book, positions
@@ -609,6 +649,9 @@ class Bot:
         self.dir = Path(cfg.bot_data_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.brain = Brain(cfg, self.dir / "brain.json")
+        from .arena import Arena  # local import: arena builds on this module
+        self.arena = Arena(self.dir / "arena.json", self.brain, flows, walls or (lambda s: None),
+                           whale_thr or (lambda f: 100_000.0), wall_thr or (lambda f: 500_000.0), fee_bps=cfg.bot_fee_bps)
         self.runners: dict[str, Runner] = {}
         key, secret = cfg.bot_api_key, cfg.bot_api_secret
         if not key and cfg.trading_mode != "live":  # in demo mode the normal (demo) keys can be reused
@@ -641,11 +684,12 @@ class Bot:
 
     def all_symbols(self) -> list[str]:
         flows = self.flows()
-        syms = list(dict.fromkeys(s for r in self.runners.values() for s in r.settings.symbols))
+        syms = list(dict.fromkeys(list(self.cfg.bot_symbols) + [s for r in self.runners.values() for s in r.settings.symbols]))
         return [s for s in syms if s in flows]
 
     def save(self) -> None:
         self.brain.save()
+        self.arena.save()
         for r in self.runners.values():
             r.save()
 
@@ -670,6 +714,11 @@ class Bot:
         for s in syms:
             self.ensure_book(s)
         self.brain.step(now, syms, self.flows(), self.book, self.positions)
+        taken = self.arena.step(now, syms)
         async with self._lock:
             for r in list(self.runners.values()):
                 await r.step(now)
+                follow = r.follows()
+                for p in taken:
+                    if follow and p.strategy == follow:
+                        await r.copy(p, now)

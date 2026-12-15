@@ -125,6 +125,9 @@ class FlowRadar:
                 positions=lambda sym, bm=bm: self.positions.detail(sym) if self.positions and bm == "futures" else None,
                 symbols_fn=lambda m: self.collectors[m].symbols if m in self.collectors else {},
                 price_fn=lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0),
+                walls=lambda sym, bcol=bcol: bcol.walls[sym].counts() if sym in bcol.walls else None,
+                whale_thr=lambda f: f.whale_threshold(self.cfg.whale_fraction, self.cfg.whale_min_usd, self.cfg.whale_max_usd),
+                wall_thr=lambda f, bcol=bcol: bcol.wall_threshold(f),
             )
         if self.bot:
             for aid in list(self.accounts.items):
@@ -754,6 +757,11 @@ class FlowRadar:
             r = self.bot.add_runner(acct[0], *keys)
         return r
 
+    async def arena_api(self, request: web.Request) -> web.Response:
+        if not self.bot:
+            return web.json_response({"available": False})
+        return web.json_response({"available": True, "market": self.bot.market, **self.bot.arena.view()}, dumps=dumps)
+
     async def bot_status(self, request: web.Request) -> web.Response:
         if not self.bot:
             return web.json_response({"available": False})
@@ -891,6 +899,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/trade/close", fr.trade_close)
     app.router.add_post("/api/trade/leverage", fr.trade_leverage)
     app.router.add_get("/api/bot", fr.bot_status)
+    app.router.add_get("/api/arena", fr.arena_api)
     app.router.add_post("/api/accounts", fr.account_add)
     app.router.add_get("/api/terms", fr.terms_api)
     app.router.add_get("/api/accounts/me", fr.account_me)

@@ -91,3 +91,28 @@ async def test_bot_trades_on_demo_and_learns_from_a_loss(tmp_path):
                lambda m: info, lambda m, s: f.last_price)
     assert len(bot2.owner.trades) == 1 and bot2.brain.model.count == bot.brain.model.count
     await asyncio.sleep(0)
+
+
+def test_arena_paper_trades_rank_and_learn(tmp_path):
+    from flowradar.arena import Arena, WhaleFollow
+    from flowradar.bot import Brain
+    cfg = Settings()
+    f = _flow(100_000.0)
+    now = int(time.time())
+    for i in range(3):  # whales buying hard in the last minute
+        f.add_trade((now - 5 + i) * 1000, 100_000.0, 3.0, True, 100_000)
+    flows = {"BTCUSDT": f}
+    brain = Brain(cfg, tmp_path / "brain.json")
+    brain.features["BTCUSDT"] = [0.0] * NF
+    ar = Arena(tmp_path / "arena.json", brain, lambda: flows, lambda s: None, lambda f: 100_000.0, lambda f: 500_000.0)
+    assert WhaleFollow().signal({"flow": f, "now": now, "whale_thr": 100_000.0}).side == "LONG"
+    taken = ar.step(now, ["BTCUSDT"])
+    assert any(p.strategy == "whale" and p.side == "LONG" and p.taken for p in taken)
+    f.last_price = 100_600.0  # +60 bps -> take profit
+    ar.step(now + 5, ["BTCUSDT"])
+    b = {r["key"]: r for r in ar.board()}
+    assert b["whale"]["trades"] == 1 and b["whale"]["win_rate"] == 1.0 and b["whale"]["pnl_bps"] > 0
+    assert b["whale"]["rank"] == 1 and b["whale"]["learned_from"] == 1
+    ar.save()
+    ar2 = Arena(tmp_path / "arena.json", brain, lambda: flows, lambda s: None, lambda f: 1.0, lambda f: 1.0)
+    assert ar2.stats["whale"].trades == 1

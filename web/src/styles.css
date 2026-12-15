@@ -357,6 +357,38 @@ a.primary { background: var(--accent); color: #fff; font-weight: 600; }
 .terms p, .terms li { color: var(--text-2); line-height: 1.65; font-size: 13.5px; }
 .terms ul { padding-left: 18px; }
 
+/* bot arena */
+.bottabs { padding-bottom: 0; }
+.arenahead h2 { font-size: 24px; display: flex; align-items: center; gap: 10px; }
+.livebadge { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; padding: 3px 8px; border-radius: 999px; background: var(--down-soft); color: var(--down); animation: pulse-dot 1.6s infinite; }
+.arenagrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; margin-top: 14px; }
+.botcard { display: flex; flex-direction: column; gap: 8px; transition: transform 0.25s var(--ease), box-shadow 0.25s; }
+.botcard:hover { transform: translateY(-2px); }
+.botcard.best { border-color: rgba(255, 214, 10, 0.45); box-shadow: 0 0 0 1px rgba(255, 214, 10, 0.25), 0 24px 60px -30px rgba(255, 214, 10, 0.35); }
+.botcard.mine { border-color: rgba(10, 132, 255, 0.5); }
+.botcard .rank { font-size: 22px; font-weight: 700; }
+.botname { font-size: 18px; margin: 0; display: flex; align-items: center; gap: 8px; }
+.bestpill { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; padding: 3px 8px; border-radius: 999px; background: rgba(255, 214, 10, 0.15); color: var(--warn); }
+.botcard .about { min-height: 36px; }
+.bignums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bignums > div { display: grid; padding: 8px 10px; border-radius: 12px; background: var(--surface); }
+.bignums b { font-size: 20px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.curve { width: 100%; height: 34px; display: block; }
+.botmeta { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; color: var(--text-2); }
+.botmeta b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sigchips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px 3px 4px; border-radius: 999px; background: var(--surface-2); }
+.chip.up { background: var(--up-soft); }
+.chip.down { background: var(--down-soft); }
+.minitrades { display: grid; gap: 3px; border-top: 1px solid var(--hair); padding-top: 8px; }
+.mtrow { display: grid; grid-template-columns: 58px 44px 44px 58px 1fr; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.topbots { display: block; color: var(--text); margin-bottom: 14px; background: linear-gradient(120deg, rgba(255, 214, 10, 0.06), rgba(10, 132, 255, 0.05)); }
+.topbots:hover { opacity: 1; border-color: var(--hair-2); }
+.topbotrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 10px; }
+.topbot { display: grid; gap: 2px; }
+.topbot b { font-size: 20px; }
+@media (max-width: 860px) { .topbotrow { grid-template-columns: 1fr; } .arenagrid { grid-template-columns: 1fr; } }
+
 /* AI bot */
 .demopill { display: inline-block; vertical-align: middle; margin-left: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: #64b5ff; border: 1px solid rgba(10, 132, 255, 0.35); }
 .bigbtn { padding: 12px 22px; border-radius: 14px; font-weight: 650; font-size: 15px; border: 0; }
