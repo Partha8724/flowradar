@@ -88,7 +88,19 @@ Trade → **Real money** → connect a real Binance key:
 - **Limit-order entries** (`BOT_ENTRY=maker`, post-only GTX / LIMIT_MAKER, cancelled after `BOT_MAKER_WAIT_SEC`): ~0.02% instead of ~0.05% fee.
 - Saved in `data/bot/brain.json`; changing the feature list starts a fresh brain automatically.
 
-## Bot Arena (8 strategy bots, public leaderboard)
+## Master Trader (team of 8 analysts)
+
+AI Bot → **👑 Master Trader**: for every coin, 8 analysts give their confirmation at the same moment, shown as a live checklist:
+order book / big order, trend follower (1-min EMA 10/30), support & resistance (swing highs/lows + real big orders), candle pattern
+(engulfing, hammer, shooting star, strong close), RSI(14), order flow, volume, AI brain. The master trades when at least
+`MASTER_MIN_CONFIRM` (5) agree and at most 1 disagrees, unless blocked (RSI extreme against, level right in front).
+
+- **HOLD**: `MASTER_MIN_CONFIRM + 2` or more agree **and** the trend analyst agrees -> full size, target at the next level (>= 2.5x stop),
+  up to 2 hours, stop moves to break-even after +1x stop and then keeps half of the best move.
+- **QUICK**: normal agreement or against the trend -> half size, small target (1.2x stop), out within 10 minutes.
+- The stop sits just beyond the support/resistance. It is ranked in the Bot Arena like every other bot, and your demo bot can copy it.
+
+## Bot Arena (9 strategy bots, public leaderboard)
 
 AI Bot → **Bot Arena** shows a team of bots that all paper-trade the live order book 24/7 (no keys needed), ranked after fees:
 
@@ -101,6 +113,7 @@ AI Bot → **Bot Arena** shows a team of bots that all paper-trade the live orde
 | Volume Breakout | break of the 15-min high/low on a volume spike with flow agreeing (only in trending markets) |
 | Exhaustion Fade | fade a sharp 5-min move when the pushing side runs out of steam (only in choppy markets) |
 | Trend Rider | clean 1-hour trend (fast EMA above slow, high efficiency) with the order book agreeing; wide target |
+| Master Trader | 8 analysts must confirm (see above); HOLD or QUICK trades |
 | Team | votes of all bots, weighted by each bot's recent win rate |
 
 Each bot has its own AI filter (linear + neural network team, meta-labeling): after 30 results it only takes the kind of signals that won before; the rest keep being tested in the background ("shadow" trades) so it keeps learning. Leaderboard: win rate, direction accuracy, profit after fees, profit factor, worst drawdown, equity curve, live signals. Your demo bot can copy any arena bot or "always the best bot" (needs 30+ trades and profit). Today shows the top 3. Data: `data/bot/arena.json`.

@@ -40,6 +40,9 @@ class Signal:
     tp_bps: float
     sl_bps: float
     hold_sec: int
+    size: float = 1.0  # fraction of the normal order size
+    trail: bool = False  # move the stop to break-even (then lock profit) as the trade runs
+    tier: str = ""  # Master Trader: Hold / Quick
 
 
 @dataclass
@@ -58,6 +61,10 @@ class PaperPos:
     taken: bool
     pending: bool = False  # maker entry not filled yet
     deadline: float = 0.0
+    size: float = 1.0
+    trail: bool = False
+    best: float = 0.0  # best move so far (bps)
+    tier: str = ""
 
 
 @dataclass
@@ -120,6 +127,15 @@ def _range(f: SymbolFlow, start: int, end: int) -> tuple[float, float]:
             hi = max(hi, k.high)
             lo = min(lo, k.low)
     return hi, (lo if lo < math.inf else 0.0)
+
+
+def trailing_stop(best: float, sl: float, trail: bool, fees: float) -> float:
+    """Stop level in bps from entry. With trailing: after +1x stop -> break-even (fees covered); after +2x stop -> keep half."""
+    if not trail or best < sl:
+        return -sl
+    if best < 2 * sl:
+        return fees + 1
+    return max(fees + 1, best * 0.5)
 
 
 def _ratio(a: float, b: float) -> float:
@@ -263,6 +279,226 @@ class TrendRider(Strategy):
         return None
 
 
+# ---------------------------------------------------------------- master trader (team of analysts)
+def rsi(closes: list[float], n: int = 14) -> float | None:
+    """Wilder's RSI."""
+    if len(closes) < n + 2:
+        return None
+    gains = losses = 0.0
+    for a, b in zip(closes[:n], closes[1:n + 1]):
+        d = b - a
+        gains += max(d, 0.0)
+        losses += max(-d, 0.0)
+    ag, al = gains / n, losses / n
+    for a, b in zip(closes[n:-1], closes[n + 1:]):
+        d = b - a
+        ag = (ag * (n - 1) + max(d, 0.0)) / n
+        al = (al * (n - 1) + max(-d, 0.0)) / n
+    return 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+
+
+def levels(candles: list[list[float]], walls: dict | None, px: float) -> tuple[float, float, str, str]:
+    """Nearest support below and resistance above: swing lows/highs of 1-min candles + real big orders."""
+    sup, res = [], []
+    for i in range(2, len(candles) - 2):
+        lo, hi = candles[i][3], candles[i][2]
+        if lo <= min(c[3] for c in candles[i - 2:i + 3]):
+            sup.append((lo, "swing low"))
+        if hi >= max(c[2] for c in candles[i - 2:i + 3]):
+            res.append((hi, "swing high"))
+    for w in (walls or {}).get("resting", []):
+        (sup if w["side"] == "BID" else res).append((w["price"], f"${w['usd'] / 1e6:.1f}M wall"))
+    below = [x for x in sup if x[0] < px]
+    above = [x for x in res if x[0] > px]
+    s = max(below, key=lambda x: x[0]) if below else (0.0, "")
+    r = min(above, key=lambda x: x[0]) if above else (0.0, "")
+    return s[0], r[0], s[1], r[1]
+
+
+ANALYSTS = [
+    ("bigorder", "Order book / big order"),
+    ("trend", "Trend follower"),
+    ("levels", "Support & resistance"),
+    ("candle", "Candle pattern"),
+    ("rsi", "RSI"),
+    ("flow", "Order flow (buyers vs sellers)"),
+    ("volume", "Volume"),
+    ("ai", "AI brain"),
+]
+
+
+class MasterTrader(Strategy):
+    key, name, style = "master", "Master Trader", "Team of 8 analysts"
+    about = ("8 specialist analysts check the same coin at the same moment: big orders, trend, support/resistance, "
+             "candle, RSI, order flow, volume and the AI. The master trades only when enough of them confirm the same side.")
+
+    def __init__(self, min_confirm: int = 5) -> None:
+        self.min_confirm = min_confirm
+
+    def analyze(self, ctx: dict) -> dict | None:
+        f, now, px, x = ctx["flow"], ctx["now"], ctx["price"], ctx["x"]
+        if x is None or px <= 0:
+            return None
+        cs = f.candles(60, 70)
+        closed = cs[:-1]  # the last candle is still forming
+        votes: dict[str, tuple[str, str]] = {}  # key -> (LONG / SHORT / "", why)
+
+        # 1) order book / big order
+        walls = ctx["walls"] or {}
+        near = x[I_NEAR]
+        bid_w = [w for w in walls.get("resting", []) if w["side"] == "BID" and 0 < (px - w["price"]) / px * 1e4 <= 30]
+        ask_w = [w for w in walls.get("resting", []) if w["side"] == "ASK" and 0 < (w["price"] - px) / px * 1e4 <= 30]
+        bu, au = sum(w["usd"] for w in bid_w), sum(w["usd"] for w in ask_w)
+        if bu > au * 1.5 and bu > 0:
+            votes["bigorder"] = ("LONG", f"${bu / 1e6:.2f}M real buy orders just below")
+        elif au > bu * 1.5 and au > 0:
+            votes["bigorder"] = ("SHORT", f"${au / 1e6:.2f}M real sell orders just above")
+        elif near > 0.3:
+            votes["bigorder"] = ("LONG", f"book {near:+.0%} buy side near price")
+        elif near < -0.3:
+            votes["bigorder"] = ("SHORT", f"book {near:+.0%} sell side near price")
+        else:
+            votes["bigorder"] = ("", "no clear big order side")
+
+        # 2) trend follower
+        closes = [c[4] for c in closed]
+        if len(closes) >= 30:
+            fast, slow = ema(closes, 10), ema(closes, 30)
+            tr = (fast / slow - 1) * 1e4 if slow else 0.0
+            if tr > 5 and px > fast:
+                votes["trend"] = ("LONG", f"uptrend: fast avg {tr:+.0f}bps over slow")
+            elif tr < -5 and px < fast:
+                votes["trend"] = ("SHORT", f"downtrend: fast avg {tr:+.0f}bps under slow")
+            else:
+                votes["trend"] = ("", f"no clear trend ({tr:+.0f}bps)")
+        else:
+            votes["trend"] = ("", "needs 30 minutes of candles")
+
+        # 3) support & resistance
+        sup, res, sname, rname = levels(closed[-60:], walls, px)
+        ds = (px - sup) / px * 1e4 if sup else 1e9
+        dr = (res - px) / px * 1e4 if res else 1e9
+        if ds <= 35 and dr >= 2 * ds:
+            votes["levels"] = ("LONG", f"near support {sup:g} ({sname}), room to {res:g}" if res else f"near support {sup:g} ({sname})")
+        elif dr <= 35 and ds >= 2 * dr:
+            votes["levels"] = ("SHORT", f"near resistance {res:g} ({rname}), room to {sup:g}" if sup else f"near resistance {res:g} ({rname})")
+        else:
+            votes["levels"] = ("", "in the middle of the range")
+
+        # 4) candle pattern (last two closed 1-min candles)
+        if len(closed) >= 6:
+            (_, o1, h1, l1, c1, _, _), (_, o2, h2, l2, c2, v2, _) = closed[-2], closed[-1]
+            body2, rng2 = abs(c2 - o2), max(h2 - l2, 1e-12)
+            avg_rng = sum(c[2] - c[3] for c in closed[-6:-1]) / 5 or rng2
+            lower_wick, upper_wick = min(o2, c2) - l2, h2 - max(o2, c2)
+            if c2 > o2 and c1 < o1 and c2 >= o1 and o2 <= c1:
+                votes["candle"] = ("LONG", "bullish engulfing")
+            elif c2 < o2 and c1 > o1 and c2 <= o1 and o2 >= c1:
+                votes["candle"] = ("SHORT", "bearish engulfing")
+            elif lower_wick >= 2 * max(body2, 1e-12) and lower_wick > 0.5 * rng2:
+                votes["candle"] = ("LONG", "hammer (buyers pushed back from the low)")
+            elif upper_wick >= 2 * max(body2, 1e-12) and upper_wick > 0.5 * rng2:
+                votes["candle"] = ("SHORT", "shooting star (sellers pushed back from the high)")
+            elif c2 > o2 and rng2 > 1.3 * avg_rng and (c2 - l2) / rng2 > 0.75:
+                votes["candle"] = ("LONG", "strong green candle closing near its high")
+            elif c2 < o2 and rng2 > 1.3 * avg_rng and (h2 - c2) / rng2 > 0.75:
+                votes["candle"] = ("SHORT", "strong red candle closing near its low")
+            else:
+                votes["candle"] = ("", "no pattern")
+        else:
+            votes["candle"] = ("", "needs a few candles")
+
+        # 5) RSI (14, 1-min)
+        r = rsi(closes)
+        if r is None:
+            votes["rsi"] = ("", "needs 16 candles")
+        elif 52 <= r <= 68:
+            votes["rsi"] = ("LONG", f"RSI {r:.0f}: buyers in control, not overbought")
+        elif 32 <= r <= 48:
+            votes["rsi"] = ("SHORT", f"RSI {r:.0f}: sellers in control, not oversold")
+        elif r < 25:
+            votes["rsi"] = ("LONG", f"RSI {r:.0f}: oversold, bounce likely")
+        elif r > 75:
+            votes["rsi"] = ("SHORT", f"RSI {r:.0f}: overbought, pullback likely")
+        else:
+            votes["rsi"] = ("", f"RSI {r:.0f}: neutral")
+        rsi_val = r
+
+        # 6) order flow
+        fl = x[I_FLOW60]
+        votes["flow"] = (("LONG", f"buyers {fl:+.0%} stronger (60s)") if fl > 0.15
+                         else ("SHORT", f"sellers {-fl:.0%} stronger (60s)") if fl < -0.15 else ("", "buyers and sellers even"))
+
+        # 7) volume: confirms the side the money is pushing
+        act = math.expm1(x[10])
+        side = "LONG" if fl > 0 else "SHORT"
+        votes["volume"] = ((side, f"volume {act:.1f}x normal behind the move") if act >= 1.2 and abs(fl) > 0.05
+                           else ("", f"volume {act:.1f}x normal"))
+
+        # 8) AI brain
+        sig = ctx["brain"].signals.get(ctx["sym"])
+        if sig and sig["p_long"] >= 0.55 and sig["ev_long"] > 0:
+            votes["ai"] = ("LONG", f"AI: {sig['p_long'] * 100:.0f}% chance a long wins")
+        elif sig and sig["p_short"] >= 0.55 and sig["ev_short"] > 0:
+            votes["ai"] = ("SHORT", f"AI: {sig['p_short'] * 100:.0f}% chance a short wins")
+        else:
+            votes["ai"] = ("", "AI not sure")
+
+        n_long = sum(1 for v, _ in votes.values() if v == "LONG")
+        n_short = sum(1 for v, _ in votes.values() if v == "SHORT")
+        decision, veto = "", ""
+        if n_long >= self.min_confirm and n_short <= 1:
+            decision = "LONG"
+            if rsi_val is not None and rsi_val > 78:
+                veto = "RSI far overbought"
+            elif dr < 8:
+                veto = "resistance right above"
+        elif n_short >= self.min_confirm and n_long <= 1:
+            decision = "SHORT"
+            if rsi_val is not None and rsi_val < 22:
+                veto = "RSI far oversold"
+            elif ds < 8:
+                veto = "support right below"
+        # exits from the levels: stop just beyond support/resistance
+        vol = max(10.0, x[I_VOL5])
+        if decision == "LONG":
+            sl = max(15.0, min(150.0, (ds if ds < 1e8 else vol) + 6))
+            room = dr - 4 if dr < 1e8 else 4 * sl
+        else:
+            sl = max(15.0, min(150.0, (dr if dr < 1e8 else vol) + 6))
+            room = ds - 4 if ds < 1e8 else 4 * sl
+        # two kinds of trade:
+        #   HOLD  - strong agreement (min+2 analysts) AND the trend analyst agrees: full size, big target, held up to 2h,
+        #           stop moves to break-even and then locks profit as it runs
+        #   QUICK - normal agreement or against the trend: half size, small target, out within 10 minutes
+        n_side = n_long if decision == "LONG" else n_short
+        tier = ""
+        if decision:
+            tier = "HOLD" if n_side >= self.min_confirm + 2 and votes["trend"][0] == decision else "QUICK"
+        if tier == "HOLD":
+            tp, hold, size, trail = max(2.5 * sl, min(400.0, room)), 7200, 1.0, True
+        else:
+            tp, hold, size, trail = max(1.2 * sl, 18.0), 600, 0.5, False
+        return {
+            "analysts": [{"key": k, "name": n, "vote": votes[k][0], "why": votes[k][1]} for k, n in ANALYSTS],
+            "long": n_long, "short": n_short, "need": self.min_confirm,
+            "decision": "" if veto else decision, "veto": veto, "tp": round(tp, 1), "sl": round(sl, 1),
+            "tier": "" if veto else tier, "hold_sec": hold, "size": size, "trail": trail,
+            "support": sup or None, "resistance": res or None, "rsi": round(rsi_val, 1) if rsi_val is not None else None,
+            "time": int(now * 1000),
+        }
+
+    def signal(self, ctx: dict) -> Signal | None:
+        a = self.analyze(ctx)
+        if a is not None:
+            ctx["arena"].master[ctx["sym"]] = a
+        if not a or not a["decision"]:
+            return None
+        n = a["long"] if a["decision"] == "LONG" else a["short"]
+        why = f"{a['tier']} · {n}/8 confirm: " + ", ".join(x["name"] for x in a["analysts"] if x["vote"] == a["decision"])
+        return Signal(a["decision"], n / 8, why, a["tp"], a["sl"], a["hold_sec"], size=a["size"], trail=a["trail"], tier=a["tier"])
+
+
 class Team(Strategy):
     key, name, style = "team", "Team (all bots vote)", "Ensemble"
     about = "Takes a trade when several bots agree, each vote weighted by that bot's recent win rate."
@@ -284,7 +520,7 @@ class Team(Strategy):
         return None
 
 
-STRATEGIES: list[Strategy] = [AILearner(), WallBounce(), ImbalanceMomentum(), WhaleFollow(), Breakout(), Exhaustion(), TrendRider(), Team()]
+STRATEGIES: list[Strategy] = [AILearner(), WallBounce(), ImbalanceMomentum(), WhaleFollow(), Breakout(), Exhaustion(), TrendRider(), MasterTrader(), Team()]
 
 
 # ---------------------------------------------------------------- arena
@@ -293,8 +529,13 @@ class Arena:
         self, path: Path, brain: Brain, flows: Callable[[], dict[str, SymbolFlow]],
         walls: Callable[[str], dict | None], whale_thr: Callable[[SymbolFlow], float], wall_thr: Callable[[SymbolFlow], float],
         fee_bps: float = 5.0, slip_bps: float = 1.0, maker: bool = True, maker_fee_bps: float = 2.0, maker_wait: int = 20,
+        master_confirm: int = 0,
     ) -> None:
         self.maker, self.maker_fee_bps, self.maker_wait = maker, maker_fee_bps, maker_wait
+        if master_confirm:
+            for st in STRATEGIES:
+                if isinstance(st, MasterTrader):
+                    st.min_confirm = max(3, min(8, master_confirm))
         self.path, self.brain, self.flows, self.walls = path, brain, flows, walls
         self.whale_thr, self.wall_thr = whale_thr, wall_thr
         self.fee_bps, self.slip_bps = fee_bps, slip_bps
@@ -307,6 +548,7 @@ class Arena:
         self.history: dict[str, deque] = {s.key: deque(maxlen=60) for s in STRATEGIES}
         self.live: dict[str, dict[str, Signal]] = {}  # latest raw signal per strategy per coin
         self.started = time.time()
+        self.master: dict[str, dict] = {}  # latest Master Trader checklist per coin
         self._load()
 
     # ---------- persistence ----------
@@ -399,10 +641,12 @@ class Arena:
                 if self.maker and limit > 0:
                     # limit order at the best bid/ask: fills only if the price comes to it
                     pos = PaperPos(s.key, sym, sig.side, limit, now, sig.tp_bps, sig.sl_bps, sig.hold_sec, sig.strength,
-                                   sig.reason, list(x), taken, pending=True, deadline=now + self.maker_wait)
+                                   sig.reason, list(x), taken, pending=True, deadline=now + self.maker_wait,
+                                   size=sig.size, trail=sig.trail, tier=sig.tier)
                 else:
                     pos = PaperPos(s.key, sym, sig.side, f.last_price * (1 + (self.slip_bps if sig.side == "LONG" else -self.slip_bps) / 1e4),
-                                   now, sig.tp_bps, sig.sl_bps, sig.hold_sec, sig.strength, sig.reason, list(x), taken)
+                                   now, sig.tp_bps, sig.sl_bps, sig.hold_sec, sig.strength, sig.reason, list(x), taken,
+                                   size=sig.size, trail=sig.trail, tier=sig.tier)
                 self.open[k] = pos
                 if taken:
                     opened.append(pos)
@@ -411,10 +655,12 @@ class Arena:
     def _manage(self, k: tuple[str, str], pos: PaperPos, px: float, now: float) -> None:
         d = 1 if pos.side == "LONG" else -1
         move = (px / pos.entry - 1) * 1e4 * d
+        pos.best = max(pos.best, move)
+        stop = trailing_stop(pos.best, pos.sl_bps, pos.trail, self.maker_fee_bps + self.fee_bps)
         if move >= pos.tp_bps:
             reason = "Take profit"
-        elif move <= -pos.sl_bps:
-            reason = "Stop loss"
+        elif move <= stop:
+            reason = "Stop loss" if stop <= -pos.sl_bps else "Locked profit" if stop > 0 else "Break-even stop"
         elif now - pos.opened >= pos.hold_sec:
             reason = "Time limit"
         else:
@@ -434,7 +680,7 @@ class Arena:
             st.add(net, move > 0, int(now * 1000))
             self.history[pos.strategy].append({
                 "symbol": pos.symbol, "side": pos.side, "entry": round(pos.entry, 8), "exit": px, "opened": int(pos.opened * 1000),
-                "closed": int(now * 1000), "net_bps": round(net, 1), "win": win, "reason": reason, "why": pos.reason,
+                "closed": int(now * 1000), "net_bps": round(net, 1), "win": win, "reason": reason, "why": pos.reason, "tier": pos.tier,
             })
         else:
             st.shadow += 1
@@ -475,6 +721,6 @@ class Arena:
 
     def view(self) -> dict:
         return {"started": int(self.started * 1000), "fee_bps": self.fee_bps, "maker": self.maker, "maker_fee_bps": self.maker_fee_bps,
-                "board": self.board(),
+                "board": self.board(), "master": self.master,
                 "best": self.best(), "recent": {k: list(v)[-15:][::-1] for k, v in self.history.items()}}
 

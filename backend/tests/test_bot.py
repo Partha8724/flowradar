@@ -1,4 +1,5 @@
 import asyncio
+import math
 import random
 import time
 
@@ -183,3 +184,52 @@ async def test_maker_entry_waits_for_fill(tmp_path):
     status["s"] = "FILLED"
     await bot.step()
     assert r.open["BTCUSDT"].maker is True and r.open["BTCUSDT"].entry == 99_999.0
+
+
+def test_master_trader_team_confirms():
+    from flowradar.arena import MasterTrader, rsi
+    assert rsi([float(i) for i in range(30)]) == 100.0
+    f = SymbolFlow("futures", "BTCUSDT", quote_volume_24h=2e9)
+    now = int(time.time()) // 60 * 60 + 30
+    price = 100_000.0
+    # 50 minutes of a steady uptrend with small pullbacks, buyers in control
+    for m in range(50, 0, -1):
+        for s_ in range(0, 60, 6):
+            t = now // 60 * 60 - m * 60 + s_  # whole minutes
+            price *= 0.99992 if m % 3 == 0 else 1.00008  # up two minutes, down one
+            f.add_trade(t * 1000, price, 0.3, (s_ // 6) % 3 != 0, 1e12)
+    for s_ in range(0, 30, 2):  # heavy buying in the current minute
+        f.add_trade((now - 30 + s_) * 1000, price, 2.0, True, 1e12)
+    x = [0.0] * NF
+    x[1], x[5], x[10], x[15] = 0.45, 0.6, math.log1p(2.0), 20.0
+    walls = {"resting": [{"side": "BID", "price": price * 0.999, "usd": 3e6, "qty": 30, "age_sec": 60}]}
+
+    class B:
+        signals = {"BTCUSDT": {"p_long": 0.66, "p_short": 0.2, "ev_long": 8.0, "ev_short": -10.0}}
+
+    class A:
+        master: dict = {}
+
+    ctx = {"sym": "BTCUSDT", "flow": f, "price": price, "x": x, "now": now, "brain": B(), "walls": walls, "arena": A()}
+    m = MasterTrader(min_confirm=5)
+    a = m.analyze(ctx)
+    votes = {v["key"]: v["vote"] for v in a["analysts"]}
+    assert len(a["analysts"]) == 8
+    assert votes["bigorder"] == "LONG" and votes["trend"] == "LONG" and votes["flow"] == "LONG" and votes["ai"] == "LONG"
+    assert a["long"] >= 5 and a["decision"] == "LONG" and a["tp"] >= 1.2 * a["sl"], a
+    sig = m.signal(ctx)
+    assert sig.side == "LONG" and "confirm" in sig.reason and A.master["BTCUSDT"]["decision"] == "LONG"
+    # 7 of 8 agree and the trend agrees -> HOLD (full size, trailing stop, long hold); fewer -> QUICK
+    assert a["tier"] == ("HOLD" if a["long"] >= 7 else "QUICK")
+    if a["tier"] == "HOLD":
+        assert sig.size == 1.0 and sig.trail and sig.hold_sec == 7200 and sig.tp_bps >= 2.5 * sig.sl_bps
+    m2 = MasterTrader(min_confirm=a["long"] - 1)  # needs min+2 -> can't reach HOLD
+    assert m2.analyze(ctx)["tier"] == "QUICK" and m2.signal(ctx).size == 0.5
+
+
+def test_trailing_stop_levels():
+    from flowradar.arena import trailing_stop
+    assert trailing_stop(10, 30, True, 7) == -30      # not far enough yet: normal stop
+    assert trailing_stop(35, 30, True, 7) == 8         # +1x stop reached: break-even (fees covered)
+    assert trailing_stop(100, 30, True, 7) == 50       # +2x stop: keep half the best move
+    assert trailing_stop(100, 30, False, 7) == -30     # QUICK trades don't trail

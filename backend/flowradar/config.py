@@ -160,6 +160,7 @@ class Settings:
     bot_entry: str = field(default_factory=lambda: _env("BOT_ENTRY", "maker").lower())  # maker (limit, post-only) | market
     bot_maker_wait_sec: int = field(default_factory=lambda: _env_int("BOT_MAKER_WAIT_SEC", 20))
     bot_min_tp_bps: float = field(default_factory=lambda: _env_float("BOT_MIN_TP_BPS", 20))
+    master_min_confirm: int = field(default_factory=lambda: _env_int("MASTER_MIN_CONFIRM", 5))  # of 8 analysts
     bot_min_ev_bps: float = field(default_factory=lambda: _env_float("BOT_MIN_EV_BPS", 3))
     bot_mistake_weight: float = field(default_factory=lambda: _env_float("BOT_MISTAKE_WEIGHT", 3))
     bot_pause_after_losses: int = field(default_factory=lambda: _env_int("BOT_PAUSE_AFTER_LOSSES", 5))

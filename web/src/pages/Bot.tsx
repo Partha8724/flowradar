@@ -3,6 +3,7 @@ import { apiGet, apiPost } from "../api";
 import CoinIcon from "../components/CoinIcon";
 import ConnectBinance from "../components/ConnectBinance";
 import BotArena, { useArena } from "../components/BotArena";
+import MasterTraderPanel from "../components/MasterTrader";
 import { getAccount } from "../api";
 import { ApiError } from "../api";
 import { pct, price, time, usd } from "../format";
@@ -407,7 +408,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
 }
 
 export default function BotPage() {
-  const [tab, setTab] = useState<"arena" | "mine">(() => (getAccount("demo") ? "mine" : "arena"));
+  const [tab, setTab] = useState<"master" | "arena" | "mine">(() => (location.hash.includes("master") ? "master" : getAccount("demo") ? "mine" : "master"));
   const [following, setFollowing] = useState<string | undefined>();
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -432,12 +433,14 @@ export default function BotPage() {
     <>
       <div className="page bottabs">
         <div className="seg">
+          <button className={tab === "master" ? "on" : ""} onClick={() => setTab("master")}>👑 Master Trader</button>
           <button className={tab === "arena" ? "on" : ""} onClick={() => setTab("arena")}>🏆 Bot Arena</button>
           <button className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>My bot</button>
         </div>
         {note && <div className="softbanner" style={{ margin: "12px 0 0" }}>{note}</div>}
       </div>
-      {tab === "arena" ? <div className="page" style={{ paddingTop: 8 }}><BotArena following={following} onFollow={follow} /></div> : <MyBot />}
+      {tab === "master" ? <div className="page" style={{ paddingTop: 8 }}><MasterTraderPanel following={following} onFollow={follow} /></div>
+        : tab === "arena" ? <div className="page" style={{ paddingTop: 8 }}><BotArena following={following} onFollow={follow} /></div> : <MyBot />}
     </>
   );
 }

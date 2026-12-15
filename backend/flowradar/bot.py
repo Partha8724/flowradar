@@ -294,6 +294,9 @@ class Position:
     hold_sec: int = 0
     strategy: str = "ai"
     maker: bool = False
+    trail: bool = False
+    best: float = 0.0
+    tier: str = ""
 
 
 @dataclass
@@ -662,7 +665,7 @@ class Runner:
         if p.side == "SHORT" and self.market == "spot":
             return
         await self._open(p.symbol, p.side, now, 0.5 + p.strength / 2, list(p.x), [f"{self.bot.arena.by_key[p.strategy].name}: {p.reason}"],
-                         p.tp_bps, p.sl_bps, p.hold_sec, p.strategy)
+                         p.tp_bps, p.sl_bps, p.hold_sec, p.strategy, self.settings.order_usd * p.size, p.trail, p.tier)
 
     async def _maybe_open(self, sym: str, now: float) -> None:
         brain = self.bot.brain
@@ -687,7 +690,8 @@ class Runner:
                          tp, sl, self.settings.max_hold_sec, "ai", usd)
 
     async def _open(self, sym: str, side: str, now: float, p: float, x: list[float], reasons: list[str],
-                    tp: float = 0.0, sl: float = 0.0, hold: int = 0, strategy: str = "ai", usd: float = 0.0) -> None:
+                    tp: float = 0.0, sl: float = 0.0, hold: int = 0, strategy: str = "ai", usd: float = 0.0,
+                    trail: bool = False, tier: str = "") -> None:
         f = self.bot.flows().get(sym)
         if f is None or sym in self.pending:
             return
@@ -713,9 +717,11 @@ class Runner:
         if req["type"] == "LIMIT":
             # wait for the maker order to fill (checked every step, cancelled after BOT_MAKER_WAIT_SEC)
             self.pending[sym] = {"id": order.get("orderId"), "side": side, "placed": now, "p": p, "x": x, "reasons": reasons,
-                                 "tp": tp, "sl": sl, "hold": hold, "strategy": strategy, "usd": usd, "limit": limit}
+                                 "tp": tp, "sl": sl, "hold": hold, "strategy": strategy, "usd": usd, "limit": limit,
+                                 "trail": trail, "tier": tier}
             return
-        self._record_open(sym, side, now, order, res.get("sent") or {}, f.last_price, p, x, reasons, tp, sl, hold, strategy, usd, False)
+        self._record_open(sym, side, now, order, res.get("sent") or {}, f.last_price, p, x, reasons, tp, sl, hold, strategy, usd, False,
+                          trail, tier)
 
     async def _check_pending(self, sym: str, now: float) -> None:
         pd = self.pending.get(sym)
@@ -742,10 +748,11 @@ class Runner:
             return
         f = self.bot.flows().get(sym)
         self._record_open(sym, pd["side"], now, o, {}, f.last_price if f else pd["limit"], pd["p"], pd["x"], pd["reasons"],
-                          pd["tp"], pd["sl"], pd["hold"], pd["strategy"], pd["usd"], True)
+                          pd["tp"], pd["sl"], pd["hold"], pd["strategy"], pd["usd"], True, pd.get("trail", False), pd.get("tier", ""))
 
     def _record_open(self, sym: str, side: str, now: float, order: dict, sent: dict, last: float, p: float, x: list[float],
-                     reasons: list[str], tp: float, sl: float, hold: int, strategy: str, usd: float, maker: bool) -> None:
+                     reasons: list[str], tp: float, sl: float, hold: int, strategy: str, usd: float, maker: bool,
+                     trail: bool = False, tier: str = "") -> None:
         qty = float(order.get("executedQty") or 0) or float(sent.get("quantity") or 0)
         if self.market == "spot":  # fee is taken from the coin we bought
             base = sym.removesuffix("USDT")
@@ -757,7 +764,7 @@ class Runner:
             avg = last  # a fill price far from the market is a data error - don't trust it
         filled_usd = qty * avg if qty and avg else usd
         self.open[sym] = Position(sym, side, qty, avg, round(filled_usd, 2), now, p, x, reasons,
-                                  tp_bps=tp, sl_bps=sl, hold_sec=hold, strategy=strategy, maker=maker)
+                                  tp_bps=tp, sl_bps=sl, hold_sec=hold, strategy=strategy, maker=maker, trail=trail, tier=tier)
         log.info("bot[%s] OPEN %s %s qty=%s @ %s (%s)", self.rid[:6], side, sym, qty, avg, strategy)
         self.save()
 
@@ -773,10 +780,13 @@ class Runner:
         tp = pos.tp_bps or self.settings.tp_bps
         sl = pos.sl_bps or self.settings.sl_bps
         hold = pos.hold_sec or self.settings.max_hold_sec
+        pos.best = max(pos.best, move)
+        from .arena import trailing_stop
+        stop = trailing_stop(pos.best, sl, pos.trail, self.cfg.bot_maker_fee_bps + self.cfg.bot_fee_bps)
         if move >= tp:
             reason = "Take profit"
-        elif move <= -sl:
-            reason = "Stop loss"
+        elif move <= stop:
+            reason = "Stop loss" if stop <= -sl else "Locked profit" if stop > 0 else "Break-even stop"
         elif now - pos.opened >= hold:
             reason = "Time limit"
         elif not self.running and self.cfg.bot_close_on_stop:
@@ -826,7 +836,7 @@ class Runner:
         t = {
             "symbol": sym, "side": pos.side, "entry": pos.entry, "exit": px, "usd": pos.usd, "qty": pos.qty,
             "opened": int(pos.opened * 1000), "closed": int(now * 1000), "p": round(pos.p, 3), "reason": reason,
-            "strategy": pos.strategy,
+            "strategy": pos.strategy, "tier": pos.tier,
             "move_bps": round(move, 1), "pnl": round(pnl, 2), "win": win, "why": pos.reasons, "lesson": lesson,
         }
         self.trades.append(t)
@@ -905,7 +915,8 @@ class Bot:
         from .arena import Arena  # local import: arena builds on this module
         self.arena = Arena(self.dir / "arena.json", self.brain, flows, walls or (lambda s: None),
                            whale_thr or (lambda f: 100_000.0), wall_thr or (lambda f: 500_000.0), fee_bps=cfg.bot_fee_bps,
-                           maker=cfg.bot_entry == "maker", maker_fee_bps=cfg.bot_maker_fee_bps, maker_wait=cfg.bot_maker_wait_sec)
+                           maker=cfg.bot_entry == "maker", maker_fee_bps=cfg.bot_maker_fee_bps, maker_wait=cfg.bot_maker_wait_sec,
+                           master_confirm=cfg.master_min_confirm)
         self.runners: dict[str, Runner] = {}
         key, secret = cfg.bot_api_key, cfg.bot_api_secret
         if not key and cfg.trading_mode != "live":  # in demo mode the normal (demo) keys can be reused
