@@ -29,6 +29,7 @@ export function AlertBell() {
               {TRADE_STEPS.map((v) => <option key={v} value={v}>{label(v)}</option>)}
             </select>
           </div>
+          <label className="chk"><input type="checkbox" checked={s.positions} onChange={(e) => updateSettings({ positions: e.target.checked })} /> Big traders going long / short, liquidations</label>
           <label className="chk"><input type="checkbox" checked={s.bigOrders} onChange={(e) => updateSettings({ bigOrders: e.target.checked })} /> Big limit orders: placed / filled / pulled</label>
           <div className="field">
             <span>Big order size at least</span>

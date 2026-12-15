@@ -182,6 +182,7 @@ export default function Scanner() {
                 {head("whales", "Whales B/S")}
                 {head("imbalance", "Orders waiting (top 20)")}
                 <th>Biggest wall</th>
+                {effMarket === "futures" && <th title="What big futures traders did in the last 5 minutes">Big traders 5m</th>}
                 {head("score", "Signal")}
               </tr>
             </thead>
@@ -239,6 +240,7 @@ export default function Scanner() {
                           : <span className="down">{usd(r.book.ask_wall.usd)} ask @ {price(r.book.ask_wall.price)}</span>)
                       : "—"}
                   </td>
+                  {effMarket === "futures" && <td className="num small"><PosCell p={r.pos} /></td>}
                   <td><SignalTag s={r.signal} /></td>
                 </tr>
               ))}
@@ -271,5 +273,26 @@ function Leaders({ title, rows, market, side }: { title: string; rows: ScannerRo
         </a>
       ))}
     </section>
+  );
+}
+
+const POS_SHORT: Record<string, [string, string]> = {
+  NEW_LONGS: ["Opening longs", "up"],
+  NEW_SHORTS: ["Opening shorts", "down"],
+  SHORTS_CLOSING: ["Shorts closing", "up"],
+  LONGS_CLOSING: ["Longs closing", "down"],
+  FLAT: ["Quiet", "muted"],
+};
+
+function PosCell({ p }: { p?: ScannerRow["pos"] }) {
+  if (!p || !p.s) return <span className="muted">—</span>;
+  const [label, cls] = POS_SHORT[p.s] ?? ["—", "muted"];
+  return (
+    <>
+      <span className={cls}>{label}</span>
+      <div className="sub">
+        OI {p.oi5 !== undefined ? pct(p.oi5) : "—"}{p.tl !== undefined ? ` · top ${p.tl.toFixed(0)}% long` : ""}
+      </div>
+    </>
   );
 }

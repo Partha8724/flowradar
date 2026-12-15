@@ -86,6 +86,9 @@ class Settings:
     whale_fraction: float = field(default_factory=lambda: _env_float("WHALE_FRACTION", 0.0002))
     whale_min_usd: float = field(default_factory=lambda: _env_float("WHALE_MIN_USD", 25_000))
     whale_max_usd: float = field(default_factory=lambda: _env_float("WHALE_MAX_USD", 500_000))
+    # big-trader positions (futures): open-interest change must be >= whale size x this to count
+    position_multiple: float = field(default_factory=lambda: _env_float("POSITION_MULTIPLE", 2.0))
+    oi_cycle_sec: float = field(default_factory=lambda: _env_float("OI_CYCLE_SEC", 30.0))
     heavy_delta_ratio: float = field(default_factory=lambda: _env_float("HEAVY_DELTA_RATIO", 0.30))
     heavy_spike: float = field(default_factory=lambda: _env_float("HEAVY_SPIKE", 2.0))
     lean_delta_ratio: float = field(default_factory=lambda: _env_float("LEAN_DELTA_RATIO", 0.15))

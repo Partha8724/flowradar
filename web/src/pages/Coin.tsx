@@ -5,6 +5,7 @@ import Heatmap from "../components/Heatmap";
 import CvdChart from "../components/CvdChart";
 import Candles from "../components/Candles";
 import TradePanel from "../components/TradePanel";
+import BigTraders from "../components/BigTraders";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { pct, price, qty, time, usd } from "../format";
 import { FlashNum, avatarColor } from "../components/Flash";
@@ -124,7 +125,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
                 </div>
               </div>
             </div>
-            <Heatmap model={model} rangePct={rangePct} whaleUsd={d?.whale_threshold ?? 50000} realOnly={realOnly} />
+            <Heatmap model={model} base={base} rangePct={rangePct} whaleUsd={d?.whale_threshold ?? 50000} realOnly={realOnly} />
             <CvdChart model={model} />
           </section>
           <Candles market={market} symbol={symbol} model={model} />
@@ -144,6 +145,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
         </section>
 
         <div className="sidecol">
+        <BigTraders market={market} symbol={symbol} base={base} p={d?.positions} />
         <TradePanel market={market} symbol={symbol} base={base} d={d} />
         <section className="card">
           <div className="row between">

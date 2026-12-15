@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FocusModel } from "../focusModel";
-import { price as fmtPrice, usd } from "../format";
+import { price as fmtPrice, qty as fmtQty, usd } from "../format";
 
 /*
   Money heatmap
@@ -11,6 +11,7 @@ import { price as fmtPrice, usd } from "../format";
 */
 
 const AXIS_W = 78;
+const PROFILE_W = 70; // live depth bars next to the price axis
 const TIME_H = 22;
 const ROW_PX = 3;
 const TIME_STEPS = [60, 120, 300, 600, 900];
@@ -46,8 +47,8 @@ interface Frame {
   bid: Float32Array; ask: Float32Array;
 }
 
-export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, persistSec = 10 }: {
-  model: FocusModel; rangePct: number; whaleUsd: number; realOnly?: boolean; persistSec?: number;
+export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly = true, persistSec = 10 }: {
+  model: FocusModel; base?: string; rangePct: number; whaleUsd: number; realOnly?: boolean; persistSec?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -56,8 +57,8 @@ export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, pe
   const hover = useRef<Hover | null>(null);
   const frame = useRef<Frame | null>(null);
   const dirty = useRef(true);
-  const opts = useRef({ whaleUsd, realOnly, persistSec });
-  opts.current = { whaleUsd, realOnly, persistSec };
+  const opts = useRef({ whaleUsd, realOnly, persistSec, base });
+  opts.current = { whaleUsd, realOnly, persistSec, base };
   const [scaleUsd, setScaleUsd] = useState(0);
   const [live, setLive] = useState(true);
   const [expanded, setExpanded] = useState(false);
@@ -239,7 +240,9 @@ export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, pe
       ctx.fillStyle = `rgb(${BG.join(",")})`;
       ctx.fillRect(0, 0, W, H);
 
-      const plotW = W - AXIS_W;
+      const showProfile = W > 520;
+      const profW = showProfile ? PROFILE_W : 0;
+      const plotW = W - AXIS_W - profW;
       const plotH = H - TIME_H;
       const v = view.current;
       const mid = model.mid();
@@ -375,6 +378,7 @@ export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, pe
       // ---- trade bubbles (per second & side)
       const minUsd = opts.current.whaleUsd * 0.1;
       const agg = new Map<string, { sec: number; buy: boolean; usd: number; pv: number }>();
+      const bubbleLabels: { x: number; y: number; text: string; buy: boolean }[] = [];
       for (const t of model.trades) {
         const sec = Math.floor(t[0] / 1000);
         if (sec < firstSec || sec > lastCol) continue;
@@ -397,25 +401,115 @@ export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, pe
         ctx.strokeStyle = a.buy ? "#30d158" : "#ff453a";
         ctx.lineWidth = 1.2;
         ctx.stroke();
+        if (a.usd >= opts.current.whaleUsd) bubbleLabels.push({ x, y: y - r - 4, text: `${a.buy ? "Bought" : "Sold"} ${usd(a.usd)}`, buy: a.buy });
       });
+      ctx.font = "600 10.5px Inter Variable, system-ui";
+      ctx.textAlign = "center";
+      for (const b of bubbleLabels.slice(-12)) {
+        const w = ctx.measureText(b.text).width + 10;
+        const bx = Math.min(plotW - w / 2 - 2, Math.max(w / 2 + 2, b.x));
+        const by = Math.max(14, b.y);
+        ctx.fillStyle = "rgba(5,6,8,0.78)";
+        roundRect(ctx, bx - w / 2, by - 11, w, 15, 5);
+        ctx.fill();
+        ctx.fillStyle = b.buy ? "#5be27f" : "#ff6b62";
+        ctx.fillText(b.text, bx, by);
+      }
+      ctx.textAlign = "left";
+
+      // ---- live depth profile + labels on the biggest waiting orders (current book)
+      const latest = v.panSec === 0 ? src[src.length - 1] : null;
+      if (latest && nowSec - latest.sec <= 5) {
+        const pb = new Float32Array(rows), pa = new Float32Array(rows);
+        const pbq = new Float32Array(rows), paq = new Float32Array(rows);
+        const fill = (flat: number[], g: Float32Array, gq: Float32Array) => {
+          for (let i = 0; i < flat.length; i += 2) {
+            const p = flat[i];
+            if (p < lo || p >= hi) continue;
+            const r = Math.floor((p - lo) / step);
+            g[r] += p * flat[i + 1];
+            gq[r] += flat[i + 1];
+          }
+        };
+        fill(latest.bids, pb, pbq);
+        fill(latest.asks, pa, paq);
+        let pmax = 0;
+        for (let r = 0; r < rows; r++) pmax = Math.max(pmax, pb[r], pa[r]);
+        if (showProfile && pmax > 0) {
+          const x0 = plotW;
+          ctx.fillStyle = "rgba(10,11,14,0.92)";
+          ctx.fillRect(x0, 0, profW, plotH);
+          const rh = plotH / rows;
+          for (let r = 0; r < rows; r++) {
+            const val = Math.max(pb[r], pa[r]);
+            if (val <= 0) continue;
+            const w = Math.max(1, Math.sqrt(val / pmax) * (profW - 6));
+            ctx.fillStyle = pb[r] >= pa[r] ? "rgba(48,209,88,0.75)" : "rgba(255,69,58,0.75)";
+            ctx.fillRect(x0 + profW - 3 - w, plotH - (r + 1) * rh, w, Math.max(1, rh - 0.5));
+          }
+          ctx.fillStyle = "rgba(255,255,255,0.08)";
+          ctx.fillRect(x0, 0, 1, plotH);
+          ctx.fillStyle = "#6e6e73";
+          ctx.font = "600 9px Inter Variable, system-ui";
+          ctx.fillText("NOW", x0 + 6, plotH - 6);
+        }
+        // group rows into bands about 14px tall and label the 3 biggest on each side
+        const bandRows = Math.max(1, Math.round(14 / (plotH / rows)));
+        const bands: { y: number; usd: number; q: number; bid: boolean; p: number }[] = [];
+        for (let r0 = 0; r0 < rows; r0 += bandRows) {
+          let bu = 0, bq = 0, au = 0, aq = 0, bmax = 0, amax = 0, br = r0, ar = r0;
+          for (let r = r0; r < Math.min(rows, r0 + bandRows); r++) {
+            bu += pb[r]; bq += pbq[r]; au += pa[r]; aq += paq[r];
+            if (pb[r] > bmax) { bmax = pb[r]; br = r; }
+            if (pa[r] > amax) { amax = pa[r]; ar = r; }
+          }
+          const ry = (r: number) => plotH - ((r + 0.5) / rows) * plotH;
+          if (bu > 0) bands.push({ y: ry(br), usd: bu, q: bq, bid: true, p: lo + (br + 0.5) * step });
+          if (au > 0) bands.push({ y: ry(ar), usd: au, q: aq, bid: false, p: lo + (ar + 0.5) * step });
+        }
+        const pick = (bid: boolean) => bands.filter((b) => b.bid === bid).sort((a, b) => b.usd - a.usd).slice(0, 3);
+        const chosen = [...pick(true), ...pick(false)].filter((b) => b.usd > 0).sort((a, b) => b.usd - a.usd);
+        const placed: number[] = [];
+        ctx.font = "600 11px Inter Variable, system-ui";
+        for (const b of chosen) {
+          if (b.y < 52 || b.y > plotH - 10 || placed.some((y) => Math.abs(y - b.y) < 20)) continue;
+          placed.push(b.y);
+          const text = `${b.bid ? "BUY" : "SELL"} ${usd(b.usd)} · ${fmtQty(b.q)} ${opts.current.base}`;
+          const w = ctx.measureText(text).width + 16;
+          const x = plotW - w - 6;
+          ctx.strokeStyle = b.bid ? "rgba(48,209,88,0.55)" : "rgba(255,69,58,0.55)";
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath(); ctx.moveTo(x - 30, Math.round(b.y) + 0.5); ctx.lineTo(x, Math.round(b.y) + 0.5); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = b.bid ? "rgba(6,40,20,0.92)" : "rgba(50,10,10,0.92)";
+          roundRect(ctx, x, b.y - 10, w, 20, 7);
+          ctx.fill();
+          ctx.strokeStyle = b.bid ? "rgba(48,209,88,0.8)" : "rgba(255,69,58,0.8)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = b.bid ? "#7cf29a" : "#ff8a82";
+          ctx.fillText(text, x + 8, b.y + 4);
+        }
+      }
 
       // ---- price axis
+      const ax = plotW + profW;
       ctx.fillStyle = "rgba(14,16,20,0.96)";
-      ctx.fillRect(plotW, 0, AXIS_W, H);
+      ctx.fillRect(ax, 0, AXIS_W, H);
       ctx.fillStyle = "rgba(255,255,255,0.08)";
-      ctx.fillRect(plotW, 0, 1, H);
+      ctx.fillRect(ax, 0, 1, H);
       ctx.font = "500 11px Inter Variable, system-ui";
       ctx.fillStyle = "#8e8e93";
       for (let i = 0; i <= ticks; i++) {
         const p = hi - ((hi - lo) * i) / ticks;
         const y = (plotH * i) / ticks;
-        ctx.fillText(fmtPrice(p), plotW + 8, Math.min(plotH - 3, Math.max(11, y + 4)));
+        ctx.fillText(fmtPrice(p), ax + 8, Math.min(plotH - 3, Math.max(11, y + 4)));
       }
       // ---- time axis
       ctx.fillStyle = "rgba(14,16,20,0.96)";
-      ctx.fillRect(0, plotH, plotW, TIME_H);
+      ctx.fillRect(0, plotH, plotW + profW, TIME_H);
       ctx.fillStyle = "rgba(255,255,255,0.08)";
-      ctx.fillRect(0, plotH, plotW, 1);
+      ctx.fillRect(0, plotH, plotW + profW, 1);
       ctx.fillStyle = "#8e8e93";
       const tStep = cols <= 120 ? 15 : cols <= 300 ? 60 : cols <= 600 ? 120 : 180;
       for (let s = Math.ceil(firstSec / tStep) * tStep; s <= lastCol; s += tStep) {
@@ -433,14 +527,14 @@ export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, pe
       if (ly > 0 && ly < plotH) {
         ctx.setLineDash([3, 4]);
         ctx.strokeStyle = "rgba(245,245,247,0.35)";
-        ctx.beginPath(); ctx.moveTo(0, Math.round(ly) + 0.5); ctx.lineTo(plotW, Math.round(ly) + 0.5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, Math.round(ly) + 0.5); ctx.lineTo(ax, Math.round(ly) + 0.5); ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = "#f5f5f7";
-        roundRect(ctx, plotW + 3, ly - 10, AXIS_W - 6, 20, 6);
+        roundRect(ctx, ax + 3, ly - 10, AXIS_W - 6, 20, 6);
         ctx.fill();
         ctx.fillStyle = "#050608";
         ctx.font = "600 11px Inter Variable, system-ui";
-        ctx.fillText(fmtPrice(last), plotW + 9, ly + 4);
+        ctx.fillText(fmtPrice(last), ax + 9, ly + 4);
       }
 
       // ---- crosshair + tooltip
@@ -454,17 +548,20 @@ export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, pe
         ctx.setLineDash([]);
         const p = hi - (h.y / plotH) * (hi - lo);
         ctx.fillStyle = "#0a84ff";
-        roundRect(ctx, plotW + 3, h.y - 10, AXIS_W - 6, 20, 6);
+        roundRect(ctx, ax + 3, h.y - 10, AXIS_W - 6, 20, 6);
         ctx.fill();
         ctx.fillStyle = "#fff";
         ctx.font = "600 11px Inter Variable, system-ui";
-        ctx.fillText(fmtPrice(p), plotW + 9, h.y + 4);
+        ctx.fillText(fmtPrice(p), ax + 9, h.y + 4);
         if (tipEl) {
           const c = Math.min(cols - 1, Math.max(0, Math.floor(h.x / colW)));
           const r = Math.min(rows - 1, Math.max(0, Math.floor(((plotH - h.y) / plotH) * rows)));
           const bv = bid[c * rows + r], av = ask[c * rows + r];
           const t = new Date((firstSec + c) * 1000).toLocaleTimeString();
-          const side = bv >= av ? (bv > 0 ? `<span style="color:#30d158">Buy orders waiting ${usd(bv)}</span>` : `<span style="color:#8e8e93">No orders here</span>`) : `<span style="color:#ff453a">Sell orders waiting ${usd(av)}</span>`;
+          const coins = (v: number) => `${fmtQty(v / p)} ${opts.current.base}`;
+          const side = bv >= av
+            ? (bv > 0 ? `<span style="color:#30d158">Buy orders waiting: <b>${usd(bv)}</b> (${coins(bv)})</span>` : `<span style="color:#8e8e93">No orders waiting here</span>`)
+            : `<span style="color:#ff453a">Sell orders waiting: <b>${usd(av)}</b> (${coins(av)})</span>`;
           const dist = ((p - last) / last) * 100;
           tipEl.innerHTML = `<b>${fmtPrice(p)}</b> <span style="color:#8e8e93">${dist >= 0 ? "+" : ""}${dist.toFixed(2)}% from price</span><br>${side}<br><span style="color:#8e8e93">${t}</span>`;
           const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
@@ -507,6 +604,7 @@ export default function Heatmap({ model, rangePct, whaleUsd, realOnly = true, pe
         <span><i className="dot" style={{ background: "rgba(255,69,58,.4)", boxShadow: "inset 0 0 0 1.5px #ff453a" }} />Market sell</span>
         <span className="muted">Brightest ≈ {scaleUsd ? usd(scaleUsd) : "—"} at one price</span>
         <span className="grow" />
+        <span className="muted">Labels = biggest orders waiting right now</span>
         <span className="muted hint-desk">Scroll = zoom · Shift+scroll = time · Drag = move · Double-click = live</span>
         <span className="muted hint-touch">Pinch = zoom · Drag = move</span>
       </div>

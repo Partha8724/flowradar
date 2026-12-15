@@ -309,6 +309,25 @@ canvas.cvd { width: 100%; height: 150px; margin-top: 12px; display: block; }
 .borow { display: grid; grid-template-columns: 36px 1fr 1fr 62px 30px; gap: 6px; font-size: 12px; padding: 3px 0; }
 .borow span:nth-child(n+3), .borow b { text-align: right; }
 
+/* big traders */
+.bigtraders .stateline { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); margin: 4px 0 12px; }
+.bigtraders .stateline.up { background: var(--up-soft); }
+.bigtraders .stateline.down { background: var(--down-soft); }
+.bigtraders .stateline b { font-size: 14px; }
+.lsrow { margin-bottom: 10px; }
+.lsbar { height: 8px; border-radius: 999px; background: var(--down); overflow: hidden; margin-top: 5px; opacity: 0.9; }
+.lsbar span { display: block; height: 100%; background: var(--up); border-right: 2px solid var(--bg); transition: width 0.6s var(--ease); }
+.kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 8px; }
+.kv > div { display: grid; gap: 1px; padding: 8px 10px; border-radius: 10px; background: var(--surface); font-size: 12px; }
+.kv b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.liqline { padding: 6px 0; border-top: 1px solid var(--hair); }
+.posrow { display: grid; grid-template-columns: 54px auto 1fr; gap: 8px; align-items: center; font-size: 12px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.posval { display: grid; text-align: right; line-height: 1.25; }
+.posval .muted { font-size: 10.5px; }
+.postag { display: inline-block; justify-self: start; font-size: 10px; font-weight: 700; letter-spacing: 0.03em; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
+.postag.up { background: var(--up-soft); }
+.postag.down { background: var(--down-soft); }
+
 /* trade */
 .trade { display: grid; gap: 10px; }
 .tfield { display: grid; gap: 5px; font-size: 12px; color: var(--text-2); }

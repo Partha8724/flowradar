@@ -49,6 +49,14 @@ class Alerter:
         icon = "🟢" if ev["side"] == "BUY" else "🔴"
         self._push(f"{icon} WHALE {ev['side']} {ev['symbol']} ({ev['market']})\n{fmt_usd(ev['usd'])} at {ev['price']}")
 
+    def position(self, ev: dict) -> None:
+        if not self.enabled or ev["usd"] < self.cfg.alert_whale_usd:
+            return
+        if not self._cool(f"pos:{ev['symbol']}:{ev['kind']}"):
+            return
+        icon = {"NEW_LONGS": "🟢", "NEW_SHORTS": "🔴", "SHORTS_CLOSING": "⬆️", "LONGS_CLOSING": "⬇️"}.get(ev["kind"], "💥")
+        self._push(f"{icon} Big traders {ev['text']} on {ev['symbol']} (futures)\n{fmt_usd(ev['usd'])} at {ev['price']}")
+
     def signal(self, market: str, symbol: str, old: str, new: str, row: dict) -> None:
         if not self.enabled or new not in ("HEAVY_BUY", "HEAVY_SELL") or old == new:
             return

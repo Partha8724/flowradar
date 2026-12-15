@@ -52,6 +52,41 @@ export interface ScannerRow extends WindowStats {
   has_full_book: boolean;
   popular: boolean;
   tf: Record<WindowKey, { b: number; s: number; d: number; bq: number; sq: number }>;
+  pos?: { s?: PositionState; oi?: number; oi5?: number; tl?: number } | null;
+}
+
+export type PositionState = "NEW_LONGS" | "NEW_SHORTS" | "SHORTS_CLOSING" | "LONGS_CLOSING" | "FLAT";
+export type PositionKind = Exclude<PositionState, "FLAT"> | "LONG_LIQUIDATED" | "SHORT_LIQUIDATED";
+
+export interface PositionEvent {
+  market: Market;
+  symbol: string;
+  base: string;
+  kind: PositionKind;
+  text: string;
+  usd: number;
+  qty: number;
+  price: number;
+  time: number;
+  oi_change_usd?: number;
+  taker_delta_usd?: number;
+  interval_sec?: number;
+}
+
+export interface PositionsDetail {
+  error?: string | null;
+  oi_coins?: number;
+  oi_usd?: number;
+  oi_age_sec?: number;
+  oi_chg_5m_usd?: number;
+  oi_chg_5m_pct?: number;
+  state_5m?: PositionState;
+  oi_chg_1h_usd?: number;
+  oi_chg_1h_pct?: number;
+  state_1h?: PositionState;
+  top?: { top_long_pct?: number; top_ratio?: number; all_long_pct?: number; time?: number };
+  liq_1h?: { long_usd: number; short_usd: number; count: number };
+  events?: PositionEvent[];
 }
 
 export interface WhaleEvent {
@@ -82,6 +117,7 @@ export interface SymbolDetail {
   book: { bids: Level[]; asks: Level[]; full: boolean; partial?: boolean; update_id: number } | null;
   big_orders: BigOrdersSummary | null;
   big_order_threshold: number;
+  positions?: PositionsDetail | null;
 }
 
 export interface FocusMsg {

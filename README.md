@@ -45,6 +45,16 @@ All data is live from Binance's public market feeds and your MT5 broker. There i
 - MT5 gold/silver "volume" is your broker's tick count, not traded volume — that is why real order flow for metals comes from Binance's XAU/XAG perps. Real-time COMEX GC/SI data needs a paid CME feed.
 - Order flow describes what traders did; it does not predict price. Nothing here is financial advice.
 
+## Big traders: longs, shorts, liquidations (futures)
+
+Real Binance futures data, shown on every futures coin page ("Big traders" card), in the scanner ("Big traders 5m" column) and on Whales → "Longs & shorts":
+
+- **Open interest** (`/fapi/v1/openInterest`, polled every ~30s, every ~5s for coins someone is watching). When it jumps while market buyers are in control, big traders opened **longs**. When it jumps while sellers are in control, they opened **shorts**. When it falls, positions are closing.
+- **Top traders vs all traders**: long % of the biggest Binance accounts next to everyone else (`topLongShortPositionRatio`, `globalLongShortAccountRatio`, 5-minute data).
+- **Liquidations** from the `!forceOrder@arr` stream.
+
+A move counts as "big" when open interest changes by at least the coin's whale size × `POSITION_MULTIPLE` (default 2). This needs Binance futures, so it works on your PC but not on Render (Binance blocks futures from Render's servers).
+
 ## Run it free on your own PC
 
 ### Easiest: one PowerShell command (Windows 10/11)
@@ -161,6 +171,8 @@ On a Windows PC or Windows VPS with MetaTrader 5 open and logged in, follow [`mt
 3. Put both in `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) and restart.
 
 ## API
+
+- `GET /api/positions` - latest big long/short opens, closes and liquidations
 
 | Endpoint | Description |
 |---|---|

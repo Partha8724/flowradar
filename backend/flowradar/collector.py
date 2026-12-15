@@ -173,6 +173,8 @@ class MarketCollector:
         self.rest = rest
         self.cfg = cfg
         self.on_whale = on_whale
+        self.on_liquidation: Callable[[dict], None] | None = None
+        self.pos_compact: Callable[[str], dict | None] | None = None
         self.symbols: dict[str, SymbolInfo] = {}
         self.flows: dict[str, SymbolFlow] = {}
         self.clients: list[StreamClient] = []
@@ -227,7 +229,7 @@ class MarketCollector:
             for i, chunk in enumerate(_chunks(streams, n)):
                 new.append(StreamClient(self.session, self.trade_ws, chunk, self._on_msg, f"spot-{i}"))
         else:
-            trades = ["!miniTicker@arr"] + [x for s in syms for x in (self._agg(s), self._k1d(s))]
+            trades = ["!miniTicker@arr", "!forceOrder@arr"] + [x for s in syms for x in (self._agg(s), self._k1d(s))]
             depth = [self._depth20(s) for s in syms]
             for i, chunk in enumerate(_chunks(trades, n)):
                 new.append(StreamClient(self.session, self.trade_ws, chunk, self._on_msg, f"fut-trades-{i}"))
@@ -255,6 +257,11 @@ class MarketCollector:
                     f.last_price = float(t["c"]) if not f.recent_trades else f.last_price
                     f.open_24h = float(t["o"])
                     f.quote_volume_24h = float(t["q"])
+            return
+        if stream == "!forceOrder@arr":
+            if self.on_liquidation:
+                for item in d if isinstance(d, list) else [d]:
+                    self.on_liquidation(item)
             return
         kind = stream.split("@", 1)[1]
         sym = _sym_from_stream(stream)
@@ -330,6 +337,7 @@ class MarketCollector:
                 "has_full_book": sym in self.books.books,
                 "popular": bool(info and info.extra),
                 "tf": f.flows_compact(),
+                "pos": self.pos_compact(sym) if self.pos_compact else None,
                 **w,
             })
         return rows

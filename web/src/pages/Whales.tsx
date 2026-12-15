@@ -1,14 +1,18 @@
 import { useMemo, useState } from "react";
 import { useLive } from "../store";
 import { price, qty, time, usd } from "../format";
-import type { BigOrderEvent, Market } from "../types";
+import type { BigOrderEvent, Market, PositionEvent } from "../types";
+import { POSITION_LABEL } from "../alerts";
+import { apiGet } from "../api";
+import { useEffect } from "react";
 
 const MINS = [0, 100_000, 250_000, 500_000, 1_000_000];
 
 export default function Whales() {
   const whales = useLive((s) => s.whales);
   const bigorders = useLive((s) => s.bigorders);
-  const [tab, setTab] = useState<"trades" | "orders">("trades");
+  const [tab, setTab] = useState<"trades" | "orders" | "positions">(() => (location.hash.includes("positions") ? "positions" : "trades"));
+  const positions = useLive((s) => s.positions);
   const [market, setMarket] = useState<Market | "all">("all");
   const [side, setSide] = useState<"all" | "BUY" | "SELL">("all");
   const [min, setMin] = useState(0);
@@ -42,9 +46,10 @@ export default function Whales() {
         <div className="seg">
           <button className={tab === "trades" ? "on" : ""} onClick={() => setTab("trades")}>Big trades (executed)</button>
           <button className={tab === "orders" ? "on" : ""} onClick={() => setTab("orders")}>Big orders (placed / filled / pulled)</button>
+          <button className={tab === "positions" ? "on" : ""} onClick={() => setTab("positions")}>Longs &amp; shorts</button>
         </div>
       </div>
-      {tab === "orders" ? <OrdersList items={bigorders} /> : <>
+      {tab === "positions" ? <PositionsList items={positions} /> : tab === "orders" ? <OrdersList items={bigorders} /> : <>
       <div className="toolbar">
         <div className="seg">
           {(["all", "spot", "futures"] as const).map((m) => (
@@ -142,6 +147,86 @@ function OrdersList({ items }: { items: BigOrderEvent[] }) {
           </table>
         </div>
       )}
+    </>
+  );
+}
+
+function PositionsList({ items }: { items: PositionEvent[] }) {
+  const [kind, setKind] = useState<"all" | "open" | "close" | "liq">("all");
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    apiGet<{ available: boolean; error: string | null }>("/api/positions?limit=1")
+      .then((j) => setNote(!j.available ? "Futures are turned off on this server, so long/short data is not available here. It works when FlowRadar runs on your PC." : j.error))
+      .catch(() => undefined);
+  }, []);
+  const list = items.filter((e) =>
+    kind === "all" ? true
+    : kind === "open" ? e.kind === "NEW_LONGS" || e.kind === "NEW_SHORTS"
+    : kind === "close" ? e.kind === "SHORTS_CLOSING" || e.kind === "LONGS_CLOSING"
+    : e.kind.endsWith("LIQUIDATED"));
+  const since = Date.now() - 60 * 60_000;
+  let longs = 0, shorts = 0;
+  items.forEach((e) => {
+    if (e.time < since) return;
+    if (e.kind === "NEW_LONGS") longs += e.usd;
+    if (e.kind === "NEW_SHORTS") shorts += e.usd;
+  });
+  return (
+    <>
+      <div className="cards2">
+        <div className="card stat">
+          <div className="label">New longs opened · 1h</div>
+          <div className="value up">{usd(longs)}</div>
+          <div className="foot2">big traders betting on price going up</div>
+        </div>
+        <div className="card stat">
+          <div className="label">New shorts opened · 1h</div>
+          <div className="value down">{usd(shorts)}</div>
+          <div className="foot2">big traders betting on price going down</div>
+        </div>
+      </div>
+      <div className="toolbar">
+        <div className="seg">
+          {([["all", "All"], ["open", "Opened"], ["close", "Closed"], ["liq", "Liquidations"]] as const).map(([k, l]) => (
+            <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {note && <div className="muted small" style={{ marginBottom: 12 }}>{note}</div>}
+      {list.length === 0 ? (
+        <div className="empty">No big position moves yet. They appear here live when open interest jumps on a coin, or a big position is liquidated.</div>
+      ) : (
+        <div className="tablewrap">
+          <table className="grid">
+            <thead>
+              <tr><th className="left">Time</th><th className="left">Coin</th><th className="left">What happened</th><th>Size</th><th>Coins</th><th>Price</th></tr>
+            </thead>
+            <tbody>
+              {list.map((e) => {
+                const l = POSITION_LABEL[e.kind];
+                return (
+                  <tr key={`${e.time}${e.symbol}${e.kind}`} onClick={() => (location.hash = `#/coin/futures/${e.symbol}`)}>
+                    <td className="left muted">{time(e.time)}</td>
+                    <td className="left"><b>{e.base}</b></td>
+                    <td className="left">
+                      <span className={`postag ${l?.kind === "buy" ? "up" : "down"}`}>{l?.title ?? e.kind}</span>
+                      <div className="sub">{l?.plain}</div>
+                    </td>
+                    <td className={`num ${l?.kind === "buy" ? "up" : "down"}`}>{usd(e.usd)}</td>
+                    <td className="num">{qty(e.qty)} {e.base}</td>
+                    <td className="num">{price(e.price)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small explain">
+        How this works (real Binance futures data): <b>open interest</b> = all open long/short positions. When it jumps while market
+        buyers are in control, big traders opened <b className="up">longs</b>; while sellers are in control, they opened <b className="down">shorts</b>.
+        When it drops, positions are being closed. <b>Liquidations</b> are positions Binance closed by force.
+      </p>
     </>
   );
 }

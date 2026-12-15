@@ -19,6 +19,7 @@ from .binance_rest import BinanceREST
 from .collector import MarketCollector
 from .config import Settings, settings
 from .engine import WINDOWS
+from .positions import PositionTracker
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
@@ -55,6 +56,7 @@ class FlowRadar:
         self.clients: "weakref.WeakSet[Client]" = weakref.WeakSet()
         self.whales: deque[dict] = deque(maxlen=500)
         self.bigorders: deque[dict] = deque(maxlen=300)
+        self.positions: PositionTracker | None = None
         self.auth = Auth(cfg.app_password, cfg.session_hours)
         self.today: dict[str, TodayPoller] = {}
         self._ticks = 0
@@ -78,6 +80,19 @@ class FlowRadar:
         for m in markets:
             self.collectors[m] = MarketCollector(m, self.session, self.rest[m], self.cfg, self._on_whale, self._on_bigorder)
             self.today[m] = TodayPoller(m, self.rest[m], self.cfg.today_refresh_sec)
+        if "futures" in self.collectors:
+            fut = self.collectors["futures"]
+            cfg = self.cfg
+            self.positions = PositionTracker(
+                self.rest["futures"],
+                lambda: fut.flows,
+                self._futures_priority,
+                lambda f: f.whale_threshold(cfg.whale_fraction, cfg.whale_min_usd, cfg.whale_max_usd) * cfg.position_multiple,
+                self._on_position,
+                oi_cycle_sec=cfg.oi_cycle_sec,
+            )
+            fut.on_liquidation = self.positions.on_liquidation
+            fut.pos_compact = self.positions.compact
         self.klines = KlineCache(self.rest)
         self.trader = Trader(
             self.session, self.cfg,
@@ -89,7 +104,7 @@ class FlowRadar:
             asyncio.create_task(self._universe_loop()),
             asyncio.create_task(self._tick_loop()),
             asyncio.create_task(self._focus_loop()),
-        ] + [
+        ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
         ]
@@ -181,6 +196,16 @@ class FlowRadar:
         for cl in list(self.clients):
             asyncio.create_task(cl.send(msg))
 
+    def _futures_priority(self) -> list[str]:
+        watched = [cl.focus[1] for cl in list(self.clients) if cl.focus and cl.focus[0] == "futures"]
+        return list(dict.fromkeys(watched + self.cfg.focus_futures))
+
+    def _on_position(self, ev: dict) -> None:
+        self.alerter.position(ev)
+        msg = dumps(ev)
+        for cl in list(self.clients):
+            asyncio.create_task(cl.send(msg))
+
     def today_rows(self, market: str) -> list[dict]:
         col = self.collectors.get(market)
         poll = self.today.get(market)
@@ -269,6 +294,8 @@ class FlowRadar:
         if not col:
             return
         detail = col.symbol_detail(sym)
+        if detail is not None and market == "futures" and self.positions:
+            detail["positions"] = self.positions.detail(sym)
         if detail is None:
             await cl.send({"type": "focus", "market": market, "symbol": sym, "error": "Symbol not in the tracked top list"})
             cl.focus = None
@@ -294,6 +321,7 @@ class FlowRadar:
                        "problem": self.universe_error})
         await cl.send({"type": "whales", "items": list(self.whales)[-100:]})
         await cl.send({"type": "bigorders", "items": list(self.bigorders)[-100:]})
+        await cl.send({"type": "positions", "items": list(self.positions.events)[-100:] if self.positions else []})
         try:
             async for msg in ws:
                 if msg.type != aiohttp.WSMsgType.TEXT:
@@ -400,6 +428,8 @@ class FlowRadar:
         d = col.symbol_detail(sym) if col else None
         if d is None:
             raise web.HTTPNotFound(text="symbol not tracked")
+        if request.match_info["market"] == "futures" and self.positions:
+            d["positions"] = self.positions.detail(sym)
         return web.json_response(d, dumps=dumps)
 
     async def heatmap(self, request: web.Request) -> web.Response:
@@ -439,6 +469,12 @@ class FlowRadar:
                 raise web.HTTPBadGateway(text=f"Candle history unavailable ({e}); live candles build up after a few minutes.")
             source = "live"
         return web.json_response({"symbol": sym, "interval": interval, "candles": rows, "source": source}, dumps=dumps)
+
+    async def positions_api(self, request: web.Request) -> web.Response:
+        limit = min(int(request.query.get("limit", 100)), 300)
+        items = list(self.positions.events)[-limit:] if self.positions else []
+        return web.json_response({"items": items, "available": self.positions is not None,
+                                  "error": self.positions.error if self.positions else "Futures are off on this server"}, dumps=dumps)
 
     async def bigorders_api(self, request: web.Request) -> web.Response:
         limit = int(request.query.get("limit", "100"))
@@ -581,6 +617,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/today", fr.today_api)
     app.router.add_get("/api/klines/{market}/{symbol}", fr.klines_api)
     app.router.add_get("/api/bigorders", fr.bigorders_api)
+    app.router.add_get("/api/positions", fr.positions_api)
     app.router.add_post("/api/login", fr.login_api)
     app.router.add_get("/api/auth", fr.auth_api)
     app.router.add_get("/api/trade/status", fr.trade_status)

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BigOrderEvent, WhaleEvent } from "./types";
+import type { BigOrderEvent, PositionEvent, WhaleEvent } from "./types";
 import { price, qty, usd } from "./format";
 
 /** In-browser alerts: toast + sound (+ optional desktop notification) for big trades and big orders. */
@@ -10,6 +10,7 @@ export interface AlertSettings {
   desktop: boolean;
   minTradeUsd: number; // big market buy/sell (executed)
   bigOrders: boolean; // big limit orders placed / pulled / filled
+  positions: boolean; // big traders opening / closing longs & shorts, liquidations (futures)
   minOrderUsd: number;
   popularOnly: boolean;
   watch: string; // comma separated coins, empty = all
@@ -31,6 +32,7 @@ const DEFAULTS: AlertSettings = {
   desktop: false,
   minTradeUsd: 500_000,
   bigOrders: true,
+  positions: true,
   minOrderUsd: 1_000_000,
   popularOnly: false,
   watch: "",
@@ -159,4 +161,26 @@ export function onBigOrder(ev: BigOrderEvent) {
     : ev.event === "filled" ? `${usd(ev.usd)} at ${price(ev.price)} was hit by the market`
     : `${usd(ev.usd)} at ${price(ev.price)} removed after ${ev.age_sec}s before price reached it`;
   push({ kind: ev.event === "pulled" ? "info" : bid ? "buy" : "sell", title, body, href: `#/coin/${ev.market}/${ev.symbol}` });
+}
+
+export const POSITION_LABEL: Record<string, { title: string; kind: Toast["kind"]; plain: string }> = {
+  NEW_LONGS: { title: "BIG TRADERS GOING LONG", kind: "buy", plain: "New long positions opened (betting price goes up)" },
+  NEW_SHORTS: { title: "BIG TRADERS GOING SHORT", kind: "sell", plain: "New short positions opened (betting price goes down)" },
+  SHORTS_CLOSING: { title: "SHORTS CLOSING", kind: "buy", plain: "Short sellers buying back (can push price up)" },
+  LONGS_CLOSING: { title: "LONGS CLOSING", kind: "sell", plain: "Long holders selling out (can push price down)" },
+  LONG_LIQUIDATED: { title: "LONG LIQUIDATED", kind: "sell", plain: "A long position was force-closed by Binance" },
+  SHORT_LIQUIDATED: { title: "SHORT LIQUIDATED", kind: "buy", plain: "A short position was force-closed by Binance" },
+};
+
+export function onPosition(ev: PositionEvent) {
+  if (!settings.enabled || !settings.positions || ev.usd < settings.minTradeUsd) return;
+  if (!passesCoinFilter(ev.base)) return;
+  const l = POSITION_LABEL[ev.kind];
+  if (!l) return;
+  push({
+    kind: l.kind,
+    title: `${l.title} ${ev.base} ${usd(ev.usd)}`,
+    body: `${l.plain} · ${qty(ev.qty)} ${ev.base} at ${price(ev.price)}`,
+    href: `#/coin/futures/${ev.symbol}`,
+  });
 }
