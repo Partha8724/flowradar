@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from "react";
 import type { BigOrderEvent, FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey } from "./types";
 import { onBigOrder, onWhale } from "./alerts";
+import { getToken, setToken } from "./api";
 
 type Status = "connecting" | "live" | "offline";
 
 interface State {
   status: Status;
+  auth: "checking" | "needed" | "ok";
   markets: Market[];
   scanner: { market: Market; window: WindowKey; rows: ScannerRow[]; ts: number } | null;
   whales: WhaleEvent[];
@@ -23,9 +25,11 @@ type FocusListener = (m: FocusMsg | FocusInitMsg) => void;
  */
 function serverWsUrl(): string {
   const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
-  if (configured) return configured.replace(/^http/, "ws").replace(/\/$/, "") + "/ws";
+  const t = getToken();
+  const q = t ? `?token=${encodeURIComponent(t)}` : "";
+  if (configured) return configured.replace(/^http/, "ws").replace(/\/$/, "") + "/ws" + q;
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${location.host}/ws`;
+  return `${proto}://${location.host}/ws${q}`;
 }
 
 /** Full URL for a REST call to the FlowRadar server. */
@@ -36,14 +40,63 @@ export function apiUrl(path: string): string {
 
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
-  state: State = { status: "connecting", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], lastMessageAt: 0 };
+  state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], lastMessageAt: 0 };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
   private wanted: { scanner?: [Market, WindowKey] | null; focus?: [Market, string] | null; metals?: boolean; today?: Market | null } = {};
   private retry = 1000;
 
-  connect() {
+  private timer: number | undefined;
+
+  constructor() {
+    window.addEventListener("fr-logout", () => {
+      this.set({ auth: "needed", status: "offline" });
+      this.ws?.close();
+    });
+  }
+
+  /** Log in with the APP_PASSWORD; returns an error message or null. */
+  async login(password: string): Promise<string | null> {
+    try {
+      const r = await fetch(apiUrl("/api/login"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return j.error || "Login failed";
+      setToken(j.token);
+      this.set({ auth: "ok" });
+      this.connect();
+      return null;
+    } catch {
+      return "Can't reach the FlowRadar server.";
+    }
+  }
+
+  logout() {
+    setToken("");
+    window.dispatchEvent(new Event("fr-logout"));
+  }
+
+  async connect() {
+    window.clearTimeout(this.timer);
+    if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
+    try {
+      const headers: Record<string, string> = {};
+      const t = getToken();
+      if (t) headers.Authorization = `Bearer ${t}`;
+      const r = await fetch(apiUrl("/api/auth"), { headers });
+      const a = await r.json();
+      if (a.required && !a.ok) {
+        setToken("");
+        this.set({ auth: "needed", status: "offline" });
+        return;
+      }
+      this.set({ auth: "ok" });
+    } catch {
+      this.set({ status: "offline" });
+      this.timer = window.setTimeout(() => this.connect(), this.retry);
+      this.retry = Math.min(this.retry * 2, 15000);
+      return;
+    }
     const ws = new WebSocket(serverWsUrl());
     this.ws = ws;
     this.set({ status: "connecting" });
@@ -53,8 +106,10 @@ class LiveStore {
       this.resubscribe();
     };
     ws.onclose = () => {
+      this.ws = null;
       this.set({ status: "offline" });
-      setTimeout(() => this.connect(), this.retry);
+      if (this.state.auth === "needed") return;
+      this.timer = window.setTimeout(() => this.connect(), this.retry);
       this.retry = Math.min(this.retry * 2, 15000);
     };
     ws.onmessage = (ev) => this.onMessage(JSON.parse(ev.data));

@@ -103,6 +103,28 @@ class Settings:
     alert_whale_usd: float = field(default_factory=lambda: _env_float("ALERT_WHALE_USD", 1_000_000))
     alert_cooldown_sec: int = field(default_factory=lambda: _env_int("ALERT_COOLDOWN_SEC", 900))
 
+    # --- login (protects the whole site + trading) ---
+    app_password: str = field(default_factory=lambda: _env("APP_PASSWORD", ""))
+    session_hours: int = field(default_factory=lambda: _env_int("SESSION_HOURS", 168))
+
+    # --- Binance trading (off by default) ---
+    trading_enabled: bool = field(default_factory=lambda: _env("TRADING_ENABLED", "0") == "1")
+    trading_mode: str = field(default_factory=lambda: _env("TRADING_MODE", "testnet").lower())  # testnet | live
+    binance_api_key: str = field(default_factory=lambda: _env("BINANCE_API_KEY", ""))
+    binance_api_secret: str = field(default_factory=lambda: _env("BINANCE_API_SECRET", ""))
+    # optional separate keys for futures (the futures demo/testnet uses different keys than spot testnet)
+    binance_futures_api_key: str = field(default_factory=lambda: _env("BINANCE_FUTURES_API_KEY", ""))
+    binance_futures_api_secret: str = field(default_factory=lambda: _env("BINANCE_FUTURES_API_SECRET", ""))
+    max_order_usd: float = field(default_factory=lambda: _env_float("MAX_ORDER_USD", 100))
+    max_orders_per_day: int = field(default_factory=lambda: _env_int("MAX_ORDERS_PER_DAY", 50))
+    max_leverage: int = field(default_factory=lambda: _env_int("MAX_LEVERAGE", 5))
+    trade_symbols: list[str] = field(default_factory=lambda: _env_list("TRADE_SYMBOLS", ""))  # empty = any tracked coin
+    trade_log: str = field(default_factory=lambda: _env("TRADE_LOG", str(Path(__file__).resolve().parents[2] / "data" / "trades.jsonl")))
+    spot_trade_rest_live: str = field(default_factory=lambda: _env("SPOT_TRADE_REST", "https://api.binance.com"))
+    spot_trade_rest_test: str = field(default_factory=lambda: _env("SPOT_TRADE_REST_TEST", "https://testnet.binance.vision"))
+    futures_trade_rest_live: str = field(default_factory=lambda: _env("FUTURES_TRADE_REST", "https://fapi.binance.com"))
+    futures_trade_rest_test: str = field(default_factory=lambda: _env("FUTURES_TRADE_REST_TEST", "https://demo-fapi.binance.com"))
+
     # --- MT5 bridge ---
     mt5_token: str = field(default_factory=lambda: _env("MT5_BRIDGE_TOKEN", ""))
     # MT5 symbol -> Binance futures symbol used for the basis comparison

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ColorType, CrosshairMode, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
-import { apiUrl } from "../store";
+import { apiGet } from "../api";
 import type { FocusModel } from "../focusModel";
 import type { Market } from "../types";
 import { price, usd } from "../format";
@@ -50,9 +50,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
 
     const load = async () => {
       try {
-        const r = await fetch(apiUrl(`/api/klines/${market}/${symbol}?interval=${interval}&limit=500`));
-        if (!r.ok) throw new Error(await r.text());
-        const j = await r.json();
+        const j = await apiGet<{ candles: number[][] }>(`/api/klines/${market}/${symbol}?interval=${interval}&limit=500`);
         if (cancelled) return;
         data = (j.candles as number[][]).map(([t, o, h, l, c, v, b]) => ({ t, o, h, l, c, v, b }));
         byTime.clear();

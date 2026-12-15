@@ -24,6 +24,10 @@ class SymbolInfo:
     tick_size: float = 0.0
     quote_volume_24h: float = 0.0
     extra: bool = False  # forced include (e.g. gold/silver perps)
+    step_size: float = 0.0  # order quantity step (LOT_SIZE)
+    min_qty: float = 0.0
+    market_step: float = 0.0  # MARKET_LOT_SIZE step (market orders), 0 = same as step_size
+    min_notional: float = 0.0  # smallest order value in USDT
 
 
 @dataclass
@@ -43,6 +47,25 @@ def _tick_size(sym: dict) -> float:
             except (KeyError, ValueError):
                 return 0.0
     return 0.0
+
+
+def _lot_filters(sym: dict) -> dict:
+    out = {"step_size": 0.0, "min_qty": 0.0, "market_step": 0.0, "min_notional": 0.0}
+    for f in sym.get("filters", []):
+        t = f.get("filterType")
+        try:
+            if t == "LOT_SIZE":
+                out["step_size"] = float(f["stepSize"])
+                out["min_qty"] = float(f["minQty"])
+            elif t == "MARKET_LOT_SIZE":
+                out["market_step"] = float(f["stepSize"])
+            elif t in ("MIN_NOTIONAL", "NOTIONAL"):
+                v = f.get("minNotional", f.get("notional"))
+                if v is not None:
+                    out["min_notional"] = float(v)
+        except (KeyError, ValueError):
+            pass
+    return out
 
 
 def _is_leveraged_token(base: str) -> bool:
@@ -98,7 +121,7 @@ def select_top(
     qv_by_sym = {sym: qv for qv, sym in vols}
     for qv, sym in vols[:top_n]:
         m = meta[sym]
-        out[sym] = SymbolInfo(sym, m["baseAsset"], m["quoteAsset"], market, _tick_size(m), qv)
+        out[sym] = SymbolInfo(sym, m["baseAsset"], m["quoteAsset"], market, _tick_size(m), qv, **_lot_filters(m))
     for sym in extra:
         if sym not in meta and market == "futures":
             # SHIBUSDT -> 1000SHIBUSDT, PEPEUSDT -> 1000PEPEUSDT ...
@@ -110,7 +133,7 @@ def select_top(
             continue
         if sym in meta:
             m = meta[sym]
-            out[sym] = SymbolInfo(sym, m["baseAsset"], m["quoteAsset"], market, _tick_size(m), qv_by_sym.get(sym, 0.0), True)
+            out[sym] = SymbolInfo(sym, m["baseAsset"], m["quoteAsset"], market, _tick_size(m), qv_by_sym.get(sym, 0.0), True, **_lot_filters(m))
         else:
             log.info("Symbol %s is not listed on Binance %s - skipped", sym, market)
     return out

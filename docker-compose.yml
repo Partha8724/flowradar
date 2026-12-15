@@ -4,10 +4,33 @@ services:
     container_name: flowradar
     restart: unless-stopped
     env_file: .env
+    volumes:
+      - ./data:/app/data          # trade log (data/trades.jsonl)
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"     # only reachable from the server itself; the public goes through Caddy
     logging:
       driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "3"
+      options: { max-size: "20m", max-file: "3" }
+
+  # HTTPS in front of FlowRadar (free automatic certificate).
+  # SITE_ADDRESS in .env: your domain, or <your-ip-with-dashes>.sslip.io (set by deploy/oracle-setup.sh).
+  caddy:
+    image: caddy:2
+    container_name: flowradar-caddy
+    restart: unless-stopped
+    depends_on: [flowradar]
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile.docker:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  caddy_data:
+  caddy_config:

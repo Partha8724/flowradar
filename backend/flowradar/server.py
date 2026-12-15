@@ -13,6 +13,8 @@ import aiohttp
 from aiohttp import web
 
 from .alerts import Alerter
+from .auth import Auth
+from .trading import TradeError, Trader
 from .binance_rest import BinanceREST
 from .collector import MarketCollector
 from .config import Settings, settings
@@ -53,6 +55,7 @@ class FlowRadar:
         self.clients: "weakref.WeakSet[Client]" = weakref.WeakSet()
         self.whales: deque[dict] = deque(maxlen=500)
         self.bigorders: deque[dict] = deque(maxlen=300)
+        self.auth = Auth(cfg.app_password, cfg.session_hours)
         self.today: dict[str, TodayPoller] = {}
         self._ticks = 0
         self.metals = MetalsState()
@@ -76,6 +79,12 @@ class FlowRadar:
             self.collectors[m] = MarketCollector(m, self.session, self.rest[m], self.cfg, self._on_whale, self._on_bigorder)
             self.today[m] = TodayPoller(m, self.rest[m], self.cfg.today_refresh_sec)
         self.klines = KlineCache(self.rest)
+        self.trader = Trader(
+            self.session, self.cfg,
+            lambda m: self.collectors[m].symbols if m in self.collectors else {},
+            lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0),
+        )
+        await self.trader.start()
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
             asyncio.create_task(self._tick_loop()),
@@ -347,6 +356,8 @@ class FlowRadar:
             "markets": {m: c.stats() for m, c in self.collectors.items()},
             "mt5_bridge": self.metals.bridge_connected,
             "telegram_alerts": self.alerter.enabled,
+            "login_required": self.auth.required,
+            "trading": {"enabled": self.trader.enabled, "mode": self.trader.status()["mode"]} if hasattr(self, "trader") else None,
         }, dumps=dumps)
 
     async def scanner(self, request: web.Request) -> web.Response:
@@ -406,23 +417,113 @@ class FlowRadar:
         limit = int(request.query.get("limit", "100"))
         return web.json_response({"items": list(self.bigorders)[-limit:]}, dumps=dumps)
 
+    # ---------- login ----------
+    async def login_api(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        ip = request.remote or "?"
+        if self.auth.blocked(ip):
+            return web.json_response({"error": "Too many wrong passwords. Wait 10 minutes."}, status=429)
+        token = self.auth.login(str(body.get("password", "")), ip)
+        if not token:
+            return web.json_response({"error": "Wrong password."}, status=401)
+        return web.json_response({"token": token})
+
+    async def auth_api(self, request: web.Request) -> web.Response:
+        return web.json_response({"required": self.auth.required, "ok": self.auth.check(_token(request))})
+
+    # ---------- trading ----------
+    async def _trade(self, coro) -> web.Response:  # type: ignore[no-untyped-def]
+        try:
+            return web.json_response(await coro, dumps=dumps)
+        except TradeError as e:
+            return web.json_response({"error": str(e)}, status=400)
+
+    async def trade_status(self, request: web.Request) -> web.Response:
+        return web.json_response(self.trader.status())
+
+    async def trade_account(self, request: web.Request) -> web.Response:
+        return await self._trade(self.trader.account(request.query.get("market", "spot")))
+
+    async def trade_orders(self, request: web.Request) -> web.Response:
+        async def run() -> dict:
+            return {"orders": await self.trader.open_orders(request.query.get("market", "spot"), request.query.get("symbol") or None)}
+        return await self._trade(run())
+
+    async def trade_order(self, request: web.Request) -> web.Response:
+        body = await _json(request)
+        if body.get("confirm") is not True:
+            return web.json_response({"error": "Order not confirmed."}, status=400)
+        return await self._trade(self.trader.place(body))
+
+    async def trade_cancel(self, request: web.Request) -> web.Response:
+        b = await _json(request)
+        return await self._trade(self.trader.cancel(b.get("market", ""), str(b.get("symbol", "")).upper(), b.get("order_id", 0)))
+
+    async def trade_close(self, request: web.Request) -> web.Response:
+        b = await _json(request)
+        if b.get("confirm") is not True:
+            return web.json_response({"error": "Not confirmed."}, status=400)
+        return await self._trade(self.trader.close_position(str(b.get("symbol", "")).upper()))
+
+    async def trade_leverage(self, request: web.Request) -> web.Response:
+        b = await _json(request)
+        return await self._trade(self.trader.set_leverage(str(b.get("symbol", "")).upper(), int(b.get("leverage", 1))))
+
     async def metals_api(self, request: web.Request) -> web.Response:
         return web.json_response(self.metals_view(900), dumps=dumps)
 
 
+def _token(request: web.Request) -> str | None:
+    h = request.headers.get("Authorization", "")
+    if h.startswith("Bearer "):
+        return h[7:].strip()
+    return request.query.get("token")
+
+
+async def _json(request: web.Request) -> dict:
+    try:
+        b = await request.json()
+        return b if isinstance(b, dict) else {}
+    except Exception:
+        return {}
+
+
+# paths that work without logging in
+PUBLIC_API = {"/api/login", "/api/auth", "/api/health"}
+
+
 @web.middleware
 async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
-    resp = await handler(request)
+    if request.method == "OPTIONS" and request.path.startswith("/api/"):
+        resp: web.StreamResponse = web.Response(status=204)
+    else:
+        resp = await handler(request)
     if request.path.startswith("/api/"):
         resp.headers["Access-Control-Allow-Origin"] = "*"
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return resp
+
+
+@web.middleware
+async def require_login(request: web.Request, handler):  # type: ignore[no-untyped-def]
+    fr: FlowRadar = request.app[FR_KEY]
+    path = request.path
+    needs = (path.startswith("/api/") and path not in PUBLIC_API) or path == "/ws"
+    if needs and request.method != "OPTIONS" and not fr.auth.check(_token(request)):
+        return web.json_response({"error": "Please log in."}, status=401, headers={"Access-Control-Allow-Origin": "*"})
+    # The login token travels in a header (not a cookie), so other websites can't trade for you.
+    return await handler(request)
 
 
 FR_KEY: "web.AppKey[FlowRadar]" = web.AppKey("flowradar")
 
 
 def build_app(cfg: Settings = settings) -> web.Application:
-    app = web.Application(middlewares=[cors])
+    app = web.Application(middlewares=[cors, require_login])
     fr = FlowRadar(cfg)
     app[FR_KEY] = fr
     app.on_startup.append(fr.startup)
@@ -436,6 +537,15 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/today", fr.today_api)
     app.router.add_get("/api/klines/{market}/{symbol}", fr.klines_api)
     app.router.add_get("/api/bigorders", fr.bigorders_api)
+    app.router.add_post("/api/login", fr.login_api)
+    app.router.add_get("/api/auth", fr.auth_api)
+    app.router.add_get("/api/trade/status", fr.trade_status)
+    app.router.add_get("/api/trade/account", fr.trade_account)
+    app.router.add_get("/api/trade/orders", fr.trade_orders)
+    app.router.add_post("/api/trade/order", fr.trade_order)
+    app.router.add_post("/api/trade/cancel", fr.trade_cancel)
+    app.router.add_post("/api/trade/close", fr.trade_close)
+    app.router.add_post("/api/trade/leverage", fr.trade_leverage)
     app.router.add_get("/ws", fr.ws_handler)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)
 

@@ -5,6 +5,9 @@ import Coin from "./pages/Coin";
 import Whales from "./pages/Whales";
 import Metals from "./pages/Metals";
 import Today from "./pages/Today";
+import Login from "./pages/Login";
+import Account from "./pages/Account";
+import { apiUrl, live } from "./store";
 import { AlertBell, Toasts } from "./components/AlertCenter";
 import type { Market } from "./types";
 
@@ -28,14 +31,27 @@ function StatusDot() {
   );
 }
 
+function LogoutButton() {
+  const [required, setRequired] = useState(false);
+  useEffect(() => {
+    fetch(apiUrl("/api/auth")).then((r) => r.json()).then((a) => setRequired(!!a.required)).catch(() => undefined);
+  }, []);
+  if (!required) return null;
+  return <button className="small" onClick={() => live.logout()} title="Log out">Log out</button>;
+}
+
 export default function App() {
   const hash = useHash();
+  const auth = useLive((s) => s.auth);
   const parts = hash.replace(/^#\/?/, "").split("/");
   let page: JSX.Element;
   let active = "scanner";
   if (parts[0] === "coin" && parts[1] && parts[2]) {
     page = <Coin key={hash} market={parts[1] as Market} symbol={parts[2].toUpperCase()} />;
     active = "";
+  } else if (parts[0] === "account") {
+    page = <Account />;
+    active = "account";
   } else if (parts[0] === "today") {
     page = <Today />;
     active = "today";
@@ -48,6 +64,7 @@ export default function App() {
   } else {
     page = <Scanner />;
   }
+  if (auth === "needed") return <Login />;
   return (
     <div className="app">
       <header className="topbar">
@@ -60,9 +77,11 @@ export default function App() {
           <a className={active === "scanner" ? "on" : ""} href="#/">Scanner</a>
           <a className={active === "whales" ? "on" : ""} href="#/whales">Whales</a>
           <a className={active === "metals" ? "on" : ""} href="#/forex">Forex</a>
+          <a className={active === "account" ? "on" : ""} href="#/account">Trade</a>
         </nav>
         <AlertBell />
         <StatusDot />
+        <LogoutButton />
       </header>
       <main>{page}</main>
       <Toasts />

@@ -9,6 +9,8 @@ FlowRadar shows **who is buying and who is selling right now** across the Binanc
 - **Alerts with sound** — click the bell: pop-ups, sound (rising tone = buy, falling = sell) and desktop notifications for big buys/sells and big orders, with your own size limits and coin list.
 - **Forex & Gold** — live forex (EURUSD, GBPUSD, USDJPY, majors and crosses, USDINR, oil and indices if your broker has them), gold and silver from your MT5 broker: bid/ask, spread in pips, today's change, ticks per minute and up-tick share. Gold and silver also show real exchange buy/sell flow from Binance's XAUUSDT / XAGUSDT perpetuals.
 - **Telegram alerts** (optional) — very large trades and new heavy buying/selling signals.
+- **Binance trading** (optional, off by default) — buy/sell spot and futures from the coin page, see balances, positions and open orders, close positions and cancel orders. Starts in **test mode** (Binance test network, fake money). The server enforces a max order size, max orders per day and max leverage, keeps your API keys on the server only, and logs every order.
+- **Password login** — set `APP_PASSWORD` and the whole site (and trading) needs it.
 - **Installable web app** — works on desktop and phone (Add to Home Screen).
 
 All data is live from Binance's public market feeds and your MT5 broker. There is no demo or simulated mode.
@@ -89,6 +91,25 @@ python -m flowradar
 Open http://localhost:8080. The scanner fills within a few seconds; heatmaps fill as history builds.
 
 During web development run `npm run dev` in `web/` (http://localhost:5173, proxied to the server on :8080).
+
+## Run it 24/7 for free on Oracle Cloud
+
+Step-by-step guide: **[deploy/ORACLE.md](deploy/ORACLE.md)**. On the server it's one command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Partha8724/flowradar/main/deploy/oracle-setup.sh | bash
+```
+
+It installs Docker, opens the firewall, sets a login password and starts FlowRadar with free HTTPS at `https://<your-ip>.sslip.io`.
+
+## Binance trading
+
+1. Practise first: get test keys at **testnet.binance.vision** (spot) and **Binance Demo Trading** (futures).
+2. On the server run `bash ~/flowradar/deploy/set-binance-keys.sh` (or set the `TRADING_*` / `BINANCE_*` values in `.env`).
+3. Open **Trade** in FlowRadar: a banner shows **TEST** or **LIVE**. Buy/sell from any coin page; every order needs a second "Confirm" click.
+4. For real money, use a Binance key with trading enabled, **withdrawals disabled**, restricted to your server's IP, then choose `live`.
+
+Trading is never automatic: FlowRadar only places an order when you click Confirm. Nothing here is financial advice.
 
 ## Deploy on a VPS
 

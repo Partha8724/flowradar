@@ -9,6 +9,7 @@ RUN npm run build
 # 2) Python server that also serves the built web app
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 WEB_DIST=/app/web/dist
+RUN mkdir -p /app/data
 WORKDIR /app/backend
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt

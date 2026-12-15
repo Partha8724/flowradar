@@ -12,3 +12,4 @@ web/dist/
 run-server.cmd
 run-mt5-bridge.cmd
 run-phone-link.cmd
+data/

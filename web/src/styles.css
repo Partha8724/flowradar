@@ -187,7 +187,7 @@ a.t10row:hover { background: var(--panel2); }
 .bell.on { border-color: rgba(77,163,255,.5); }
 .bellpanel { position: absolute; right: 0; top: 40px; width: 330px; z-index: 20; display: grid; gap: 8px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
 .bellpanel .field { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
-.toasts { position: fixed; right: 14px; bottom: 14px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 28px)); }
+.toasts { position: fixed; left: 14px; bottom: 14px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 28px)); }
 .toast { position: relative; background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 10px 30px 10px 12px; cursor: pointer; box-shadow: 0 10px 24px rgba(0,0,0,.45); animation: tin .2s ease-out; }
 .toast-buy { border-left-color: var(--up); }
 .toast-sell { border-left-color: var(--down); }
@@ -206,3 +206,31 @@ a.t10row:hover { background: var(--panel2); }
   .toast:nth-child(n+3) { display: none; }
   .tile { min-width: 70px !important; min-height: 50px !important; }
 }
+
+/* ---------- v4: login + trading ---------- */
+.loginwrap { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.loginbox { width: min(360px, 100%); display: grid; gap: 12px; justify-items: center; text-align: center; padding: 28px; }
+.loginbox input { width: 100%; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #04121f; font-weight: 700; width: 100%; padding: 9px 12px; }
+button.primary:disabled { opacity: .4; }
+button.primary.buybtn { background: var(--up); border-color: var(--up); }
+button.primary.sellbtn { background: var(--down); border-color: var(--down); color: #fff; }
+.sidecol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.trade { display: grid; gap: 9px; }
+.seg.full { display: flex; }
+.seg.full button { flex: 1; }
+.seg button.buyon { background: rgba(46,229,157,.2); color: var(--up); }
+.seg button.sellon { background: rgba(255,84,112,.2); color: var(--down); }
+.tfield { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.tfield input { width: 100%; font-family: var(--mono); }
+.quick { display: flex; gap: 6px; }
+.quick button { flex: 1; padding: 4px; }
+.confirmbox { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
+.confirmbox .row button { flex: 1; }
+.pill.livepill { background: rgba(255,84,112,.25); color: var(--down); font-weight: 700; }
+.modebanner { padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; }
+.modebanner.test { background: rgba(77,163,255,.12); color: var(--accent); border: 1px solid rgba(77,163,255,.4); }
+.modebanner.live { background: rgba(255,84,112,.14); color: var(--down); border: 1px solid rgba(255,84,112,.5); }
+table.grid.mini td, table.grid.mini th { padding: 5px 6px; font-size: 12px; }
+.guide ol { line-height: 1.8; padding-left: 20px; }
+.guide code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }

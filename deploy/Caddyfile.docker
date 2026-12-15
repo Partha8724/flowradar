@@ -1,0 +1,5 @@
+# Used by docker-compose. SITE_ADDRESS comes from .env (empty = plain http on port 80).
+{$SITE_ADDRESS::80} {
+	encode gzip
+	reverse_proxy flowradar:8080
+}

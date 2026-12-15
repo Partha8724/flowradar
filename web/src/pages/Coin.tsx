@@ -4,6 +4,7 @@ import { FocusModel } from "../focusModel";
 import Heatmap from "../components/Heatmap";
 import CvdChart from "../components/CvdChart";
 import Candles from "../components/Candles";
+import TradePanel from "../components/TradePanel";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { pct, price, qty, time, usd } from "../format";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
@@ -135,6 +136,8 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
           <BigOrders d={d} base={base} />
         </section>
 
+        <div className="sidecol">
+        <TradePanel market={market} symbol={symbol} base={base} d={d} />
         <section className="card">
           <div className="row between">
             <h3>Live trades</h3>
@@ -142,6 +145,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
           </div>
           <Tape model={model} whale={d?.whale_threshold ?? 50000} base={base} bigOnly={bigOnly} />
         </section>
+        </div>
       </div>
     </div>
   );

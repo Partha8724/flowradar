@@ -1,0 +1,212 @@
+"""Trading + login tests against a local stand-in that verifies Binance-style signatures."""
+import hashlib
+import hmac
+import json
+
+import aiohttp
+import pytest
+from aiohttp import web
+
+from flowradar.config import Settings
+from flowradar.server import build_app
+from flowradar.trading import TradeError, Trader, floor_step, sign
+from flowradar.universe import SymbolInfo
+
+KEY, SECRET = "test-key", "test-secret"
+
+
+def test_signature_matches_binance_docs_example():
+    secret = "NhqPtmdSJYdKjVHjA7PZj4Mge3R5YNiP1e3UZjInClVN65XAbvqqM6A7H5fATj0j"
+    q = "symbol=LTCBTC&side=BUY&type=LIMIT&timeInForce=GTC&quantity=1&price=0.1&recvWindow=5000&timestamp=1499827319559"
+    assert sign(secret, q) == "c8db56825ae71d6d79447849e617115f4a920fa2acdcab2b053c4b2838bd6b71"
+
+
+def test_floor_step():
+    assert floor_step(25.987, 0.1) == "25.9"
+    assert floor_step(0.00123456, 0.00001) == "0.00123"
+    assert floor_step(1234.9, 1) == "1234"
+
+
+async def fake_exchange():
+    log: list[tuple[str, str, dict]] = []
+    state = {"position": 10.0}
+
+    def check(r: web.Request) -> dict:
+        assert r.headers.get("X-MBX-APIKEY") == KEY
+        raw = r.query_string
+        body, sig = raw.rsplit("&signature=", 1)
+        assert hmac.new(SECRET.encode(), body.encode(), hashlib.sha256).hexdigest() == sig, "bad signature"
+        return dict(r.query)
+
+    async def time_(r):
+        return web.json_response({"serverTime": 1_800_000_000_000})
+
+    async def order(r):
+        p = check(r)
+        log.append((r.method, r.path, p))
+        if p.get("symbol") == "FAILUSDT":
+            return web.json_response({"code": -2010, "msg": "Account has insufficient balance"}, status=400)
+        return web.json_response({"orderId": 42, "symbol": p.get("symbol"), "status": "NEW" if r.method == "POST" else "CANCELED"})
+
+    async def open_orders(r):
+        check(r)
+        return web.json_response([{"orderId": 7, "symbol": "XRPUSDT", "side": "BUY", "type": "LIMIT", "price": "2.0", "origQty": "30", "executedQty": "0", "time": 1}])
+
+    async def spot_account(r):
+        check(r)
+        return web.json_response({"balances": [{"asset": "USDT", "free": "500", "locked": "0"}, {"asset": "XRP", "free": "100", "locked": "0"}, {"asset": "BNB", "free": "0", "locked": "0"}]})
+
+    async def fut_account(r):
+        check(r)
+        return web.json_response({"totalWalletBalance": "1000", "availableBalance": "900", "totalUnrealizedProfit": "5"})
+
+    async def risk(r):
+        check(r)
+        return web.json_response([{"symbol": "XRPUSDT", "positionAmt": str(state["position"]), "entryPrice": "2.3", "markPrice": "2.4", "unRealizedProfit": "1.0", "leverage": "3", "liquidationPrice": "1.1"},
+                                  {"symbol": "BTCUSDT", "positionAmt": "0", "entryPrice": "0"}])
+
+    async def leverage(r):
+        p = check(r)
+        return web.json_response({"leverage": int(p["leverage"]), "symbol": p["symbol"]})
+
+    app = web.Application()
+    app.router.add_get("/api/v3/time", time_)
+    app.router.add_get("/fapi/v1/time", time_)
+    for path in ("/api/v3/order", "/fapi/v1/order"):
+        app.router.add_post(path, order)
+        app.router.add_delete(path, order)
+    app.router.add_get("/api/v3/openOrders", open_orders)
+    app.router.add_get("/fapi/v1/openOrders", open_orders)
+    app.router.add_get("/api/v3/account", spot_account)
+    app.router.add_get("/fapi/v3/account", fut_account)
+    app.router.add_get("/fapi/v2/positionRisk", risk)
+    app.router.add_post("/fapi/v1/leverage", leverage)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    return runner, f"http://127.0.0.1:{port}", log, state
+
+
+def make_cfg(base: str, **kw) -> Settings:
+    cfg = Settings()
+    cfg.trading_enabled = True
+    cfg.app_password = "pw"
+    cfg.binance_api_key, cfg.binance_api_secret = KEY, SECRET
+    cfg.spot_trade_rest_test = cfg.futures_trade_rest_test = base
+    cfg.max_order_usd = 100
+    cfg.max_orders_per_day = 50
+    cfg.trade_log = "/tmp/flowradar-test-trades.jsonl"
+    for k, v in kw.items():
+        setattr(cfg, k, v)
+    return cfg
+
+
+SYMS = {
+    "spot": {"XRPUSDT": SymbolInfo("XRPUSDT", "XRP", "USDT", "spot", 0.0001, 1e9, step_size=0.1, min_qty=0.1, min_notional=5),
+             "FAILUSDT": SymbolInfo("FAILUSDT", "FAIL", "USDT", "spot", 0.01, 1e6, step_size=1, min_qty=1, min_notional=5)},
+    "futures": {"XRPUSDT": SymbolInfo("XRPUSDT", "XRP", "USDT", "futures", 0.0001, 1e9, step_size=0.1, min_qty=0.1, min_notional=5)},
+}
+
+
+def trader(session, cfg) -> Trader:
+    return Trader(session, cfg, lambda m: SYMS.get(m, {}), lambda m, s: {"XRPUSDT": 2.4, "FAILUSDT": 1.0}.get(s, 0.0))
+
+
+async def test_orders_limits_and_safety():
+    runner, base, log, state = await fake_exchange()
+    try:
+        async with aiohttp.ClientSession() as s:
+            t = trader(s, make_cfg(base))
+            await t.start()
+            # spot market buy by USD -> quoteOrderQty
+            r = await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "type": "MARKET", "usd": 50})
+            assert r["sent"]["quoteOrderQty"] == "50.00" and "quantity" not in r["sent"]
+            # futures market sell $60 at 2.4 -> 25 XRP, rounded down to 0.1 step
+            r = await t.place({"market": "futures", "symbol": "XRPUSDT", "side": "SELL", "type": "MARKET", "usd": 60})
+            assert r["sent"]["quantity"] == "25.0"
+            # limit order price rounded to tick
+            r = await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "type": "LIMIT", "usd": 20, "price": 2.123456})
+            assert r["sent"]["price"] == "2.1234" and r["sent"]["timeInForce"] == "GTC"
+            # safety limits
+            with pytest.raises(TradeError, match="above your limit"):
+                await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 101})
+            with pytest.raises(TradeError, match="below Binance's minimum"):
+                await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 2})
+            with pytest.raises(TradeError, match="not in FlowRadar"):
+                await t.place({"market": "spot", "symbol": "DOGEUSDT", "side": "BUY", "usd": 10})
+            with pytest.raises(TradeError, match="not enough balance"):
+                await t.place({"market": "spot", "symbol": "FAILUSDT", "side": "BUY", "type": "LIMIT", "usd": 10, "price": 1})
+            # account views
+            a = await t.account("spot")
+            assert a["balances"][0]["asset"] == "USDT" and a["total_usd"] == 500 + 100 * 2.4
+            f = await t.account("futures")
+            assert f["available"] == 900 and len(f["positions"]) == 1 and f["positions"][0]["side"] == "LONG"
+            assert (await t.open_orders("spot"))[0]["orderId"] == 7
+            assert (await t.cancel("spot", "XRPUSDT", 7))["ok"]
+            # close position: reduce-only, allowed above MAX_ORDER_USD (10 XRP * 2.4 = $24 here, still checks path)
+            r = await t.close_position("XRPUSDT")
+            assert r["sent"]["side"] == "SELL" and r["sent"]["reduceOnly"] == "true" and r["sent"]["quantity"] == "10.0"
+            with pytest.raises(TradeError, match="between 1 and 5"):
+                await t.set_leverage("XRPUSDT", 20)
+            assert (await t.set_leverage("XRPUSDT", 3))["leverage"] == 3
+            # daily limit
+            t2 = trader(s, make_cfg(base, max_orders_per_day=1))
+            await t2.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 10})
+            with pytest.raises(TradeError, match="Daily limit"):
+                await t2.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 10})
+            # every signed request reached the exchange with a valid signature
+            assert sum(1 for m, p, _ in log if m == "POST" and p.endswith("/order")) >= 5
+    finally:
+        await runner.cleanup()
+
+
+async def test_trading_refuses_without_password_or_when_off():
+    async with aiohttp.ClientSession() as s:
+        t = trader(s, make_cfg("http://127.0.0.1:9", app_password=""))
+        assert not t.enabled and "APP_PASSWORD" in t.status()["problem"]
+        with pytest.raises(TradeError, match="APP_PASSWORD"):
+            await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 10})
+        t = trader(s, make_cfg("http://127.0.0.1:9", trading_enabled=False))
+        with pytest.raises(TradeError, match="Trading is off"):
+            await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 10})
+
+
+async def test_login_protects_site(tmp_path):
+    cfg = Settings()
+    cfg.enable_spot = cfg.enable_futures = False
+    cfg.app_password = "secret-pass"
+    cfg.web_dist = str(tmp_path)
+    app = build_app(cfg)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            assert (await s.get(api + "/api/health")).status == 200
+            assert (await s.get(api + "/api/whales")).status == 401
+            assert (await s.get(api + "/api/auth")).status == 200
+            r = await s.post(api + "/api/login", json={"password": "nope"})
+            assert r.status == 401
+            r = await s.post(api + "/api/login", json={"password": "secret-pass"})
+            token = (await r.json())["token"]
+            h = {"Authorization": f"Bearer {token}"}
+            assert (await s.get(api + "/api/whales", headers=h)).status == 200
+            assert (await (await s.get(api + "/api/auth", headers=h)).json())["ok"] is True
+            st = await (await s.get(api + "/api/trade/status", headers=h)).json()
+            assert st["enabled"] is False and st["mode"] == "testnet"
+            r = await s.post(api + "/api/trade/order", headers=h, json={"market": "spot", "symbol": "X", "side": "BUY", "usd": 1})
+            assert r.status == 400 and "not confirmed" in (await r.json())["error"]
+            with pytest.raises(aiohttp.WSServerHandshakeError):
+                await s.ws_connect(api.replace("http", "ws") + "/ws")
+            async with s.ws_connect(api.replace("http", "ws") + "/ws?token=" + token) as ws:
+                assert json.loads((await ws.receive(timeout=3)).data)["type"] == "hello"
+            # brute force protection: 5 wrong tries -> blocked
+            for _ in range(5):
+                await s.post(api + "/api/login", json={"password": "x"})
+            assert (await s.post(api + "/api/login", json={"password": "secret-pass"})).status == 429
+    finally:
+        await runner.cleanup()
