@@ -12,7 +12,7 @@ from flowradar.server import build_app
 from flowradar.trading import TradeError, Trader, floor_step, sign
 from flowradar.universe import SymbolInfo
 
-KEY, SECRET = "test-key", "test-secret"
+KEY, SECRET = "TestKey0123456789abcdef", "TestSecret0123456789abcdef"
 
 
 def test_signature_matches_binance_docs_example():
@@ -212,13 +212,14 @@ async def test_login_protects_site(tmp_path):
         await runner.cleanup()
 
 
-async def test_demo_trading_open_without_password(tmp_path):
+async def test_web_account_demo_key(tmp_path):
+    runner_x, base, log, state = await fake_exchange()
     cfg = Settings()
     cfg.enable_spot = cfg.enable_futures = False
     cfg.app_password = "secret-pass"
     cfg.public_view = True
-    cfg.trading_mode = "testnet"
-    cfg.demo_trade_login = False
+    cfg.spot_trade_rest_test = cfg.futures_trade_rest_test = base
+    cfg.bot_data_dir = str(tmp_path / "bot")
     cfg.web_dist = str(tmp_path)
     runner = web.AppRunner(build_app(cfg))
     await runner.setup()
@@ -227,25 +228,26 @@ async def test_demo_trading_open_without_password(tmp_path):
     api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
     try:
         async with aiohttp.ClientSession() as s:
-            a = await (await s.get(api + "/api/auth")).json()
-            assert a["trade_login"] is False
-            assert (await s.get(api + "/api/trade/status")).status == 200  # demo money: no password
-            assert (await s.get(api + "/api/bot")).status == 200
+            assert (await s.get(api + "/api/trade/status")).status == 401  # owner's .env keys: password
+            bad = await s.post(api + "/api/accounts", json={"api_key": "x" * 64, "api_secret": "y" * 64})
+            assert bad.status == 400 and "DEMO" in (await bad.json())["error"]  # Binance (demo) refused it
+            r = await (await s.post(api + "/api/accounts", json={"api_key": KEY, "api_secret": SECRET, "label": "me"})).json()
+            assert r["ok"] is True and r["markets"] and r["account"]["key"].startswith("Test")
+            h = {"X-FR-Account": r["token"]}
+            st = await (await s.get(api + "/api/trade/status", headers=h)).json()  # no password needed
+            assert st["enabled"] is True and st["mode"] == "testnet" and st["account"]["label"] == "me"
+            me = await (await s.get(api + "/api/accounts/me", headers=h)).json()
+            assert me["connected"] is True
+            assert (await s.get(api + "/api/bot", headers=h)).status == 200
+            # the secret is stored encrypted, never in plain text
+            raw = (tmp_path / "accounts" / "accounts.json").read_text()
+            assert SECRET not in raw and KEY in raw
+            assert (await s.delete(api + "/api/accounts/me", headers=h)).status == 200
+            assert (await (await s.get(api + "/api/accounts/me", headers=h)).json())["connected"] is False
+            assert (await s.get(api + "/api/trade/status", headers=h)).status == 401
     finally:
         await runner.cleanup()
-    # a private site still needs the login for everything
-    cfg.public_view = False
-    runner = web.AppRunner(build_app(cfg))
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
-    try:
-        async with aiohttp.ClientSession() as s:
-            assert (await s.get(api + "/api/trade/status")).status == 401
-            assert (await s.get(api + "/api/bot")).status == 401
-    finally:
-        await runner.cleanup()
+        await runner_x.cleanup()
 
 
 async def test_public_view_keeps_live_trading_locked(tmp_path):

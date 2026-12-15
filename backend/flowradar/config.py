@@ -125,8 +125,10 @@ class Settings:
     max_order_usd: float = field(default_factory=lambda: _env_float("MAX_ORDER_USD", 100))
     max_orders_per_day: int = field(default_factory=lambda: _env_int("MAX_ORDERS_PER_DAY", 50))
     max_leverage: int = field(default_factory=lambda: _env_int("MAX_LEVERAGE", 5))
-    # in demo (testnet) mode the trade page and the bot work without the password; set 1 to keep the login
-    demo_trade_login: bool = field(default_factory=lambda: _env("DEMO_TRADE_LOGIN", "0") == "1")
+    # visitors can connect their own Binance DEMO key on the website (stored encrypted in data/accounts)
+    allow_web_keys: bool = field(default_factory=lambda: _env("ALLOW_WEB_KEYS", "1") == "1")
+    max_web_accounts: int = field(default_factory=lambda: _env_int("MAX_WEB_ACCOUNTS", 50))
+    web_max_order_usd: float = field(default_factory=lambda: _env_float("WEB_MAX_ORDER_USD", 1000))
 
     # --- AI bot: ALWAYS uses Binance demo servers ---
     bot_enabled: bool = field(default_factory=lambda: _env("BOT_ENABLED", "1") == "1")

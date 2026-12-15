@@ -27,7 +27,7 @@ export function ModeBanner({ st }: { st: TradeStatus }) {
   return st.mode === "live" ? (
     <div className="modebanner live">LIVE TRADING — REAL MONEY · max {usd(st.max_order_usd)} per order</div>
   ) : (
-    <div className="modebanner test">TEST MODE — Binance test network, fake money · max {usd(st.max_order_usd)} per order</div>
+    <div className="modebanner test">DEMO — Binance demo account, fake money · max {usd(st.max_order_usd)} per order</div>
   );
 }
 
@@ -44,25 +44,16 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!st) return null;
-  if (st === "login") {
+  if (st === "login" || !st.enabled) {
     return (
       <section className="card trade">
         <h3>Trade</h3>
-        <div className="muted small">Trading is for the owner only. <a href="#/account">Owner login →</a></div>
+        <div className="muted small">Connect your Binance demo account to buy and sell here (fake money, no password).</div>
+        <a className="primary linkbtn" href="#/account">Connect Binance</a>
       </section>
     );
   }
-  if (!st.enabled) {
-    return (
-      <section className="card trade">
-        <h3>Trade</h3>
-        <div className="muted small">
-          {st.problem ?? "Trading is off."} To turn it on, add your Binance API key and set TRADING_ENABLED=1 on the server
-          (see the guide in README → "Binance trading").
-        </div>
-      </section>
-    );
-  }
+
 
   const usdAmt = Number(amount);
   const px = type === "LIMIT" ? Number(limit) : d?.price ?? 0;

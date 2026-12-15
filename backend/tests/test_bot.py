@@ -53,7 +53,8 @@ async def test_bot_trades_on_demo_and_learns_from_a_loss(tmp_path):
     info = {"BTCUSDT": SymbolInfo("BTCUSDT", "BTC", "USDT", "futures", 0.1, 2e9, step_size=0.001, min_qty=0.001, market_step=0.001)}
     bot = Bot(cfg, None, "futures", lambda: flows, lambda s: None, lambda s: None, lambda s: None,
               lambda m: info, lambda m, s: f.last_price)
-    assert "demo" in bot.trader.accounts["futures"].base  # never the live API
+    r = bot.owner
+    assert "demo" in r.trader.accounts["futures"].base  # never the live API
     sent = []
 
     async def fake_place(req):
@@ -63,26 +64,30 @@ async def test_bot_trades_on_demo_and_learns_from_a_loss(tmp_path):
     async def fake_lev(sym, lev):
         return {"ok": True}
 
-    bot.trader.place = fake_place
-    bot.trader.set_leverage = fake_lev
-    bot.model.b = 5.0  # pretend the model is sure the price goes up
-    bot.settings.symbols = ["BTCUSDT"]
-    bot.start()
+    r.trader.place = fake_place
+    r.trader.set_leverage = fake_lev
+    bot.brain.model.b = 5.0  # pretend the model is sure the price goes up
+    r.settings.symbols = ["BTCUSDT"]
+    r.start()
     await bot.step()
-    assert "BTCUSDT" in bot.open and sent[0]["side"] == "BUY" and bot.open["BTCUSDT"].side == "LONG"
+    assert "BTCUSDT" in r.open and sent[0]["side"] == "BUY" and r.open["BTCUSDT"].side == "LONG"
     # price falls 0.5% -> stop loss -> closed, counted as a mistake and learned
     f.last_price = 99_500.0
-    w_before = list(bot.model.w)
+    w_before = list(bot.brain.model.w)
     await bot.step()
-    assert "BTCUSDT" not in bot.open
+    assert "BTCUSDT" not in r.open
     assert sent[-1]["side"] == "SELL" and sent[-1]["reduce_only"] is True
-    t = bot.trades[-1]
+    t = r.trades[-1]
     assert t["reason"] == "Stop loss" and not t["win"] and t["pnl"] < 0 and t["lesson"].startswith("Mistake")
-    assert bot.model.w != w_before and bot.learned_trades == 1
-    st = bot.status()
+    assert bot.brain.model.w != w_before and bot.brain.learned_trades == 1
+    st = r.view()
     assert st["stats"]["trades"] == 1 and st["mode"] == "demo"
+    # a second account trades with its own key and history, sharing the brain
+    r2 = bot.add_runner("visitor1", "k2", "s2")
+    assert r2.trader.accounts["futures"].key == "k2" and not r2.trades
     # state survives a restart
+    bot.save()
     bot2 = Bot(cfg, None, "futures", lambda: flows, lambda s: None, lambda s: None, lambda s: None,
                lambda m: info, lambda m, s: f.last_price)
-    assert len(bot2.trades) == 1 and bot2.model.count == bot.model.count
+    assert len(bot2.owner.trades) == 1 and bot2.brain.model.count == bot.brain.model.count
     await asyncio.sleep(0)

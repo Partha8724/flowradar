@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
 import { ModeBanner, useTradeStatus } from "../components/TradePanel";
 import Login from "./Login";
+import ConnectBinance from "../components/ConnectBinance";
 import { price, qty, time, usd } from "../format";
 import type { Market } from "../types";
 
@@ -51,20 +52,20 @@ export default function Account() {
   };
 
   if (!st) return <div className="page"><div className="skel" style={{ height: 48, marginBottom: 14 }} /><div className="skel" style={{ height: 260, borderRadius: 20 }} /></div>;
-  if (st === "login") return <div className="page"><div className="loginwrap inline"><Login compact /></div></div>;
-  if (!st.enabled) {
+  if (st === "login" || !st.enabled) {
     return (
       <div className="page">
-        <section className="card guide">
-          <h2>Trading is off</h2>
-          {st.problem && <p className="down">{st.problem}</p>}
-          <ol>
-            <li>Practise first with fake money: go to <b>demo.binance.com</b>, log in with your Binance account, profile icon → <b>Demo Trading API</b> → create a key (works for spot and futures).</li>
-            <li>On your server, run <code>bash ~/flowradar/deploy/set-binance-keys.sh</code> and paste the key and secret.</li>
-            <li>It sets <code>TRADING_ENABLED=1</code> and <code>TRADING_MODE=testnet</code> and restarts FlowRadar.</li>
-            <li>Only when you're happy: run it again with your real Binance key and choose <b>live</b>. Never tick "Enable Withdrawals" on the key, and restrict it to your server's IP.</li>
-          </ol>
-        </section>
+        <div className="pagehead">
+          <div>
+            <h1>Trade</h1>
+            <p>Connect your own Binance demo account to trade and run the AI bot - no password needed.</p>
+          </div>
+        </div>
+        <ConnectBinance />
+        <details className="card ownerbox">
+          <summary>Server owner? Use the keys from the server's .env instead</summary>
+          {st === "login" ? <div className="loginwrap inline" style={{ minHeight: 0, paddingTop: 12 }}><Login compact /></div> : <OwnerGuide problem={st.problem} />}
+        </details>
       </div>
     );
   }
@@ -76,6 +77,7 @@ export default function Account() {
           <p>Your Binance balances, open orders and positions. Every order needs a second confirm.</p>
         </div>
       </div>
+      <ConnectBinance compact />
       <ModeBanner st={st} />
       <div className="muted small" style={{ margin: "8px 0 12px" }}>Orders today: {st.orders_today} / {st.max_orders_per_day} · max leverage {st.max_leverage}x · updates every 5s</div>
       {msg && <div className="card small" style={{ marginBottom: 12 }}>{msg}</div>}
@@ -134,6 +136,19 @@ export default function Account() {
           </tbody></table>
         )}
       </section>
+    </div>
+  );
+}
+
+function OwnerGuide({ problem }: { problem: string | null }) {
+  return (
+    <div className="guide small" style={{ marginTop: 10 }}>
+      {problem && <p className="down">{problem}</p>}
+      <ol>
+        <li>Put your key in the server's <code>.env</code> (<code>BINANCE_API_KEY</code>, <code>BINANCE_API_SECRET</code>) and set <code>TRADING_ENABLED=1</code>.</li>
+        <li><code>TRADING_MODE=testnet</code> = demo money. <code>live</code> = real money, always needs the owner password.</li>
+        <li>Never tick "Enable Withdrawals" on a Binance key.</li>
+      </ol>
     </div>
   );
 }

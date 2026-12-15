@@ -55,7 +55,16 @@ The **AI Bot** page runs a bot on the server that:
 
 **Orders always go to Binance's demo servers** (`demo-fapi.binance.com` / `demo-api.binance.com`), never the live API. Create a key at demo.binance.com → Demo Trading API, then set `BOT_API_KEY` / `BOT_API_SECRET` (in demo mode the normal `BINANCE_API_KEY` is reused if these are empty). The model, settings and trade history are saved in `data/bot/`, so learning survives restarts. Learning does not guarantee profit.
 
-In demo mode (`TRADING_MODE=testnet`) the Trade page and the bot work **without the password** on a public site. Set `DEMO_TRADE_LOGIN=1` to require it again. Live trading (`TRADING_MODE=live`) always needs the password.
+### Connect a Binance demo key from the website
+
+Anyone can open **Trade** (or **AI Bot**) → **Connect Binance**, paste a demo API key and secret, and trade / run the bot with it - no .env, no password:
+
+- The key is first tested on Binance's **demo** servers; keys that don't work there (e.g. real-money keys) are refused.
+- The secret is stored encrypted (`data/accounts/`, key in `data/accounts/secret.key`). The browser only keeps a random token, so each visitor sees and controls only their own key, bot, trades and history. **Disconnect** deletes it.
+- All bots share one brain: it learns from the market and from every connected account's trades.
+- Settings: `ALLOW_WEB_KEYS=0` turns this off, `MAX_WEB_ACCOUNTS` (50), `WEB_MAX_ORDER_USD` (1000).
+- Keys in the server's `.env` (the owner's) still need the password, and real-money trading always does.
+- On Render's free plan the disk is wiped on every restart, so visitors have to connect again after a restart.
 
 ## Big traders: longs, shorts, liquidations (futures)
 

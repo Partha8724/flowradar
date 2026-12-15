@@ -20,7 +20,8 @@ from .collector import MarketCollector
 from .config import Settings, settings
 from .engine import WINDOWS
 from .positions import PositionTracker
-from .bot import Bot
+from .accounts import AccountStore
+from .bot import Bot, Runner, demo_trader
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
@@ -103,6 +104,9 @@ class FlowRadar:
         )
         await self.trader.start()
         self.bot: Bot | None = None
+        self.accounts = AccountStore(str(Path(self.cfg.bot_data_dir).parent / "accounts"), self.cfg.max_web_accounts)
+        self.web_traders: dict[str, Trader] = {}
+        self._key_attempts: dict[str, list[float]] = {}
         if self.cfg.bot_enabled and self.collectors:
             bm = self.cfg.bot_market if self.cfg.bot_market in self.collectors else next(iter(self.collectors))
             bcol = self.collectors[bm]
@@ -120,6 +124,11 @@ class FlowRadar:
                 symbols_fn=lambda m: self.collectors[m].symbols if m in self.collectors else {},
                 price_fn=lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0),
             )
+        if self.bot:
+            for aid in list(self.accounts.items):
+                keys = self.accounts.keys(aid)
+                if keys:
+                    self.bot.add_runner(aid, *keys)
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
             asyncio.create_task(self._tick_loop()),
@@ -537,7 +546,7 @@ class FlowRadar:
     async def auth_api(self, request: web.Request) -> web.Response:
         return web.json_response({
             "required": self.auth.required and not self.cfg.public_view,  # login needed just to view
-            "trade_login": self.auth.required and (self.cfg.trading_mode == "live" or self.cfg.demo_trade_login),
+            "trade_login": self.auth.required,  # only for the owner's .env keys; website keys need no login
             "public": self.cfg.public_view,
             "ok": self.auth.check(_token(request)),
         })
@@ -550,72 +559,163 @@ class FlowRadar:
             return web.json_response({"error": str(e)}, status=400)
 
     async def trade_status(self, request: web.Request) -> web.Response:
-        return web.json_response(self.trader.status())
+        st = self._trader(request).status()
+        acct = self._account(request)
+        st["account"] = self.accounts.public(acct[0]) if acct else None
+        return web.json_response(st)
 
     async def trade_account(self, request: web.Request) -> web.Response:
-        return await self._trade(self.trader.account(request.query.get("market", "spot")))
+        return await self._trade(self._trader(request).account(request.query.get("market", "spot")))
 
     async def trade_orders(self, request: web.Request) -> web.Response:
         async def run() -> dict:
-            return {"orders": await self.trader.open_orders(request.query.get("market", "spot"), request.query.get("symbol") or None)}
+            return {"orders": await self._trader(request).open_orders(request.query.get("market", "spot"), request.query.get("symbol") or None)}
         return await self._trade(run())
 
     async def trade_order(self, request: web.Request) -> web.Response:
         body = await _json(request)
         if body.get("confirm") is not True:
             return web.json_response({"error": "Order not confirmed."}, status=400)
-        return await self._trade(self.trader.place(body))
+        return await self._trade(self._trader(request).place(body))
 
     async def trade_cancel(self, request: web.Request) -> web.Response:
         b = await _json(request)
-        return await self._trade(self.trader.cancel(b.get("market", ""), str(b.get("symbol", "")).upper(), b.get("order_id", 0)))
+        return await self._trade(self._trader(request).cancel(b.get("market", ""), str(b.get("symbol", "")).upper(), b.get("order_id", 0)))
 
     async def trade_close(self, request: web.Request) -> web.Response:
         b = await _json(request)
         if b.get("confirm") is not True:
             return web.json_response({"error": "Not confirmed."}, status=400)
-        return await self._trade(self.trader.close_position(str(b.get("symbol", "")).upper()))
+        return await self._trade(self._trader(request).close_position(str(b.get("symbol", "")).upper()))
+
+    # ---------- accounts added from the website (Binance DEMO keys only) ----------
+    def _account(self, request: web.Request) -> tuple[str, dict] | None:
+        return self.accounts.lookup(request.headers.get("X-FR-Account")) if self.cfg.allow_web_keys else None
+
+    def _trader(self, request: web.Request) -> Trader:
+        acct = self._account(request)
+        if not acct:
+            return self.trader
+        aid = acct[0]
+        t = self.web_traders.get(aid)
+        if t is None:
+            keys = self.accounts.keys(aid)
+            if not keys:
+                raise web.HTTPUnauthorized(text="This connected key can't be read any more - please connect it again.")
+            t = self.web_traders[aid] = self._demo_trader(aid, *keys)
+        return t
+
+    def _demo_trader(self, aid: str, key: str, secret: str) -> Trader:
+        return demo_trader(
+            self.cfg, self.session, key, secret,
+            lambda m: self.collectors[m].symbols if m in self.collectors else {},
+            lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0),
+            str(Path(self.cfg.bot_data_dir).parent / "accounts" / f"orders-{aid[:12]}.jsonl"),
+            self.cfg.web_max_order_usd, self.cfg.bot_max_orders_per_day,
+        )
+
+    async def account_add(self, request: web.Request) -> web.Response:
+        if not self.cfg.allow_web_keys:
+            return web.json_response({"ok": False, "error": "Adding keys from the website is turned off on this server."}, status=403)
+        ip = request.headers.get("X-Forwarded-For", request.remote or "").split(",")[0].strip()
+        hits = [t for t in self._key_attempts.get(ip, []) if time.time() - t < 600]
+        if len(hits) >= 8:
+            return web.json_response({"ok": False, "error": "Too many tries - wait 10 minutes."}, status=429)
+        self._key_attempts[ip] = hits + [time.time()]
+        b = await _json(request)
+        key, secret = str(b.get("api_key", "")).strip(), str(b.get("api_secret", "")).strip()
+        if not (16 <= len(key) <= 128 and 16 <= len(secret) <= 128) or not key.isalnum() or not secret.isalnum():
+            return web.json_response({"ok": False, "error": "That doesn't look like a Binance API key and secret (letters and numbers, 64 characters)."}, status=400)
+        # test the key on Binance's DEMO servers - real-money keys fail here and are refused
+        t = self._demo_trader("check", key, secret)
+        works, errs = [], []
+        for market, path in (("futures", "/fapi/v2/balance"), ("spot", "/api/v3/account")):
+            try:
+                await t.accounts[market].request("GET", path, {"omitZeroBalances": "true"} if market == "spot" else None)
+                works.append(market)
+            except Exception as e:
+                errs.append(f"{market}: {e}")
+        if not works:
+            return web.json_response({"ok": False, "error": "Binance DEMO did not accept this key. Make sure it was created on "
+                                      "demo.binance.com (Demo Trading API), not on the normal Binance site. Details: " + " | ".join(errs)}, status=400)
+        try:
+            token, aid = self.accounts.add(key, secret, str(b.get("label", "")))
+        except ValueError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        if self.bot:
+            self.bot.add_runner(aid, key, secret)
+        log.info("web account %s connected (demo: %s)", aid[:6], ", ".join(works))
+        return web.json_response({"ok": True, "token": token, "account": self.accounts.public(aid), "markets": works})
+
+    async def account_me(self, request: web.Request) -> web.Response:
+        acct = self._account(request)
+        return web.json_response({"connected": bool(acct), "account": self.accounts.public(acct[0]) if acct else None,
+                                  "allowed": self.cfg.allow_web_keys})
+
+    async def account_remove(self, request: web.Request) -> web.Response:
+        acct = self._account(request)
+        if acct:
+            aid = acct[0]
+            if self.bot:
+                await self.bot.remove_runner(aid)
+            self.web_traders.pop(aid, None)
+            self.accounts.remove(aid)
+        return web.json_response({"ok": True})
 
     # ---------- AI bot (demo money only) ----------
-    def _need_bot(self) -> Bot:
+    def _runner(self, request: web.Request) -> Runner:
         if not self.bot:
             raise web.HTTPServiceUnavailable(text="The bot is turned off on this server (BOT_ENABLED=0).")
-        return self.bot
+        acct = self._account(request)
+        if not acct:
+            return self.bot.owner
+        r = self.bot.runners.get(acct[0])
+        if r is None:
+            keys = self.accounts.keys(acct[0])
+            if not keys:
+                raise web.HTTPUnauthorized(text="Please connect your key again.")
+            r = self.bot.add_runner(acct[0], *keys)
+        return r
 
     async def bot_status(self, request: web.Request) -> web.Response:
         if not self.bot:
             return web.json_response({"available": False})
-        return web.json_response({"available": True, **self.bot.status()}, dumps=dumps)
+        r = self._runner(request)
+        return web.json_response({"available": True, "owner": r.rid == "owner", **r.view()}, dumps=dumps)
 
     async def bot_action(self, request: web.Request) -> web.Response:
-        bot = self._need_bot()
+        r = self._runner(request)
+        bot = self.bot
+        assert bot is not None
         action = request.match_info["action"]
         body = await _json(request)
         try:
             if action == "start":
-                bot.start()
+                r.start()
             elif action == "stop":
-                bot.stop()
+                r.stop()
             elif action == "settings":
-                bot.update_settings(body)
+                r.update_settings(body)
             elif action == "reset":
-                bot.reset_learning()
+                if r.rid != "owner":
+                    raise TradeError("Only the owner of this server can reset the shared learning.")
+                bot.brain.reset()
             elif action == "close":
                 async with bot._lock:
-                    await bot.close(str(body.get("symbol", "")).upper(), "Closed by you")
+                    await r.close(str(body.get("symbol", "")).upper(), "Closed by you")
             elif action == "close-all":
                 async with bot._lock:
-                    for sym in list(bot.open):
-                        await bot.close(sym, "Closed by you")
+                    for sym in list(r.open):
+                        await r.close(sym, "Closed by you")
             else:
                 raise web.HTTPNotFound()
         except TradeError as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)
-        return web.json_response({"ok": True, **bot.status()}, dumps=dumps)
+        return web.json_response({"ok": True, "owner": r.rid == "owner", **r.view()}, dumps=dumps)
 
     async def trade_leverage(self, request: web.Request) -> web.Response:
         b = await _json(request)
-        return await self._trade(self.trader.set_leverage(str(b.get("symbol", "")).upper(), int(b.get("leverage", 1))))
+        return await self._trade(self._trader(request).set_leverage(str(b.get("symbol", "")).upper(), int(b.get("leverage", 1))))
 
     async def metals_api(self, request: web.Request) -> web.Response:
         return web.json_response(self.metals_view(900), dumps=dumps)
@@ -648,7 +748,7 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
         resp = await handler(request)
     if request.path.startswith("/api/"):
         resp.headers["Access-Control-Allow-Origin"] = "*"
-        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-FR-Account"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
         if isinstance(resp, web.Response) and resp.body is not None and len(resp.body) > 1024:
             resp.enable_compression()
@@ -668,9 +768,10 @@ async def require_login(request: web.Request, handler):  # type: ignore[no-untyp
     fr: FlowRadar = request.app[FR_KEY]
     path = request.path
     if path.startswith(("/api/trade/", "/api/bot")):
-        # real money ALWAYS needs the password; demo money only if DEMO_TRADE_LOGIN=1
-        live_money = path.startswith("/api/trade/") and fr.cfg.trading_mode == "live"
-        needs = live_money or fr.cfg.demo_trade_login or not fr.cfg.public_view  # private site: everything needs login
+        if fr._account(request) and (fr.cfg.public_view or fr.auth.check(_token(request))):
+            needs = False  # the visitor's own DEMO key (added on the website) - no password needed
+        else:
+            needs = True  # the server owner's keys from .env: password (if one is set)
     elif fr.cfg.public_view:
         needs = False  # public mode: anyone can view
     else:
@@ -710,6 +811,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/trade/close", fr.trade_close)
     app.router.add_post("/api/trade/leverage", fr.trade_leverage)
     app.router.add_get("/api/bot", fr.bot_status)
+    app.router.add_post("/api/accounts", fr.account_add)
+    app.router.add_get("/api/accounts/me", fr.account_me)
+    app.router.add_delete("/api/accounts/me", fr.account_remove)
     app.router.add_post("/api/bot/{action}", fr.bot_action)
     app.router.add_get("/ws", fr.ws_handler)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)

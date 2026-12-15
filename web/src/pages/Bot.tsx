@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
 import CoinIcon from "../components/CoinIcon";
+import ConnectBinance from "../components/ConnectBinance";
+import { ApiError } from "../api";
 import { pct, price, time, usd } from "../format";
 
 const money = (v: number) => (Math.abs(v) < 1000 ? `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toFixed(2)}` : usd(v, true));
@@ -13,6 +15,7 @@ interface Trade { symbol: string; side: string; entry: number; exit: number; usd
 interface Settings { symbols: string[]; order_usd: number; confidence: number; tp_bps: number; sl_bps: number; max_hold_sec: number; max_open: number; leverage: number }
 interface BotStatus {
   available: boolean;
+  owner: boolean;
   market: "spot" | "futures";
   state: "no_keys" | "stopped" | "paused" | "learning" | "trading";
   running: boolean;
@@ -41,19 +44,26 @@ const STATE_TEXT: Record<BotStatus["state"], [string, string]> = {
 function useBot() {
   const [st, setSt] = useState<BotStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [needKey, setNeedKey] = useState(false);
   const load = useCallback(() => {
-    apiGet<BotStatus>("/api/bot").then((j) => { setSt(j); setErr(null); }).catch((e) => setErr(String(e)));
+    apiGet<BotStatus>("/api/bot")
+      .then((j) => { setSt(j); setErr(null); setNeedKey(false); })
+      .catch((e) => (e instanceof ApiError && e.status === 401 ? setNeedKey(true) : setErr(String(e))));
   }, []);
   useEffect(() => {
     load();
     const iv = window.setInterval(load, 2000);
-    return () => window.clearInterval(iv);
+    window.addEventListener("fr-account", load);
+    return () => {
+      window.clearInterval(iv);
+      window.removeEventListener("fr-account", load);
+    };
   }, [load]);
-  return { st, setSt, err, load };
+  return { st, setSt, err, load, needKey };
 }
 
 export default function BotPage() {
-  const { st, setSt, err } = useBot();
+  const { st, setSt, err, needKey } = useBot();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const act = async (action: string, body: unknown = {}) => {
@@ -70,6 +80,19 @@ export default function BotPage() {
     }
   };
 
+  if (needKey && (!st || st.owner)) {
+    return (
+      <div className="page bot">
+        <div className="pagehead">
+          <div>
+            <h1>AI Bot <span className="demopill">DEMO MONEY</span></h1>
+            <p>Connect your Binance demo account and the bot trades for you with fake money while it learns.</p>
+          </div>
+        </div>
+        <ConnectBinance />
+      </div>
+    );
+  }
   if (!st) {
     return (
       <div className="page">
@@ -108,7 +131,7 @@ export default function BotPage() {
         </span>
       </div>
 
-      {!st.has_keys && <KeyGuide market={st.market} />}
+      {st.owner && !st.has_keys ? <ConnectBinance /> : !st.owner ? <ConnectBinance compact /> : null}
 
       <div className="stats">
         <div className="card stat">
@@ -298,24 +321,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
         {st.market === "futures" && num("leverage", "Leverage", 1, `max ${st.limits.max_leverage}`)}
       </div>
       <button className="primary" disabled={busy} onClick={() => onSave(s)}>Save settings</button>
-      <button className="small" disabled={busy} onClick={onReset}>Reset learning</button>
-    </section>
-  );
-}
-
-function KeyGuide({ market }: { market: string }) {
-  return (
-    <section className="card guide" style={{ marginBottom: 18 }}>
-      <h3>Connect your Binance DEMO account (free, fake money)</h3>
-      <ol>
-        <li>Open <b>demo.binance.com</b> and log in with your Binance account.</li>
-        <li>Profile icon → <b>Demo Trading API</b> → <b>Create API</b>. Copy the key and the secret.</li>
-        <li>On the computer that runs FlowRadar, open the <code>.env</code> file and add:<br />
-          <code>BOT_API_KEY=your demo key</code><br /><code>BOT_API_SECRET=your demo secret</code></li>
-        <li>Restart FlowRadar (close it and open <b>FlowRadar START ALL</b> again). Then press <b>Start bot</b>.</li>
-      </ol>
-      <p className="muted small">On Render: Dashboard → your service → Environment → add BOT_API_KEY and BOT_API_SECRET → Save (it restarts by itself).</p>
-      <p className="muted small">The bot only ever sends orders to Binance's demo servers ({market}). It cannot touch real money.</p>
+      {st.owner && <button className="small" disabled={busy} onClick={onReset}>Reset learning</button>}
     </section>
   );
 }
