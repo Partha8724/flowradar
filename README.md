@@ -87,6 +87,7 @@ Trade → **Real money** → connect a real Binance key:
 - **Decisions by expected value**: trade only if chance x target - (1 - chance) x stop - fees > `BOT_MIN_EV_BPS`; size by a fraction of the Kelly bet.
 - **Limit-order entries** (`BOT_ENTRY=maker`, post-only GTX / LIMIT_MAKER, cancelled after `BOT_MAKER_WAIT_SEC`): ~0.02% instead of ~0.05% fee.
 - Saved in `data/bot/brain.json`; changing the feature list starts a fresh brain automatically.
+- **Futures and spot together**: My bot → Settings → *Trade on*. By default the bot trades every market the server has. The signals come from the main market's data; a LONG opens on futures and spot, a SHORT only on futures (spot can only buy). Each market's trade is tracked, closed and shown separately.
 
 ## Master Trader (team of 8 analysts)
 

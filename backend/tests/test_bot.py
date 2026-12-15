@@ -233,3 +233,46 @@ def test_trailing_stop_levels():
     assert trailing_stop(35, 30, True, 7) == 8         # +1x stop reached: break-even (fees covered)
     assert trailing_stop(100, 30, True, 7) == 50       # +2x stop: keep half the best move
     assert trailing_stop(100, 30, False, 7) == -30     # QUICK trades don't trail
+
+
+async def test_bot_trades_futures_and_spot_together(tmp_path):
+    cfg = Settings()
+    cfg.bot_data_dir = str(tmp_path)
+    cfg.bot_api_key, cfg.bot_api_secret = "k", "s"
+    cfg.bot_entry = "market"
+    fut, spot = _flow(100_000.0), _flow(100_010.0)
+    info = SymbolInfo("BTCUSDT", "BTC", "USDT", "x", 0.1, 2e9, step_size=0.00001, min_qty=0.00001, market_step=0.00001)
+    flows_by = {"futures": {"BTCUSDT": fut}, "spot": {"BTCUSDT": spot}}
+    bot = Bot(cfg, None, "futures", lambda: flows_by["futures"], lambda s: None, lambda s: None, lambda s: None,
+              lambda m: {"BTCUSDT": info}, lambda m, s: flows_by[m]["BTCUSDT"].last_price,
+              market_flows=lambda m: flows_by.get(m, {}), markets=lambda: ["futures", "spot"])
+    r = bot.owner
+    sent = []
+
+    async def place(req):
+        sent.append(req)
+        return {"order": {"executedQty": "0.001", "avgPrice": str(flows_by[req["market"]]["BTCUSDT"].last_price)}, "sent": {}}
+
+    async def lev(sym, l):
+        return {}
+    r.trader.place, r.trader.set_leverage = place, lev
+    bot.brain.ready = lambda: (True, "")
+    side = {"v": "LONG"}
+    bot.brain.decide = lambda sym, p: (side["v"], 0.7, 15.0, 60.0, 30.0)
+    r.update_settings({"markets": ["futures", "spot"], "symbols": ["BTCUSDT"]})
+    assert r.settings.markets == ["futures", "spot"]
+    r.start()
+    await bot.step()
+    assert {q["market"] for q in sent} == {"futures", "spot"}  # a LONG opens on both
+    assert set(r.open) == {"BTCUSDT", "BTCUSDT@spot"} and r.open["BTCUSDT@spot"].market == "spot"
+    # close the spot one: a normal SELL (no reduce-only on spot)
+    await r.close("BTCUSDT@spot", "test")
+    assert sent[-1]["market"] == "spot" and sent[-1]["side"] == "SELL" and sent[-1]["reduce_only"] is False
+    await r.close("BTCUSDT", "test")
+    # a SHORT can only go to futures
+    side["v"] = "SHORT"
+    r.cooldown.clear()
+    sent.clear()
+    await bot.step()
+    assert [q["market"] for q in sent] == ["futures"] and "BTCUSDT@spot" not in r.open
+    assert "spot can only buy" in r.diag["BTCUSDT@spot"]

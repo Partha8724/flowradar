@@ -18,13 +18,15 @@ interface HeadView {
   models: { name: string; weight: number }[];
   calibration: { brier: number | null; buckets: { from: number; n: number; actual: number | null }[] };
 }
-interface OpenPos { symbol: string; side: "LONG" | "SHORT"; qty: number; entry: number; usd: number; opened: number; p: number; reasons: string[]; price: number; move_bps: number; pnl: number }
-interface Trade { symbol: string; side: string; entry: number; exit: number; usd: number; opened: number; closed: number; p: number; reason: string; move_bps: number; pnl: number; win: boolean; why: string[]; lesson: string }
-interface Settings { symbols: string[]; order_usd: number; confidence: number; tp_bps: number; sl_bps: number; max_hold_sec: number; max_open: number; leverage: number; strategy: string }
+interface OpenPos { key: string; market: string; symbol: string; side: "LONG" | "SHORT"; qty: number; entry: number; usd: number; opened: number; p: number; reasons: string[]; price: number; move_bps: number; pnl: number }
+interface Trade { market?: string; symbol: string; side: string; entry: number; exit: number; usd: number; opened: number; closed: number; p: number; reason: string; move_bps: number; pnl: number; win: boolean; why: string[]; lesson: string }
+interface Settings { symbols: string[]; order_usd: number; confidence: number; tp_bps: number; sl_bps: number; max_hold_sec: number; max_open: number; leverage: number; strategy: string; markets: string[] }
 interface BotStatus {
   available: boolean;
   owner: boolean;
   market: "spot" | "futures";
+  markets?: string[];
+  available_markets?: string[];
   state: "no_keys" | "stopped" | "paused" | "learning" | "trading";
   running: boolean;
   has_keys: boolean;
@@ -141,8 +143,8 @@ function MyBot() {
         <b>{stateText}</b>
         <span className="muted small">
           {st.pause_reason || (st.settings.strategy !== "ai"
-            ? (st.following ? `Copies the "${st.following}" bot from the Bot Arena · ${st.market} demo` : "Waiting for a bot with 30+ trades and profit to copy")
-            : !st.ready ? st.why_not_ready : `Trades when it is ${(st.settings.confidence * 100).toFixed(0)}%+ sure · ${st.market} demo`)}
+            ? (st.following ? `Copies the "${st.following}" bot from the Bot Arena · ${(st.markets ?? [st.market]).join(" + ")} demo` : "Waiting for a bot with 30+ trades and profit to copy")
+            : !st.ready ? st.why_not_ready : `Trades when it is ${(st.settings.confidence * 100).toFixed(0)}%+ sure · ${(st.markets ?? [st.market]).join(" + ")} demo`)}
         </span>
       </div>
 
@@ -204,9 +206,9 @@ function MyBot() {
           {st.diag && Object.keys(st.diag).length > 0 && (
             <section className="card whyno">
               <h3>What the bot is doing right now</h3>
-              {Object.entries(st.diag).map(([sym, why]) => (
-                <div key={sym} className="whyrow small">
-                  <span className="coincell"><CoinIcon base={sym.replace(/USDT$/, "")} size={18} /><b>{sym.replace(/USDT$/, "")}</b></span>
+              {Object.entries(st.diag).map(([k, why]) => (
+                <div key={k} className="whyrow small">
+                  <span className="coincell"><CoinIcon base={k.split("@")[0].replace(/USDT$/, "")} size={18} /><b>{k.split("@")[0].replace(/USDT$/, "")}</b><span className="pill">{k.includes("@spot") ? "Spot" : "Futures"}</span></span>
                   <span className={why.startsWith("Opening") || why.startsWith("In a trade") || why.startsWith("Copying") ? "up" : "muted"}>{why}</span>
                 </div>
               ))}
@@ -220,7 +222,7 @@ function MyBot() {
             </div>
             {(st.pending ?? []).map((p) => (
               <div key={p.symbol} className="small muted" style={{ marginBottom: 6 }}>
-                ⏳ {p.side} {p.symbol.replace(/USDT$/, "")} limit order at {price(p.limit)} waiting to fill (lower fee)…
+                ⏳ {p.side} {p.symbol.replace(/USDT$/, "")} ({(p as { market?: string }).market ?? ""}) limit order at {price(p.limit)} waiting to fill (lower fee)…
               </div>
             ))}
             {st.open.length === 0 ? <div className="muted small">No open trades.</div> : (
@@ -228,15 +230,15 @@ function MyBot() {
                 <thead><tr><th className="left">Coin</th><th className="left">Side</th><th>Entry</th><th>Now</th><th>Move</th><th>P&amp;L</th><th>Open for</th><th /></tr></thead>
                 <tbody>
                   {st.open.map((o) => (
-                    <tr key={o.symbol} style={{ cursor: "default" }}>
-                      <td className="left"><span className="coincell"><CoinIcon base={o.symbol.replace(/USDT$/, "")} size={20} /><b>{o.symbol.replace(/USDT$/, "")}</b></span></td>
+                    <tr key={o.key} style={{ cursor: "default" }}>
+                      <td className="left"><span className="coincell"><CoinIcon base={o.symbol.replace(/USDT$/, "")} size={20} /><b>{o.symbol.replace(/USDT$/, "")}</b><span className="pill">{o.market === "spot" ? "Spot" : "Futures"}</span></span></td>
                       <td className={`left ${o.side === "LONG" ? "up" : "down"}`}>{o.side}</td>
                       <td>{price(o.entry)}</td>
                       <td>{price(o.price)}</td>
                       <td className={o.move_bps >= 0 ? "up" : "down"}>{pct(o.move_bps / 100)}</td>
                       <td className={o.pnl >= 0 ? "up" : "down"}>{money(o.pnl)}</td>
                       <td className="muted">{Math.round((Date.now() - o.opened) / 1000)}s</td>
-                      <td><button className="small" disabled={busy} onClick={() => act("close", { symbol: o.symbol })}>Close</button></td>
+                      <td><button className="small" disabled={busy} onClick={() => act("close", { key: o.key })}>Close</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -255,6 +257,7 @@ function MyBot() {
                         <CoinIcon base={t.symbol.replace(/USDT$/, "")} size={22} />
                         <b>{t.symbol.replace(/USDT$/, "")}</b>
                         <span className={`postag ${t.side === "LONG" ? "up" : "down"}`}>{t.side}</span>
+                        {t.market && <span className="pill">{t.market === "spot" ? "Spot" : "Futures"}</span>}
                         <span className="muted small">{t.reason} · {time(t.closed)}</span>
                       </span>
                       <b className={t.win ? "up" : "down"}>{money(t.pnl)} <span className="small">({pct(t.move_bps / 100)})</span></b>
@@ -380,7 +383,7 @@ function AccuracyChart({ history }: { history: BotStatus["model"]["history"] }) 
 function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: boolean; onSave: (s: Partial<Settings>) => void; onReset: () => void }) {
   const [s, setS] = useState<Settings>(st.settings);
   const arena = useArena();
-  useEffect(() => setS(st.settings), [st.settings.symbols.join(), st.settings.order_usd, st.settings.confidence, st.settings.strategy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setS(st.settings), [st.settings.symbols.join(), st.settings.order_usd, st.settings.confidence, st.settings.strategy, (st.settings.markets ?? []).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const num = (k: keyof Settings, label: string, step = 1, hint = "") => (
     <label className="tfield">
       <span>{label} {hint && <span className="muted">{hint}</span>}</span>
@@ -400,6 +403,25 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
           ))}
         </select>
       </label>
+      <div className="tfield">
+        <span>Trade on</span>
+        <div className="row wrap" style={{ gap: 14 }}>
+          {(["futures", "spot"] as const).map((m) => {
+            const avail = (st.available_markets ?? [st.market]).includes(m);
+            const cur = s.markets?.length ? s.markets : (st.markets ?? [st.market]);
+            return (
+              <label key={m} className="chk" style={{ opacity: avail ? 1 : 0.4 }} title={avail ? "" : "Not available on this server"}>
+                <input type="checkbox" disabled={!avail} checked={avail && cur.includes(m)}
+                  onChange={(e) => {
+                    const next = e.target.checked ? Array.from(new Set([...cur, m])) : cur.filter((x) => x !== m);
+                    if (next.length) setS({ ...s, markets: next });
+                  }} />
+                {m === "futures" ? "Futures (long + short)" : "Spot (buy only)"}
+              </label>
+            );
+          })}
+        </div>
+      </div>
       <label className="tfield">
         <span>Coins (comma separated)</span>
         <input value={s.symbols.map((x) => x.replace(/USDT$/, "")).join(", ")}

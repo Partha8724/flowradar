@@ -263,6 +263,7 @@ class BotSettings:
     max_open: int = 3
     leverage: int = 2
     strategy: str = "ai"  # ai | a Bot Arena strategy key | best
+    markets: list = field(default_factory=list)  # futures and/or spot ([] = the server's bot market)
 
     def clean(self, cap_usd: float, max_lev: int) -> None:
         self.symbols = [s.upper().strip() for s in self.symbols if s.strip()][:12]
@@ -297,6 +298,7 @@ class Position:
     trail: bool = False
     best: float = 0.0
     tier: str = ""
+    market: str = ""
 
 
 @dataclass
@@ -633,6 +635,9 @@ class Runner:
                 setattr(self.settings, k, d[k])
         if isinstance(d.get("strategy"), str) and (d["strategy"] in ("ai", "best") or d["strategy"] in self.bot.arena.by_key):
             self.settings.strategy = d["strategy"]
+        if isinstance(d.get("markets"), list):
+            avail = self.bot.available_markets()
+            self.settings.markets = [m for m in ("futures", "spot") if m in d["markets"] and m in avail]
         if isinstance(d.get("symbols"), list):
             tracked = set(self.bot.flows())
             self.settings.symbols = [s for s in (x.upper() for x in d["symbols"]) if s in tracked]
@@ -640,25 +645,49 @@ class Runner:
         self.lev_set.clear()
         self.save()
 
+    # ---------- markets ----------
+    # One account can trade futures and spot at the same time. Trades are keyed "BTCUSDT" (futures)
+    # or "BTCUSDT@spot" so the same coin can be open in both.
+    def _k(self, sym: str, m: str) -> str:
+        return sym if m == "futures" else f"{sym}@{m}"
+
+    @staticmethod
+    def _split(k: str) -> tuple[str, str]:
+        if "@" in k:
+            sym, m = k.split("@", 1)
+            return sym, m
+        return k, "futures"
+
+    def _flows(self, m: str) -> dict:
+        return self.bot.market_flows(m)
+
+    def _markets(self) -> list[str]:
+        avail = self.bot.available_markets()
+        if not self.settings.markets:  # not chosen yet: trade every market this server has (futures + spot)
+            return [m for m in ("futures", "spot") if m in avail] or [self.bot.market]
+        ms = [m for m in self.settings.markets if m in avail]
+        return ms or [self.bot.market]
+
     # ---------- trading ----------
     async def step(self, now: float) -> None:
-        for sym in list(self.pending):
-            await self._check_pending(sym, now)
-        for sym in list(self.open):
-            await self._manage(sym, now)
+        for k in list(self.pending):
+            await self._check_pending(k, now)
+        for k in list(self.open):
+            await self._manage(k, now)
+        keys = [self._k(sym, m) for sym in self.settings.symbols for m in self._markets()]
         if not self.running:
-            self.diag = {sym: "Bot is stopped - press Start bot" for sym in self.settings.symbols}
+            self.diag = {k: "Bot is stopped - press Start bot" for k in keys}
         elif now < self.paused_until:
-            self.diag = {sym: self.pause_reason for sym in self.settings.symbols}
+            self.diag = {k: self.pause_reason for k in keys}
         elif self.settings.strategy == "ai":
             for sym in self.settings.symbols:
                 await self._maybe_open(sym, now)
         else:
             f = self.follows()
-            for sym in self.settings.symbols:
-                if sym not in self.open and sym not in self.pending:
-                    self.diag[sym] = (f"Waiting for {self.bot.arena.by_key[f].name} to take a trade on this coin" if f
-                                      else "Copy-best mode: no bot has 30+ trades with profit yet")
+            for k in keys:
+                if k not in self.open and k not in self.pending:
+                    self.diag[k] = (f"Waiting for {self.bot.arena.by_key[f].name} to take a trade on this coin" if f
+                                    else "Copy-best mode: no bot has 30+ trades with profit yet")
 
     def follows(self) -> str:
         """The arena strategy this runner copies ("" = its own AI logic)."""
@@ -667,154 +696,175 @@ class Runner:
             return self.bot.arena.best() or ""
         return "" if s == "ai" else s
 
+    def _gate(self, k: str, side: str, m: str, now: float) -> str | None:
+        """Why this coin+market can't open now (None = it can)."""
+        sym = self._split(k)[0]
+        if k in self.open:
+            return "In a trade"
+        if k in self.pending:
+            return "Limit order waiting to fill"
+        if len(self.open) + len(self.pending) >= self.settings.max_open:
+            return f"Max open trades reached ({self.settings.max_open})"
+        if now < self.cooldown.get(k, 0):
+            return f"Resting {int(self.cooldown[k] - now)}s after the last trade / problem"
+        if side == "SHORT" and m == "spot":
+            return "Signal is SHORT - spot can only buy, so only futures takes it"
+        if sym not in self._flows(m):
+            return f"{sym} is not tracked on {m}"
+        return None
+
     async def copy(self, p: Any, now: float) -> None:
         """Copy a trade that an arena bot just took (same side, same exits), on this account's demo key."""
         if not self.running or now < self.paused_until or p.symbol not in self.settings.symbols:
             return
-        self.diag[p.symbol] = f"Copying {p.side} from {self.bot.arena.by_key[p.strategy].name}"
-        if p.symbol in self.open or p.symbol in self.pending or len(self.open) >= self.settings.max_open or now < self.cooldown.get(p.symbol, 0):
-            return
-        if p.side == "SHORT" and self.market == "spot":
-            return
-        await self._open(p.symbol, p.side, now, 0.5 + p.strength / 2, list(p.x), [f"{self.bot.arena.by_key[p.strategy].name}: {p.reason}"],
-                         p.tp_bps, p.sl_bps, p.hold_sec, p.strategy, self.settings.order_usd * p.size, p.trail, p.tier)
+        name = self.bot.arena.by_key[p.strategy].name
+        for m in self._markets():
+            k = self._k(p.symbol, m)
+            why = self._gate(k, p.side, m, now)
+            if why:
+                self.diag[k] = why
+                continue
+            self.diag[k] = f"Copying {p.side} from {name}"
+            await self._open(p.symbol, p.side, now, 0.5 + p.strength / 2, list(p.x), [f"{name}: {p.reason}"],
+                             p.tp_bps, p.sl_bps, p.hold_sec, p.strategy, self.settings.order_usd * p.size, p.trail, p.tier, m)
 
     async def _maybe_open(self, sym: str, now: float) -> None:
         brain = self.bot.brain
-        if sym in self.open:
-            self.diag[sym] = "In a trade"
-            return
-        if sym in self.pending:
-            self.diag[sym] = "Limit order waiting to fill"
-            return
-        if len(self.open) + len(self.pending) >= self.settings.max_open:
-            self.diag[sym] = f"Max open trades reached ({self.settings.max_open})"
-            return
-        if now < self.cooldown.get(sym, 0):
-            self.diag[sym] = f"Resting {int(self.cooldown[sym] - now)}s after the last trade / problem"
-            return
+        keys = [(self._k(sym, m), m) for m in self._markets()]
         ok, why = brain.ready()
         sig = brain.signals.get(sym)
         x = brain.features.get(sym)
         if not ok:
-            self.diag[sym] = why
+            for k, _ in keys:
+                self.diag[k] = why
             return
         if not sig or x is None or now * 1000 - sig["time"] > 5000:
-            self.diag[sym] = "No fresh live data for this coin"
+            for k, _ in keys:
+                self.diag[k] = "No fresh live data for this coin"
             return
         d = brain.decide(sym, self.settings.confidence)
         if d is None:
             bl = "LONG" if sig["ev_long"] >= sig["ev_short"] else "SHORT"
             p = sig["p_long"] if bl == "LONG" else sig["p_short"]
             ev = sig["ev_long"] if bl == "LONG" else sig["ev_short"]
-            self.diag[sym] = (f"Best is {bl}: {p * 100:.0f}% chance (needs {self.settings.confidence * 100:.0f}%), "
-                              f"expected {ev:+.1f}bps after fees (needs +{self.cfg.bot_min_ev_bps:g})")
+            msg = (f"Best is {bl}: {p * 100:.0f}% chance (needs {self.settings.confidence * 100:.0f}%), "
+                   f"expected {ev:+.1f}bps after fees (needs +{self.cfg.bot_min_ev_bps:g})")
+            for k, _ in keys:
+                if k not in self.open and k not in self.pending:
+                    self.diag[k] = msg
             return
         side, p, ev, tp, sl = d
-        if side == "SHORT" and self.market == "spot":
-            self.diag[sym] = "Wants SHORT, but spot can only buy (use futures for shorts)"
-            return
-        self.diag[sym] = f"Opening {side}: {p * 100:.0f}% chance, {ev:+.1f}bps expected"
-        # bet sizing: a fraction of the Kelly bet, never more than the chosen order size
         b = tp / sl if sl else 1.0
         kelly = max(0.0, p - (1 - p) / b)
         usd = self.settings.order_usd * max(0.25, min(1.0, kelly / 0.25))
-        await self._open(sym, side, now, p, list(x), [f"expects {ev:+.0f}bps after fees"] + sig["reasons"],
-                         tp, sl, self.settings.max_hold_sec, "ai", usd)
+        for k, m in keys:
+            why = self._gate(k, side, m, now)
+            if why:
+                self.diag[k] = why
+                continue
+            self.diag[k] = f"Opening {side}: {p * 100:.0f}% chance, {ev:+.1f}bps expected"
+            await self._open(sym, side, now, p, list(x), [f"expects {ev:+.0f}bps after fees"] + sig["reasons"],
+                             tp, sl, self.settings.max_hold_sec, "ai", usd, market=m)
 
     async def _open(self, sym: str, side: str, now: float, p: float, x: list[float], reasons: list[str],
                     tp: float = 0.0, sl: float = 0.0, hold: int = 0, strategy: str = "ai", usd: float = 0.0,
-                    trail: bool = False, tier: str = "") -> None:
-        f = self.bot.flows().get(sym)
-        if f is None or sym in self.pending:
+                    trail: bool = False, tier: str = "", market: str = "") -> None:
+        m = market or self.bot.market
+        k = self._k(sym, m)
+        f = self._flows(m).get(sym)
+        if f is None or k in self.pending:
             return
         usd = round(usd or self.settings.order_usd, 2)
-        info = self.trader.symbols_fn(self.market).get(sym)
+        info = self.trader.symbols_fn(m).get(sym)
         mn = (info.min_notional if info else 0.0) or 0.0
         if mn and usd < mn * 1.03:
             # Binance refuses orders below its minimum value (e.g. $100 for BTC futures): size up if allowed
             if self.settings.order_usd >= mn * 1.03:
                 usd = round(mn * 1.03, 2)
             else:
-                self.diag[sym] = f"Your size ${self.settings.order_usd:g} is below Binance's minimum ${mn:g} for {sym} - raise 'Size per trade'"
-                self._error(sym, self.diag[sym])
-                self.cooldown[sym] = now + 600
+                self.diag[k] = f"Your size ${self.settings.order_usd:g} is below Binance's minimum ${mn:g} for {sym} {m} - raise 'Size per trade'"
+                self._error(sym, self.diag[k])
+                self.cooldown[k] = now + 600
                 return
         maker = self.cfg.bot_entry == "maker"
         book = f.book or {}
         limit = float(book.get("bid" if side == "LONG" else "ask") or 0)
         try:
-            if self.market == "futures" and sym not in self.lev_set:
+            if m == "futures" and sym not in self.lev_set:
                 await self.trader.set_leverage(sym, self.settings.leverage)
                 self.lev_set.add(sym)
-            req = {"market": self.market, "symbol": sym, "side": "BUY" if side == "LONG" else "SELL", "usd": usd}
+            req = {"market": m, "symbol": sym, "side": "BUY" if side == "LONG" else "SELL", "usd": usd}
             if maker and limit > 0:
                 req.update({"type": "LIMIT", "price": limit, "post_only": True})
             else:
                 req["type"] = "MARKET"
             res = await self.trader.place(req)
         except Exception as e:
-            self._error(sym, f"open {side}: {e}")
-            self.cooldown[sym] = now + 300
+            self._error(sym, f"open {side} ({m}): {e}")
+            self.cooldown[k] = now + 300
             return
         order = res.get("order") or {}
         if req["type"] == "LIMIT":
             # wait for the maker order to fill (checked every step, cancelled after BOT_MAKER_WAIT_SEC)
-            self.pending[sym] = {"id": order.get("orderId"), "side": side, "placed": now, "p": p, "x": x, "reasons": reasons,
-                                 "tp": tp, "sl": sl, "hold": hold, "strategy": strategy, "usd": usd, "limit": limit,
-                                 "trail": trail, "tier": tier}
+            self.pending[k] = {"id": order.get("orderId"), "side": side, "placed": now, "p": p, "x": x, "reasons": reasons,
+                               "tp": tp, "sl": sl, "hold": hold, "strategy": strategy, "usd": usd, "limit": limit,
+                               "trail": trail, "tier": tier, "market": m}
             return
-        self._record_open(sym, side, now, order, res.get("sent") or {}, f.last_price, p, x, reasons, tp, sl, hold, strategy, usd, False,
+        self._record_open(k, side, now, order, res.get("sent") or {}, f.last_price, p, x, reasons, tp, sl, hold, strategy, usd, False,
                           trail, tier)
 
-    async def _check_pending(self, sym: str, now: float) -> None:
-        pd = self.pending.get(sym)
+    async def _check_pending(self, k: str, now: float) -> None:
+        pd = self.pending.get(k)
         if not pd:
             return
+        sym, m = self._split(k)
         try:
-            o = await self.trader.get_order(self.market, sym, pd["id"])
+            o = await self.trader.get_order(m, sym, pd["id"])
             status = o.get("status")
             too_old = now - pd["placed"] >= self.cfg.bot_maker_wait_sec or not self.running
             if too_old and status in ("NEW", "PARTIALLY_FILLED"):
-                await self.trader.cancel(self.market, sym, pd["id"])
-                o = await self.trader.get_order(self.market, sym, pd["id"])
+                await self.trader.cancel(m, sym, pd["id"])
+                o = await self.trader.get_order(m, sym, pd["id"])
                 status = "DONE"
         except Exception as e:
-            self._error(sym, f"maker order check: {e}")
+            self._error(sym, f"maker order check ({m}): {e}")
             if now - pd["placed"] > 120:
-                self.pending.pop(sym, None)
+                self.pending.pop(k, None)
             return
         if status in ("NEW", "PARTIALLY_FILLED"):
             return  # still waiting
-        self.pending.pop(sym, None)
+        self.pending.pop(k, None)
         if float(o.get("executedQty") or 0) <= 0:
-            self.cooldown[sym] = now + 30  # not filled (price moved away) - no trade, no fee
+            self.cooldown[k] = now + 30  # not filled (price moved away) - no trade, no fee
             return
-        f = self.bot.flows().get(sym)
-        self._record_open(sym, pd["side"], now, o, {}, f.last_price if f else pd["limit"], pd["p"], pd["x"], pd["reasons"],
+        f = self._flows(m).get(sym)
+        self._record_open(k, pd["side"], now, o, {}, f.last_price if f else pd["limit"], pd["p"], pd["x"], pd["reasons"],
                           pd["tp"], pd["sl"], pd["hold"], pd["strategy"], pd["usd"], True, pd.get("trail", False), pd.get("tier", ""))
 
-    def _record_open(self, sym: str, side: str, now: float, order: dict, sent: dict, last: float, p: float, x: list[float],
+    def _record_open(self, k: str, side: str, now: float, order: dict, sent: dict, last: float, p: float, x: list[float],
                      reasons: list[str], tp: float, sl: float, hold: int, strategy: str, usd: float, maker: bool,
                      trail: bool = False, tier: str = "") -> None:
+        sym, m = self._split(k)
         qty = float(order.get("executedQty") or 0) or float(sent.get("quantity") or 0)
-        if self.market == "spot":  # fee is taken from the coin we bought
+        if m == "spot":  # fee is taken from the coin we bought
             base = sym.removesuffix("USDT")
             fee = sum(float(fl.get("commission") or 0) for fl in order.get("fills", []) if fl.get("commissionAsset") == base)
             qty = max(qty - fee, 0.0)
+            if not order.get("fills"):
+                qty *= 0.999  # fills unknown (maker order): leave room for the 0.1% fee taken in the coin
         avg = (float(order.get("avgPrice") or 0) or (float(order.get("cummulativeQuoteQty") or 0) / qty if qty else 0)
                or float(order.get("price") or 0) or last)
         if last > 0 and avg > 0 and abs(avg / last - 1) > 0.05:
             avg = last  # a fill price far from the market is a data error - don't trust it
         filled_usd = qty * avg if qty and avg else usd
-        self.open[sym] = Position(sym, side, qty, avg, round(filled_usd, 2), now, p, x, reasons,
-                                  tp_bps=tp, sl_bps=sl, hold_sec=hold, strategy=strategy, maker=maker, trail=trail, tier=tier)
-        log.info("bot[%s] OPEN %s %s qty=%s @ %s (%s)", self.rid[:6], side, sym, qty, avg, strategy)
+        self.open[k] = Position(sym, side, qty, avg, round(filled_usd, 2), now, p, x, reasons,
+                                tp_bps=tp, sl_bps=sl, hold_sec=hold, strategy=strategy, maker=maker, trail=trail, tier=tier, market=m)
+        log.info("bot[%s] OPEN %s %s %s qty=%s @ %s (%s)", self.rid[:6], side, sym, m, qty, avg, strategy)
         self.save()
 
-    async def _manage(self, sym: str, now: float) -> None:
-        pos = self.open[sym]
-        f = self.bot.flows().get(sym)
+    async def _manage(self, k: str, now: float) -> None:
+        pos = self.open[k]
+        f = self._flows(pos.market or self._split(k)[1]).get(pos.symbol)
         px = f.last_price if f else 0.0
         if px <= 0:
             return
@@ -836,33 +886,37 @@ class Runner:
         elif not self.running and self.cfg.bot_close_on_stop:
             reason = "Bot stopped"
         if reason:
-            await self.close(sym, reason, px, now)
+            await self.close(k, reason, px, now)
 
-    async def close(self, sym: str, reason: str, px: float | None = None, now: float | None = None) -> dict | None:
-        pos = self.open.get(sym)
+    async def close(self, k: str, reason: str, px: float | None = None, now: float | None = None) -> dict | None:
+        pos = self.open.get(k)
         if not pos:
             return None
+        sym = pos.symbol
+        m = pos.market or self._split(k)[1]
         now = now or time.time()
-        f = self.bot.flows().get(sym)
+        f = self._flows(m).get(sym)
         px = px or (f.last_price if f else pos.entry)
-        info = self.trader.symbols_fn(self.market).get(sym)
+        info = self.trader.symbols_fn(m).get(sym)
         step = (info.market_step or info.step_size) if info else 0
         qty = float(floor_step(pos.qty, step)) if step else pos.qty
+        if qty <= 0:
+            self._error(sym, f"close ({m}): amount {pos.qty} is below Binance's smallest step - left as dust in the account")
         try:
             if qty > 0:
-                await self.trader.place({"market": self.market, "symbol": sym, "type": "MARKET",
+                await self.trader.place({"market": m, "symbol": sym, "type": "MARKET",
                                          "side": "SELL" if pos.side == "LONG" else "BUY", "qty": qty,
-                                         "reduce_only": self.market == "futures"})
+                                         "reduce_only": m == "futures"})
         except TradeError as e:
             msg = str(e)
-            if not ("ReduceOnly" in msg or "-2022" in msg or "position" in msg.lower()):
-                self._error(sym, f"close: {msg}")
-                if now - pos.opened < self.settings.max_hold_sec * 3:
+            if not ("ReduceOnly" in msg or "-2022" in msg or "position" in msg.lower() or "insufficient balance" in msg.lower()):
+                self._error(sym, f"close ({m}): {msg}")
+                if now - pos.opened < (pos.hold_sec or self.settings.max_hold_sec) * 3:
                     return None  # try again next second
         except Exception as e:
-            self._error(sym, f"close: {e}")
+            self._error(sym, f"close ({m}): {e}")
             return None
-        del self.open[sym]
+        del self.open[k]
         d = 1 if pos.side == "LONG" else -1
         move = (px / pos.entry - 1) * 1e4 * d if pos.entry else 0.0
         fees = (self.cfg.bot_maker_fee_bps if pos.maker else self.cfg.bot_fee_bps) + self.cfg.bot_fee_bps
@@ -872,19 +926,19 @@ class Runner:
         if move > 0 and not win:
             lesson = "Direction was right, but the move was too small to beat the fees - it needs bigger moves."
         self.loss_streak = 0 if win else self.loss_streak + 1
-        self.cooldown[sym] = now + (60 if win else 180)
+        self.cooldown[k] = now + (60 if win else 180)
         if self.loss_streak >= self.cfg.bot_pause_after_losses:
             self.paused_until = now + 1800
             self.pause_reason = f"{self.loss_streak} losses in a row - pausing trades for 30 minutes and learning"
             self.loss_streak = 0
         t = {
-            "symbol": sym, "side": pos.side, "entry": pos.entry, "exit": px, "usd": pos.usd, "qty": pos.qty,
+            "symbol": sym, "market": m, "side": pos.side, "entry": pos.entry, "exit": px, "usd": pos.usd, "qty": pos.qty,
             "opened": int(pos.opened * 1000), "closed": int(now * 1000), "p": round(pos.p, 3), "reason": reason,
             "strategy": pos.strategy, "tier": pos.tier,
             "move_bps": round(move, 1), "pnl": round(pnl, 2), "win": win, "why": pos.reasons, "lesson": lesson,
         }
         self.trades.append(t)
-        log.info("bot[%s] CLOSE %s %s %s pnl=%.2f", self.rid[:6], pos.side, sym, reason, pnl)
+        log.info("bot[%s] CLOSE %s %s %s %s pnl=%.2f", self.rid[:6], pos.side, sym, m, reason, pnl)
         self.save()
         return t
 
@@ -899,18 +953,19 @@ class Runner:
         closed = list(self.trades)
         today = [t for t in closed if t["closed"] / 1000 >= now - 86400]
         open_list = []
-        for p in self.open.values():
-            f = self.bot.flows().get(p.symbol)
+        for key, p in self.open.items():
+            f = self._flows(p.market or self._split(key)[1]).get(p.symbol)
             px = f.last_price if f else p.entry
             d = 1 if p.side == "LONG" else -1
             mv = (px / p.entry - 1) * 1e4 * d if p.entry else 0.0
             open_list.append({**{k: v for k, v in dataclasses.asdict(p).items() if k != "x"}, "price": px,
                               "move_bps": round(mv, 1), "pnl": round(p.usd * (mv - (self.cfg.bot_maker_fee_bps if p.maker else self.cfg.bot_fee_bps) - self.cfg.bot_fee_bps) / 1e4, 2),
-                              "opened": int(p.opened * 1000)})
+                              "opened": int(p.opened * 1000), "key": key, "market": p.market or self._split(key)[1]})
         state = ("no_keys" if not self.has_keys else "stopped" if not self.running
                  else "paused" if now < self.paused_until else "learning" if not ok else "trading")
         return {
-            "market": self.market, "mode": "demo", "state": state, "running": self.running,
+            "market": self.market, "markets": self._markets(), "available_markets": self.bot.available_markets(),
+            "mode": "demo", "state": state, "running": self.running,
             "has_keys": self.has_keys, "ready": ok, "why_not_ready": why,
             "pause_reason": self.pause_reason if now < self.paused_until else "",
             "settings": dataclasses.asdict(self.settings),
@@ -920,9 +975,11 @@ class Runner:
             "model": brain.view(),
             "signals": {s: brain.signals[s] for s in self.settings.symbols if s in brain.signals},
             "open": open_list,
-            "pending": [{"symbol": k, "side": v["side"], "limit": v["limit"], "usd": v["usd"], "placed": int(v["placed"] * 1000)} for k, v in self.pending.items()],
+            "pending": [{"symbol": self._split(k)[0], "market": self._split(k)[1], "side": v["side"], "limit": v["limit"], "usd": v["usd"],
+                         "placed": int(v["placed"] * 1000)} for k, v in self.pending.items()],
             "entry": self.cfg.bot_entry,
-            "diag": {k: v for k, v in self.diag.items() if k in self.settings.symbols},
+            "diag": {k: v for k, v in self.diag.items()
+                     if self._split(k)[0] in self.settings.symbols and self._split(k)[1] in self._markets()},
             "trades": closed[-100:][::-1],
             "stats": {
                 "trades": len(closed), "wins": sum(1 for t in closed if t["win"]),
@@ -950,8 +1007,13 @@ class Bot:
         walls: Callable[[str], dict | None] | None = None,
         whale_thr: Callable[[SymbolFlow], float] | None = None,
         wall_thr: Callable[[SymbolFlow], float] | None = None,
+        market_flows: Callable[[str], dict[str, SymbolFlow]] | None = None,
+        markets: Callable[[], list[str]] | None = None,
     ) -> None:
         self.cfg, self.session, self.market = cfg, session, market
+        # prices for each market the accounts trade on (signals always come from the main market's data)
+        self.market_flows = market_flows or (lambda m: flows() if m == market else {})
+        self.available_markets = markets or (lambda: [market])
         self.flows, self.book, self.ensure_book, self.positions = flows, book, ensure_book, positions
         self.symbols_fn, self.price_fn = symbols_fn, price_fn
         self.dir = Path(cfg.bot_data_dir)

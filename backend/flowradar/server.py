@@ -128,6 +128,8 @@ class FlowRadar:
                 walls=lambda sym, bcol=bcol: bcol.walls[sym].counts() if sym in bcol.walls else None,
                 whale_thr=lambda f: f.whale_threshold(self.cfg.whale_fraction, self.cfg.whale_min_usd, self.cfg.whale_max_usd),
                 wall_thr=lambda f, bcol=bcol: bcol.wall_threshold(f),
+                market_flows=lambda m: self.collectors[m].flows if m in self.collectors else {},
+                markets=lambda: [m for m in ("futures", "spot") if m in self.collectors and self.collectors[m].symbols],
             )
         if self.bot:
             for aid in list(self.accounts.items):
@@ -787,7 +789,9 @@ class FlowRadar:
                 bot.brain.reset()
             elif action == "close":
                 async with bot._lock:
-                    await r.close(str(body.get("symbol", "")).upper(), "Closed by you")
+                    key = str(body.get("key") or body.get("symbol", ""))
+                    sym, _, mk = key.partition("@")
+                    await r.close(sym.upper() + (f"@{mk.lower()}" if mk else ""), "Closed by you")
             elif action == "close-all":
                 async with bot._lock:
                     for sym in list(r.open):

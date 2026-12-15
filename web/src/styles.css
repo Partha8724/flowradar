@@ -389,7 +389,7 @@ a.primary { background: var(--accent); color: #fff; font-weight: 600; }
 .topbot b { font-size: 20px; }
 @media (max-width: 860px) { .topbotrow { grid-template-columns: 1fr; } .arenagrid { grid-template-columns: 1fr; } }
 
-.whyrow { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+.whyrow { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
 .whyrow:last-child { border-bottom: 0; }
 
 /* master trader */
