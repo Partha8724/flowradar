@@ -3,6 +3,8 @@ import { apiGet, apiPost } from "../api";
 import { ModeBanner, useTradeStatus } from "../components/TradePanel";
 import Login from "./Login";
 import ConnectBinance from "../components/ConnectBinance";
+import ConnectReal from "../components/ConnectReal";
+import { getTradeMode, setTradeMode, type AccountKind } from "../api";
 import { price, qty, time, usd } from "../format";
 import type { Market } from "../types";
 
@@ -15,6 +17,18 @@ interface Order { orderId: number; symbol: string; side: string; type: string; p
 
 export default function Account() {
   const st = useTradeStatus();
+  const [mode, setModeState] = useState<AccountKind>(getTradeMode());
+  useEffect(() => {
+    const on = () => setModeState(getTradeMode());
+    window.addEventListener("fr-account", on);
+    return () => window.removeEventListener("fr-account", on);
+  }, []);
+  const switcher = (
+    <div className="seg moneyseg">
+      <button className={mode === "demo" ? "on" : ""} onClick={() => setTradeMode("demo")}>Demo money</button>
+      <button className={mode === "live" ? "on liveon" : ""} onClick={() => setTradeMode("live")}>Real money</button>
+    </div>
+  );
   const [spot, setSpot] = useState<SpotAcc | null>(null);
   const [fut, setFut] = useState<FutAcc | null>(null);
   const [orders, setOrders] = useState<Record<Market, Order[]>>({ spot: [], futures: [] });
@@ -52,6 +66,20 @@ export default function Account() {
   };
 
   if (!st) return <div className="page"><div className="skel" style={{ height: 48, marginBottom: 14 }} /><div className="skel" style={{ height: 260, borderRadius: 20 }} /></div>;
+  if (mode === "live" && (st === "login" || !st.enabled || st.mode !== "live")) {
+    return (
+      <div className="page">
+        <div className="pagehead">
+          <div>
+            <h1>Trade</h1>
+            <p>Trade with the money in your real Binance account. Every order needs Confirm + your PIN.</p>
+          </div>
+          {switcher}
+        </div>
+        <ConnectReal />
+      </div>
+    );
+  }
   if (st === "login" || !st.enabled) {
     return (
       <div className="page">
@@ -60,6 +88,7 @@ export default function Account() {
             <h1>Trade</h1>
             <p>Connect your own Binance demo account to trade and run the AI bot - no password needed.</p>
           </div>
+          {switcher}
         </div>
         <ConnectBinance />
         <details className="card ownerbox">
@@ -76,8 +105,9 @@ export default function Account() {
           <h1>Trade</h1>
           <p>Your Binance balances, open orders and positions. Every order needs a second confirm.</p>
         </div>
+        {switcher}
       </div>
-      <ConnectBinance compact />
+      {mode === "live" ? <ConnectReal /> : <ConnectBinance compact />}
       <ModeBanner st={st} />
       <div className="muted small" style={{ margin: "8px 0 12px" }}>Orders today: {st.orders_today} / {st.max_orders_per_day} · max leverage {st.max_leverage}x · updates every 5s</div>
       {msg && <div className="card small" style={{ marginBottom: 12 }}>{msg}</div>}

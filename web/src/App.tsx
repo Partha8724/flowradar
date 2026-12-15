@@ -10,6 +10,7 @@ const Metals = lazy(() => import("./pages/Metals"));
 const Today = lazy(() => import("./pages/Today"));
 const Account = lazy(() => import("./pages/Account"));
 const BotPage = lazy(() => import("./pages/Bot"));
+const Terms = lazy(() => import("./pages/Terms"));
 
 function PageSkeleton() {
   return (
@@ -113,6 +114,9 @@ export default function App() {
   if (parts[0] === "coin" && parts[1] && parts[2]) {
     page = <Coin key={hash} market={parts[1] as Market} symbol={parts[2].toUpperCase()} />;
     active = "";
+  } else if (parts[0] === "terms") {
+    page = <Terms />;
+    active = "";
   } else if (parts[0] === "bot") {
     page = <BotPage />;
     active = "bot";
@@ -165,6 +169,7 @@ export default function App() {
       <Toasts />
       <footer className="foot">
         Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.
+        {" · "}<a href="#/terms">Terms &amp; Conditions</a>
       </footer>
     </div>
   );

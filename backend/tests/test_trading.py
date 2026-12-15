@@ -29,7 +29,7 @@ def test_floor_step():
 
 async def fake_exchange():
     log: list[tuple[str, str, dict]] = []
-    state = {"position": 10.0}
+    state = {"position": 10.0, "withdrawals": False}
 
     def check(r: web.Request) -> dict:
         assert r.headers.get("X-MBX-APIKEY") == KEY
@@ -69,7 +69,13 @@ async def fake_exchange():
         p = check(r)
         return web.json_response({"leverage": int(p["leverage"]), "symbol": p["symbol"]})
 
+    async def restrictions(r):
+        check(r)
+        return web.json_response({"ipRestrict": False, "enableWithdrawals": state["withdrawals"], "enableReading": True,
+                                  "enableSpotAndMarginTrading": True, "enableFutures": True})
+
     app = web.Application()
+    app.router.add_get("/sapi/v1/account/apiRestrictions", restrictions)
     app.router.add_get("/api/v3/time", time_)
     app.router.add_get("/fapi/v1/time", time_)
     for path in ("/api/v3/order", "/fapi/v1/order"):
@@ -378,3 +384,58 @@ async def test_rest_banned_falls_back_to_stream(tmp_path):
     finally:
         await runner.cleanup()
         await fr.cleanup()
+
+
+async def test_real_money_key_from_website(tmp_path):
+    from flowradar.server import TERMS_VERSION
+    runner_x, base, log, state = await fake_exchange()
+    cfg = Settings()
+    cfg.enable_spot = cfg.enable_futures = False
+    cfg.app_password = "owner-pass"
+    cfg.public_view = True
+    cfg.spot_trade_rest_live = cfg.futures_trade_rest_live = base  # the fake plays the REAL Binance API here
+    cfg.allow_real_keys = "owner"
+    cfg.bot_data_dir = str(tmp_path / "bot")
+    cfg.web_dist = str(tmp_path)
+    runner = web.AppRunner(build_app(cfg))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    good = {"api_key": KEY, "api_secret": SECRET, "kind": "live", "accept_terms": True, "terms_version": TERMS_VERSION, "pin": "246810"}
+    try:
+        async with aiohttp.ClientSession() as s:
+            async def add(body, headers=None):
+                r = await s.post(api + "/api/accounts", json=body, headers=headers or {})
+                return r.status, await r.json()
+            st, j = await add(good)
+            assert st == 403 and "owner" in j["error"]  # policy "owner": visitors can't add real keys
+            tok = (await (await s.post(api + "/api/login", json={"password": "owner-pass"})).json())["token"]
+            owner = {"Authorization": f"Bearer {tok}"}
+            st, j = await add({**good, "accept_terms": False}, owner)
+            assert st == 400 and "Terms" in j["error"]
+            st, j = await add({**good, "pin": "12"}, owner)
+            assert st == 400 and "PIN" in j["error"]
+            state["withdrawals"] = True
+            st, j = await add(good, owner)
+            assert st == 400 and "WITHDRAWALS" in j["error"]  # keys that can withdraw are refused
+            state["withdrawals"] = False
+            st, j = await add({**good, "label": "real"}, owner)
+            assert st == 200 and j["kind"] == "live" and j["account"]["info"]["futures"] is True
+            h = {"X-FR-Account": j["token"]}
+            status = await (await s.get(api + "/api/trade/status", headers=h)).json()
+            assert status["mode"] == "live" and status["max_order_usd"] == cfg.web_real_max_order_usd
+            order = {"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 10, "confirm": True}
+            r = await s.post(api + "/api/trade/order", json=order, headers=h)
+            assert r.status == 403 and "PIN" in (await r.json())["error"]  # no PIN -> refused
+            r = await s.post(api + "/api/trade/order", json={**order, "pin": "000000"}, headers=h)
+            assert r.status == 403
+            r = await s.post(api + "/api/trade/order", json={**order, "pin": "246810"}, headers=h)
+            assert r.status == 400  # right PIN: reaches the trader (XRPUSDT isn't tracked in this test setup)
+            assert "not in FlowRadar" in (await r.json())["error"]
+            assert (await s.get(api + "/api/bot", headers=h)).status in (200, 409)  # bot never uses real money
+            raw = (tmp_path / "accounts" / "accounts.json").read_text()
+            assert SECRET not in raw and "246810" not in raw
+    finally:
+        await runner.cleanup()
+        await runner_x.cleanup()

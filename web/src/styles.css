@@ -344,6 +344,19 @@ canvas.cvd { width: 100%; height: 150px; margin-top: 12px; display: block; }
 a.primary { background: var(--accent); color: #fff; font-weight: 600; }
 .ownerbox summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 
+.moneyseg button.liveon { background: var(--down-soft); color: var(--down); box-shadow: inset 0 0 0 1px rgba(255, 69, 58, 0.45); }
+.connect.real { border-color: rgba(255, 69, 58, 0.3); }
+.connect.connected.real { background: linear-gradient(180deg, rgba(255, 69, 58, 0.08), rgba(255, 69, 58, 0.03)); border-color: rgba(255, 69, 58, 0.3); }
+.okdot.red { background: var(--down); box-shadow: 0 0 0 4px var(--down-soft); }
+.realwarn { padding: 12px 14px; border-radius: 12px; background: var(--down-soft); border: 1px solid rgba(255, 69, 58, 0.4); color: #ffb3ad; font-size: 13px; margin-bottom: 14px; }
+.realwarn b { color: var(--down); }
+.termsbox { border: 1px solid var(--hair-2); border-radius: 12px; padding: 10px 14px; background: var(--surface); }
+.termsbox summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.termsbox .terms { max-height: 320px; overflow: auto; margin-top: 8px; padding-right: 6px; }
+.terms h4 { margin: 18px 0 6px; color: var(--text); text-transform: none; letter-spacing: 0; font-size: 14px; }
+.terms p, .terms li { color: var(--text-2); line-height: 1.65; font-size: 13.5px; }
+.terms ul { padding-left: 18px; }
+
 /* AI bot */
 .demopill { display: inline-block; vertical-align: middle; margin-left: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: #64b5ff; border: 1px solid rgba(10, 132, 255, 0.35); }
 .bigbtn { padding: 12px 22px; border-radius: 14px; font-weight: 650; font-size: 15px; border: 0; }

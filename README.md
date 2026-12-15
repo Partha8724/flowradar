@@ -66,6 +66,18 @@ Anyone can open **Trade** (or **AI Bot**) → **Connect Binance**, paste a demo 
 - Keys in the server's `.env` (the owner's) still need the password, and real-money trading always does.
 - On Render's free plan the disk is wiped on every restart, so visitors have to connect again after a restart.
 
+### Real-money keys from the website
+
+Trade → **Real money** → connect a real Binance key:
+
+- `ALLOW_REAL_KEYS=owner` (default): only the owner, after logging in with `APP_PASSWORD`. `all`: any visitor. `off`: disabled.
+- The visitor must accept the **Terms & Conditions** (`#/terms`, text in `web/src/pages/Terms.tsx`; bump `TERMS_VERSION` in both places when you change it) and choose a **PIN** (6-12 digits, stored as a scrypt hash). Every real order and leverage change needs the PIN; 5 wrong PINs lock real trading for 15 minutes.
+- The key is checked on the real Binance API (`/sapi/v1/account/apiRestrictions`). Keys with **withdrawals enabled are refused**; keys without trading permission are refused.
+- Limits for website real-money keys: `WEB_REAL_MAX_ORDER_USD` (100), `WEB_REAL_MAX_ORDERS_PER_DAY` (50), `WEB_REAL_MAX_LEVERAGE` (5).
+- The AI bot never trades real money.
+- Binance blocks its trading API from US servers, so real trading works when FlowRadar runs outside the US (e.g. your PC in India), not on Render's free plan.
+- If you open this to other people (`all`), you are running a service that holds their keys: have the Terms reviewed by a lawyer and check the rules in your country first.
+
 ## Big traders: longs, shorts, liquidations (futures)
 
 Real Binance futures data, shown on every futures coin page ("Big traders" card), in the scanner ("Big traders 5m" column) and on Whales → "Longs & shorts":

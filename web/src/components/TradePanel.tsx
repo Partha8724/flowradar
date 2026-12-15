@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, apiGet, apiPost, type TradeStatus } from "../api";
+import { ApiError, apiGet, apiPost, getTradeMode, setTradeMode, type AccountKind, type TradeStatus } from "../api";
 import { price, usd } from "../format";
 import type { Market, SymbolDetail } from "../types";
 
@@ -23,11 +23,30 @@ export function useTradeStatus(): TradeStatus | null | "login" {
 }
 
 export function ModeBanner({ st }: { st: TradeStatus }) {
+  if (st.mode === "live" && st.account?.kind === "live") {
+    return <div className="modebanner live">REAL MONEY — your Binance account · max {usd(st.max_order_usd)} per order · every order needs your PIN</div>;
+  }
 
   return st.mode === "live" ? (
     <div className="modebanner live">LIVE TRADING — REAL MONEY · max {usd(st.max_order_usd)} per order</div>
   ) : (
     <div className="modebanner test">DEMO — Binance demo account, fake money · max {usd(st.max_order_usd)} per order</div>
+  );
+}
+
+/** Demo / Real switch (shared with the Trade page). */
+export function MoneySwitch() {
+  const [m, setM] = useState<AccountKind>(getTradeMode());
+  useEffect(() => {
+    const on = () => setM(getTradeMode());
+    window.addEventListener("fr-account", on);
+    return () => window.removeEventListener("fr-account", on);
+  }, []);
+  return (
+    <div className="seg small moneyseg">
+      <button className={m === "demo" ? "on" : ""} onClick={() => setTradeMode("demo")}>Demo</button>
+      <button className={m === "live" ? "on liveon" : ""} onClick={() => setTradeMode("live")}>Real</button>
+    </div>
   );
 }
 
@@ -42,17 +61,23 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pin, setPin] = useState("");
 
   if (!st) return null;
   if (st === "login" || !st.enabled) {
+    const real = getTradeMode() === "live";
     return (
       <section className="card trade">
-        <h3>Trade</h3>
-        <div className="muted small">Connect your Binance demo account to buy and sell here (fake money, no password).</div>
-        <a className="primary linkbtn" href="#/account">Connect Binance</a>
+        <div className="row between"><h3>Trade</h3><MoneySwitch /></div>
+        <div className="muted small">
+          {real ? "Connect your real Binance account to trade real money here." : "Connect your Binance demo account to buy and sell here (fake money, no password)."}
+        </div>
+        <a className="primary linkbtn" href="#/account">{real ? "Connect real account" : "Connect Binance"}</a>
       </section>
     );
   }
+  const live = st.mode === "live";
+  const pinNeeded = live && st.account?.kind === "live";
 
 
   const usdAmt = Number(amount);
@@ -67,7 +92,9 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
     try {
       const r = await apiPost<{ order: { orderId: number; status: string } }>("/api/trade/order", {
         market, symbol, side, type, usd: usdAmt, price: type === "LIMIT" ? Number(limit) : undefined, reduce_only: reduce, confirm: true,
+        pin: pinNeeded ? pin : undefined,
       });
+      setPin("");
       setMsg({ ok: true, text: `Order sent ✓ (#${r.order.orderId}, ${r.order.status})` });
       setAmount("");
     } catch (e) {
@@ -82,7 +109,7 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
     <section className="card trade">
       <div className="row between">
         <h3>Trade {base}</h3>
-        <span className={`pill ${st.mode === "live" ? "livepill" : ""}`}>{st.mode === "live" ? "LIVE" : "TEST"}</span>
+        <MoneySwitch />
       </div>
       <div className="seg full">
         <button className={side === "BUY" ? "on buyon" : ""} onClick={() => { setSide("BUY"); setReview(false); }}>Buy</button>
@@ -122,10 +149,15 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
             <b className={side === "BUY" ? "up" : "down"}>{side}</b> {type.toLowerCase()} {usd(usdAmt)} of {base}
             {type === "LIMIT" ? ` at ${price(Number(limit))}` : " at market price"} · {market === "spot" ? "Spot" : "Futures"}
           </div>
-          <div className="small muted">{st.mode === "live" ? "This uses REAL money." : "Test network - fake money."}</div>
+          <div className={`small ${live ? "down" : "muted"}`}>{live ? "This uses REAL money from your Binance account." : "Demo account - fake money."}</div>
+          {pinNeeded && (
+            <label className="tfield"><span>Your PIN</span>
+              <input type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
+            </label>
+          )}
           <div className="row">
             <button onClick={() => setReview(false)} disabled={busy}>Back</button>
-            <button className={`primary ${side === "SELL" ? "sellbtn" : "buybtn"}`} onClick={send} disabled={busy}>
+            <button className={`primary ${side === "SELL" ? "sellbtn" : "buybtn"}`} onClick={send} disabled={busy || (pinNeeded && pin.length < 6)}>
               {busy ? "Sending…" : `Confirm ${side.toLowerCase()}`}
             </button>
           </div>

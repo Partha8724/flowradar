@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hmac
 import logging
 import time
@@ -14,7 +15,7 @@ from aiohttp import web
 
 from .alerts import Alerter
 from .auth import Auth
-from .trading import TradeError, Trader
+from .trading import BinanceAccount, TradeError, Trader
 from .binance_rest import BinanceREST
 from .collector import MarketCollector
 from .config import Settings, settings
@@ -30,6 +31,7 @@ from .util import dumps, loads, now_ms, setup_logging
 log = logging.getLogger("flowradar.server")
 
 VERSION = "1.0.0"
+TERMS_VERSION = "2026-12-15"  # bump when the Terms & Conditions text in web/src/pages/Terms.tsx changes
 
 
 class Client:
@@ -127,7 +129,7 @@ class FlowRadar:
         if self.bot:
             for aid in list(self.accounts.items):
                 keys = self.accounts.keys(aid)
-                if keys:
+                if keys and self.accounts.items[aid].get("kind", "demo") == "demo":
                     self.bot.add_runner(aid, *keys)
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
@@ -576,6 +578,9 @@ class FlowRadar:
         body = await _json(request)
         if body.get("confirm") is not True:
             return web.json_response({"error": "Order not confirmed."}, status=400)
+        bad = self._pin_problem(request, body)
+        if bad:
+            return bad
         return await self._trade(self._trader(request).place(body))
 
     async def trade_cancel(self, request: web.Request) -> web.Response:
@@ -602,8 +607,34 @@ class FlowRadar:
             keys = self.accounts.keys(aid)
             if not keys:
                 raise web.HTTPUnauthorized(text="This connected key can't be read any more - please connect it again.")
-            t = self.web_traders[aid] = self._demo_trader(aid, *keys)
+            t = self.web_traders[aid] = (self._live_trader(aid, *keys) if acct[1].get("kind") == "live"
+                                         else self._demo_trader(aid, *keys))
         return t
+
+    def _live_trader(self, aid: str, key: str, secret: str) -> Trader:
+        """Real money: Binance's live API, with the stricter limits for website-connected keys."""
+        c = self.cfg
+        live_cfg = dataclasses.replace(
+            c, trading_enabled=True, trading_mode="live", app_password=c.app_password or "pin-protected",
+            binance_api_key=key, binance_api_secret=secret, binance_futures_api_key=key, binance_futures_api_secret=secret,
+            max_order_usd=c.web_real_max_order_usd, max_orders_per_day=c.web_real_max_orders_per_day,
+            max_leverage=c.web_real_max_leverage, trade_symbols=[],
+            trade_log=str(Path(c.bot_data_dir).parent / "accounts" / f"live-orders-{aid[:12]}.jsonl"),
+        )
+        return Trader(self.session, live_cfg,
+                      lambda m: self.collectors[m].symbols if m in self.collectors else {},
+                      lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0))
+
+    def _pin_problem(self, request: web.Request, body: dict) -> web.Response | None:
+        """Real-money orders from a website-connected key need the account's PIN."""
+        acct = self._account(request)
+        if not acct or acct[1].get("kind") != "live":
+            return None
+        try:
+            ok = self.accounts.check_pin(acct[0], str(body.get("pin", "")))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=429)
+        return None if ok else web.json_response({"error": "Wrong PIN."}, status=403)
 
     def _demo_trader(self, aid: str, key: str, secret: str) -> Trader:
         return demo_trader(
@@ -626,6 +657,8 @@ class FlowRadar:
         key, secret = str(b.get("api_key", "")).strip(), str(b.get("api_secret", "")).strip()
         if not (16 <= len(key) <= 128 and 16 <= len(secret) <= 128) or not key.isalnum() or not secret.isalnum():
             return web.json_response({"ok": False, "error": "That doesn't look like a Binance API key and secret (letters and numbers, 64 characters)."}, status=400)
+        if b.get("kind") == "live":
+            return await self._add_live(request, b, key, secret)
         # test the key on Binance's DEMO servers - real-money keys fail here and are refused
         t = self._demo_trader("check", key, secret)
         works, errs = [], []
@@ -646,6 +679,48 @@ class FlowRadar:
             self.bot.add_runner(aid, key, secret)
         log.info("web account %s connected (demo: %s)", aid[:6], ", ".join(works))
         return web.json_response({"ok": True, "token": token, "account": self.accounts.public(aid), "markets": works})
+
+    async def _add_live(self, request: web.Request, b: dict, key: str, secret: str) -> web.Response:
+        def no(msg: str, status: int = 400) -> web.Response:
+            return web.json_response({"ok": False, "error": msg}, status=status)
+
+        policy = self.cfg.allow_real_keys
+        if policy not in ("owner", "all"):
+            return no("Real-money keys can't be added on this server (ALLOW_REAL_KEYS=off).", 403)
+        if policy == "owner" and not (self.auth.required and self.auth.check(_token(request))):
+            return no("Only the owner of this server can connect a real-money key here. Log in with the owner password first"
+                      + ("" if self.auth.required else " (set APP_PASSWORD on the server)") + ".", 403)
+        if b.get("accept_terms") is not True or b.get("terms_version") != TERMS_VERSION:
+            return no("Please read and accept the Terms & Conditions first.")
+        pin = str(b.get("pin", ""))
+        if not (pin.isdigit() and 6 <= len(pin) <= 12):
+            return no("Choose a PIN of 6 to 12 digits. You will type it for every real order.")
+        # check the key on the REAL Binance API, and refuse keys that can withdraw money
+        acc = BinanceAccount(self.session, self.cfg.spot_trade_rest_live, key, secret, "spot")
+        try:
+            r = await acc.request("GET", "/sapi/v1/account/apiRestrictions")
+        except Exception as e:
+            return no(f"Binance did not accept this key: {e}")
+        if r.get("enableWithdrawals"):
+            return no("This key has WITHDRAWALS enabled. For your safety FlowRadar refuses it. On Binance → API Management → "
+                      "Edit restrictions, untick 'Enable Withdrawals' (or create a new key without it), then try again.")
+        spot_ok, fut_ok = bool(r.get("enableSpotAndMarginTrading")), bool(r.get("enableFutures"))
+        if not (spot_ok or fut_ok):
+            return no("This key can only read. On Binance → API Management, tick 'Enable Spot & Margin Trading' and/or 'Enable Futures'.")
+        info = {"spot": spot_ok, "futures": fut_ok, "ip_restricted": bool(r.get("ipRestrict"))}
+        try:
+            token, aid = self.accounts.add(key, secret, str(b.get("label", "")), kind="live", pin=pin,
+                                           terms_version=TERMS_VERSION, info=info)
+        except ValueError as e:
+            return no(str(e))
+        log.warning("REAL-MONEY web account %s connected (spot=%s futures=%s ip_restricted=%s)", aid[:6], spot_ok, fut_ok, info["ip_restricted"])
+        return web.json_response({"ok": True, "token": token, "account": self.accounts.public(aid), "kind": "live"})
+
+    async def terms_api(self, request: web.Request) -> web.Response:
+        c = self.cfg
+        return web.json_response({"version": TERMS_VERSION, "real_keys": c.allow_real_keys,
+                                  "max_order_usd": c.web_real_max_order_usd, "max_orders_per_day": c.web_real_max_orders_per_day,
+                                  "max_leverage": c.web_real_max_leverage, "owner_logged_in": self.auth.required and self.auth.check(_token(request))})
 
     async def account_me(self, request: web.Request) -> web.Response:
         acct = self._account(request)
@@ -669,6 +744,8 @@ class FlowRadar:
         acct = self._account(request)
         if not acct:
             return self.bot.owner
+        if acct[1].get("kind") == "live":
+            raise web.HTTPConflict(text="The AI bot only trades demo money. Switch the Trade page to Demo to use it.")
         r = self.bot.runners.get(acct[0])
         if r is None:
             keys = self.accounts.keys(acct[0])
@@ -715,6 +792,9 @@ class FlowRadar:
 
     async def trade_leverage(self, request: web.Request) -> web.Response:
         b = await _json(request)
+        bad = self._pin_problem(request, b)
+        if bad:
+            return bad
         return await self._trade(self._trader(request).set_leverage(str(b.get("symbol", "")).upper(), int(b.get("leverage", 1))))
 
     async def metals_api(self, request: web.Request) -> web.Response:
@@ -812,6 +892,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/trade/leverage", fr.trade_leverage)
     app.router.add_get("/api/bot", fr.bot_status)
     app.router.add_post("/api/accounts", fr.account_add)
+    app.router.add_get("/api/terms", fr.terms_api)
     app.router.add_get("/api/accounts/me", fr.account_me)
     app.router.add_delete("/api/accounts/me", fr.account_remove)
     app.router.add_post("/api/bot/{action}", fr.bot_action)

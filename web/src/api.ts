@@ -19,26 +19,47 @@ export function setToken(t: string) {
   }
 }
 
-const ACCOUNT = "fr.account";
+export type AccountKind = "demo" | "live";
+const SLOT: Record<AccountKind, string> = { demo: "fr.account", live: "fr.account.live" };
+const MODE = "fr.tradeMode";
 
-/** Token of the Binance DEMO key this browser connected on the website. */
-export function getAccount(): string {
+function ls(k: string): string {
   try {
-    return localStorage.getItem(ACCOUNT) || "";
+    return localStorage.getItem(k) || "";
   } catch {
     return "";
   }
 }
 
-export function setAccount(t: string) {
+/** Token of the Binance key this browser connected on the website (demo or real money). */
+export function getAccount(kind: AccountKind = "demo"): string {
+  return ls(SLOT[kind]);
+}
+
+export function setAccount(t: string, kind: AccountKind = "demo") {
   try {
-    if (t) localStorage.setItem(ACCOUNT, t);
-    else localStorage.removeItem(ACCOUNT);
+    if (t) localStorage.setItem(SLOT[kind], t);
+    else localStorage.removeItem(SLOT[kind]);
   } catch {
     /* ignore */
   }
   window.dispatchEvent(new Event("fr-account"));
   window.dispatchEvent(new Event("fr-login")); // refresh trade views
+}
+
+/** Which money the Trade page and coin pages use: demo (default) or real. */
+export function getTradeMode(): AccountKind {
+  return ls(MODE) === "live" ? "live" : "demo";
+}
+
+export function setTradeMode(m: AccountKind) {
+  try {
+    localStorage.setItem(MODE, m);
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event("fr-account"));
+  window.dispatchEvent(new Event("fr-login"));
 }
 
 export class ApiError extends Error {
@@ -49,11 +70,12 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, account?: string): Promise<T> {
   const headers: Record<string, string> = {};
   const t = getToken();
   if (t) headers.Authorization = `Bearer ${t}`;
-  const acc = getAccount();
+  // the bot only ever uses the demo key; trade calls use the key of the selected mode
+  const acc = account ?? (path.startsWith("/api/bot") ? getAccount("demo") : getAccount(getTradeMode()));
   if (acc) headers["X-FR-Account"] = acc;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const r = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -73,7 +95,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const apiGet = <T,>(path: string) => call<T>("GET", path);
 export const apiPost = <T,>(path: string, body: unknown) => call<T>("POST", path, body);
-export const apiDelete = <T,>(path: string) => call<T>("DELETE", path);
+export const apiDelete = <T,>(path: string, account?: string) => call<T>("DELETE", path, undefined, account);
+export const apiGetAs = <T,>(path: string, account: string) => call<T>("GET", path, undefined, account);
 
 export interface TradeStatus {
   enabled: boolean;
@@ -86,5 +109,5 @@ export interface TradeStatus {
   has_spot_key: boolean;
   has_futures_key: boolean;
   symbols: string[];
-  account?: { id: string; key: string; label: string; created: number } | null;
+  account?: { id: string; key: string; label: string; created: number; kind: AccountKind; info?: Record<string, boolean> } | null;
 }

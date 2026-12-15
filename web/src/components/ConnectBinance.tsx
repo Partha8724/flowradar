@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
-import { apiDelete, apiGet, apiPost, getAccount, setAccount } from "../api";
+import { apiDelete, apiGetAs, apiPost, getAccount, setAccount, type AccountKind } from "../api";
 
-interface Me { connected: boolean; allowed: boolean; account: { id: string; key: string; label: string; created: number } | null }
+export interface Me {
+  connected: boolean;
+  allowed: boolean;
+  account: { id: string; key: string; label: string; created: number; kind: AccountKind; info?: Record<string, boolean> } | null;
+}
 
-export function useAccount(): [Me | null, () => void] {
+export function useAccount(kind: AccountKind = "demo"): [Me | null, () => void] {
   const [me, setMe] = useState<Me | null>(null);
   const load = () => {
-    apiGet<Me>("/api/accounts/me").then((j) => {
-      if (!j.connected && getAccount()) setAccount(""); // removed on the server -> forget it here too
+    const tok = getAccount(kind);
+    apiGetAs<Me>("/api/accounts/me", tok).then((j) => {
+      if (!j.connected && tok) setAccount("", kind); // removed on the server -> forget it here too
       setMe(j);
     }).catch(() => setMe({ connected: false, allowed: false, account: null }));
   };
@@ -44,8 +49,8 @@ export default function ConnectBinance({ compact = false }: { compact?: boolean 
           <button className="small" disabled={busy} onClick={async () => {
             if (!confirm("Disconnect this key? Open bot trades will be closed and the key is deleted from the server.")) return;
             setBusy(true);
-            try { await apiDelete("/api/accounts/me"); } catch { /* ignore */ }
-            setAccount("");
+            try { await apiDelete("/api/accounts/me", getAccount("demo")); } catch { /* ignore */ }
+            setAccount("", "demo");
             setBusy(false);
           }}>Disconnect</button>
         </div>
@@ -71,7 +76,7 @@ export default function ConnectBinance({ compact = false }: { compact?: boolean 
       if (!j.ok || !j.token) throw new Error(j.error || "Could not connect");
       setKey("");
       setSecret("");
-      setAccount(j.token);
+      setAccount(j.token, "demo");
     } catch (e) {
       setErr(String((e as Error).message));
     } finally {
