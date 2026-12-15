@@ -32,6 +32,17 @@ function StatusDot() {
   );
 }
 
+function ProblemBanner() {
+  const problem = useLive((s) => s.problem);
+  if (!problem) return null;
+  return (
+    <div className="problembanner">
+      <b>No live data: the server can't load data from Binance.</b> {problem}
+      <div className="small">It retries every 30 seconds. Check <a href="/api/health" target="_blank" rel="noreferrer">/api/health</a> for details.</div>
+    </div>
+  );
+}
+
 function LogoutButton() {
   const [has, setHas] = useState(!!getToken());
   useEffect(() => {
@@ -91,6 +102,7 @@ export default function App() {
         <StatusDot />
         <LogoutButton />
       </header>
+      <ProblemBanner />
       <main>{page}</main>
       <Toasts />
       <footer className="foot">

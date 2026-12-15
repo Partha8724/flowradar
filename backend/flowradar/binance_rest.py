@@ -12,6 +12,10 @@ from .util import loads
 log = logging.getLogger("flowradar.rest")
 
 
+class BinanceBlocked(RuntimeError):
+    """Binance refuses this server's location (HTTP 451 / 403)."""
+
+
 class BinanceREST:
     """Respects Binance's 429 / 418 responses and used-weight headers."""
 
@@ -40,6 +44,13 @@ class BinanceREST:
                         log.error("Binance rate limit (%s) on %s, waiting %ss", r.status, path, retry_after)
                         await asyncio.sleep(retry_after)
                         continue
+                    if r.status in (451, 403):
+                        body = (await r.text())[:200]
+                        raise BinanceBlocked(
+                            f"Binance blocks this server's location (HTTP {r.status}). "
+                            "Run FlowRadar in another region (Singapore/Frankfurt/India), not the USA. "
+                            f"Binance said: {body}"
+                        )
                     if r.status >= 500:
                         raise aiohttp.ClientResponseError(r.request_info, r.history, status=r.status)
                     r.raise_for_status()

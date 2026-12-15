@@ -236,3 +236,5 @@ table.grid.mini td, table.grid.mini th { padding: 5px 6px; font-size: 12px; }
 .guide code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
 .loginwrap.inline { min-height: 50vh; }
 .loginbox.compact { padding: 22px; }
+.problembanner { margin: 12px 18px 0; padding: 12px 14px; border-radius: 10px; background: rgba(255,84,112,.12); border: 1px solid rgba(255,84,112,.5); color: var(--text); font-size: 13px; }
+.problembanner b { color: var(--down); }

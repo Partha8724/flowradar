@@ -258,3 +258,35 @@ async def test_no_password_local_mode_still_open(tmp_path):
             assert st["enabled"] is False
     finally:
         await runner.cleanup()
+
+
+async def test_blocked_location_is_reported(tmp_path):
+    async def blocked(r):
+        return web.Response(status=451, text='{"code":0,"msg":"Service unavailable from a restricted location"}')
+    fake = web.Application()
+    fake.router.add_get("/{tail:.*}", blocked)
+    fr_runner = web.AppRunner(fake)
+    await fr_runner.setup()
+    fsite = web.TCPSite(fr_runner, "127.0.0.1", 0)
+    await fsite.start()
+    base = f"http://127.0.0.1:{fsite._server.sockets[0].getsockname()[1]}"
+    cfg = Settings()
+    cfg.spot_rest = cfg.futures_rest = base
+    cfg.web_dist = str(tmp_path)
+    runner = web.AppRunner(build_app(cfg))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            import asyncio
+            await asyncio.sleep(1.0)
+            h = await (await s.get(api + "/api/health")).json()
+            assert h["ok"] is False and "blocks this server's location" in h["universe_error"]
+            async with s.ws_connect(api.replace("http", "ws") + "/ws") as ws:
+                hello = json.loads((await ws.receive(timeout=3)).data)
+                assert "restricted location" in hello["problem"]
+    finally:
+        await runner.cleanup()
+        await fr_runner.cleanup()

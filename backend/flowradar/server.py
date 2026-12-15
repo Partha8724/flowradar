@@ -115,6 +115,10 @@ class FlowRadar:
                 )
                 for m, col in self.collectors.items():
                     await col.set_universe(u.get(m))
+                if self.universe_error:
+                    msg = dumps({"type": "problem", "problem": None})
+                    for cl in list(self.clients):
+                        asyncio.create_task(cl.send(msg))
                 self.universe_error = None
                 self.universe_loaded_at = time.time()
                 await asyncio.sleep(self.cfg.universe_refresh_sec)
@@ -123,6 +127,9 @@ class FlowRadar:
             except Exception as e:
                 self.universe_error = str(e)
                 log.error("Could not load Binance symbol list: %s (retrying in 30s)", e)
+                msg = dumps({"type": "problem", "problem": self.universe_error})
+                for cl in list(self.clients):
+                    asyncio.create_task(cl.send(msg))
                 await asyncio.sleep(30)
 
     async def _tick_loop(self) -> None:
@@ -273,7 +280,8 @@ class FlowRadar:
         await ws.prepare(request)
         cl = Client(ws)
         self.clients.add(cl)
-        await cl.send({"type": "hello", "version": VERSION, "markets": list(self.collectors), "windows": list(WINDOWS)})
+        await cl.send({"type": "hello", "version": VERSION, "markets": list(self.collectors), "windows": list(WINDOWS),
+                       "problem": self.universe_error})
         await cl.send({"type": "whales", "items": list(self.whales)[-100:]})
         await cl.send({"type": "bigorders", "items": list(self.bigorders)[-100:]})
         try:
