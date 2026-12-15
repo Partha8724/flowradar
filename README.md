@@ -41,6 +41,16 @@ All data is live from Binance's public market feeds and your MT5 broker. There i
 - MT5 gold/silver "volume" is your broker's tick count, not traded volume — that is why real order flow for metals comes from Binance's XAU/XAG perps. Real-time COMEX GC/SI data needs a paid CME feed.
 - Order flow describes what traders did; it does not predict price. Nothing here is financial advice.
 
+## Run it free on your own PC
+
+1. Install [Python](https://www.python.org/downloads/) (tick **Add Python to PATH**), [Node.js LTS](https://nodejs.org/) and [Git](https://git-scm.com/).
+2. Download this repo: `git clone https://github.com/Partha8724/flowradar.git` (or **Code → Download ZIP** and unzip).
+3. **Windows:** double-click `start-windows.bat`. **Mac/Linux:** run `./start.sh`.
+4. Your browser opens http://localhost:8080. Keep the window open while you use it.
+
+On a slower PC, open `.env` in Notepad and set `TOP_N=30`.
+To open it on your phone, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and run `cloudflared tunnel --url http://localhost:8080` — it prints a free `https://….trycloudflare.com` address.
+
 ## Quick start (local)
 
 Needs Python 3.11+ and Node 20+.
