@@ -23,7 +23,7 @@ import time
 from collections import deque
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .bot import I_ER, I_FLOW10, I_FLOW60, I_NEAR, I_RET300, I_TREND, I_VOL5, NF, Brain, minute_closes, ema
 from .ml import Head
@@ -529,8 +529,10 @@ class Arena:
         self, path: Path, brain: Brain, flows: Callable[[], dict[str, SymbolFlow]],
         walls: Callable[[str], dict | None], whale_thr: Callable[[SymbolFlow], float], wall_thr: Callable[[SymbolFlow], float],
         fee_bps: float = 5.0, slip_bps: float = 1.0, maker: bool = True, maker_fee_bps: float = 2.0, maker_wait: int = 20,
-        master_confirm: int = 0,
+        master_confirm: int = 0, db: Any = None,
     ) -> None:
+        self.db = db  # TradeDB: every closed trade is saved there and stats are rebuilt from it at start-up
+        self.db_queue: list[dict] = []
         self.maker, self.maker_fee_bps, self.maker_wait = maker, maker_fee_bps, maker_wait
         if master_confirm:
             for st in STRATEGIES:
@@ -550,6 +552,7 @@ class Arena:
         self.started = time.time()
         self.master: dict[str, dict] = {}  # latest Master Trader checklist per coin
         self._load()
+        self._load_db()
 
     # ---------- persistence ----------
     def _load(self) -> None:
@@ -571,6 +574,45 @@ class Arena:
             self.started = float(d.get("started", self.started))
         except Exception as e:
             log.warning("arena: could not load (%s) - starting fresh", e)
+
+    def _load_db(self) -> None:
+        """Rebuild every bot's results from the permanent trade table (survives restarts and redeploys)."""
+        if not self.db or not getattr(self.db, "ok", False):
+            return
+        try:
+            rows = self.db.trades()
+        except Exception as e:
+            log.warning("arena: could not read the trade database (%s)", e)
+            return
+        if not rows:
+            return
+        fresh = {s.key: Stats() for s in STRATEGIES}
+        for k, st in self.stats.items():  # practice-mode counts are not trades: keep them from the file
+            fresh[k].shadow, fresh[k].shadow_wins, fresh[k].unfilled = st.shadow, st.shadow_wins, st.unfilled
+        hist: dict[str, deque] = {s.key: deque(maxlen=60) for s in STRATEGIES}
+        for r in rows:
+            k = r["bot"]
+            if k not in fresh:
+                continue
+            fresh[k].add(float(r["net_bps"] or 0), bool(r["right_dir"]), int(r["closed"]))
+            hist[k].append({"symbol": r["symbol"], "side": r["side"], "entry": r["entry"], "exit": r["exit"], "opened": r["opened"],
+                            "closed": r["closed"], "net_bps": round(float(r["net_bps"] or 0), 1), "win": bool(r["win"]),
+                            "reason": r["reason"], "why": r["why"], "tier": r["tier"] or ""})
+        self.stats, self.history = fresh, hist
+        first = min(int(r["opened"] or r["closed"]) for r in rows) / 1000
+        self.started = min(self.started, first)
+        log.info("arena: rebuilt %d trades from the database (since %s)", len(rows), time.strftime("%Y-%m-%d %H:%M", time.gmtime(first)))
+
+    def flush_db(self) -> None:
+        """Write queued closed trades to the database (called from a worker thread)."""
+        if not self.db or not self.db_queue:
+            return
+        rows = self.db_queue[:]  # trades closed while we write stay queued for next time
+        try:
+            self.db.add_trades(rows)
+            del self.db_queue[:len(rows)]
+        except Exception as e:
+            log.warning("arena: could not save %d trades (%s)", len(rows), e)
 
     def save(self) -> None:
         d = {
@@ -678,10 +720,13 @@ class Arena:
         st = self.stats[pos.strategy]
         if pos.taken:
             st.add(net, move > 0, int(now * 1000))
-            self.history[pos.strategy].append({
+            rec = {
                 "symbol": pos.symbol, "side": pos.side, "entry": round(pos.entry, 8), "exit": px, "opened": int(pos.opened * 1000),
                 "closed": int(now * 1000), "net_bps": round(net, 1), "win": win, "reason": reason, "why": pos.reason, "tier": pos.tier,
-            })
+            }
+            self.history[pos.strategy].append(rec)
+            if self.db is not None:
+                self.db_queue.append({**rec, "bot": pos.strategy, "right": move > 0})
         else:
             st.shadow += 1
             st.shadow_wins += int(win)

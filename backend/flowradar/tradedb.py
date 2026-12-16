@@ -1,0 +1,142 @@
+"""Permanent record of every closed Bot Arena trade (plus the bots' learned state).
+
+- Default: SQLite file next to the other data (data/flowradar.db) - survives restarts on a PC or any server
+  with a normal disk.
+- DATABASE_URL=postgres://user:pass@host:5432/db - an outside Postgres database (e.g. a free Neon / Supabase
+  database). Use this on hosts whose disk is wiped on every deploy, like Render's free plan.
+
+Stats and "X trades in Y hours" are rebuilt from this table at start-up, so restarts and deploys lose nothing.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import ssl
+import threading
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+log = logging.getLogger("flowradar.tradedb")
+
+COLS = ("bot", "symbol", "side", "entry", "exit", "opened", "closed", "net_bps", "win", "right_dir", "reason", "why", "tier")
+
+
+class TradeDB:
+    def __init__(self, url: str = "", sqlite_path: str | Path = "flowradar.db") -> None:
+        self.url = url.strip()
+        self.kind = "postgres" if self.url.startswith(("postgres://", "postgresql://")) else "sqlite"
+        self._lock = threading.Lock()
+        self._conn: Any = None
+        self.sqlite_path = Path(sqlite_path)
+        self.error = ""
+        try:
+            self._connect()
+            self._schema()
+        except Exception as e:
+            self.error = str(e)
+            log.error("trade database unavailable (%s) - bot history will not survive restarts", e)
+            self._conn = None
+
+    @property
+    def ok(self) -> bool:
+        return self._conn is not None
+
+    @property
+    def remote(self) -> bool:
+        return self.kind == "postgres"
+
+    # ---------- connection ----------
+    def _connect(self) -> None:
+        if self.kind == "sqlite":
+            self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            self._conn = sqlite3.connect(str(self.sqlite_path), check_same_thread=False, timeout=10)
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            return
+        import pg8000.dbapi  # pure Python, only needed for Postgres
+
+        u = urlparse(self.url)
+        q = dict(x.split("=", 1) for x in (u.query or "").split("&") if "=" in x)
+        ctx = None if q.get("sslmode") == "disable" else ssl.create_default_context()
+        self._conn = pg8000.dbapi.connect(
+            user=unquote(u.username or ""), password=unquote(u.password or ""), host=u.hostname or "localhost",
+            port=u.port or 5432, database=(u.path or "/").lstrip("/") or "postgres", ssl_context=ctx, timeout=20)
+        self._conn.autocommit = True
+
+    def _sql(self, q: str) -> str:
+        return q.replace("?", "%s") if self.kind == "postgres" else q
+
+    def _exec(self, q: str, args: tuple | list = (), many: bool = False, fetch: bool = False) -> list:
+        with self._lock:
+            for attempt in (1, 2):
+                try:
+                    cur = self._conn.cursor()
+                    if many:
+                        cur.executemany(self._sql(q), args)
+                    else:
+                        cur.execute(self._sql(q), args)
+                    rows = cur.fetchall() if fetch else []
+                    if self.kind == "sqlite":
+                        self._conn.commit()
+                    return list(rows)
+                except Exception:
+                    if attempt == 2 or self.kind == "sqlite":
+                        raise
+                    self._connect()  # a dropped Postgres connection: reconnect once
+        return []
+
+    def _schema(self) -> None:
+        pk = "BIGSERIAL PRIMARY KEY" if self.kind == "postgres" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+        self._exec(f"""CREATE TABLE IF NOT EXISTS arena_trades (id {pk}, bot TEXT NOT NULL, symbol TEXT, side TEXT,
+            entry DOUBLE PRECISION, exit DOUBLE PRECISION, opened BIGINT, closed BIGINT NOT NULL, net_bps DOUBLE PRECISION,
+            win INTEGER, right_dir INTEGER, reason TEXT, why TEXT, tier TEXT)""")
+        self._exec("CREATE INDEX IF NOT EXISTS arena_trades_closed ON arena_trades (closed)")
+        self._exec("CREATE TABLE IF NOT EXISTS kv (name TEXT PRIMARY KEY, value TEXT, updated BIGINT)")
+
+    # ---------- trades ----------
+    def add_trades(self, rows: list[dict]) -> None:
+        if not self.ok or not rows:
+            return
+        vals = [tuple(_val(r, c) for c in COLS) for r in rows]
+        self._exec(f"INSERT INTO arena_trades ({','.join(COLS)}) VALUES ({','.join('?' * len(COLS))})", vals, many=True)
+
+    def trades(self) -> list[dict]:
+        if not self.ok:
+            return []
+        rows = self._exec(f"SELECT {','.join(COLS)} FROM arena_trades ORDER BY closed, id", fetch=True)
+        return [dict(zip(COLS, r)) for r in rows]
+
+    # ---------- learned state (brain.json / arena.json) ----------
+    def put(self, name: str, value: str) -> None:
+        if not self.ok:
+            return
+        if self.kind == "postgres":
+            self._exec("INSERT INTO kv (name, value, updated) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated = EXCLUDED.updated",
+                       (name, value, int(time.time())))
+        else:
+            self._exec("INSERT OR REPLACE INTO kv (name, value, updated) VALUES (?, ?, ?)", (name, value, int(time.time())))
+
+    def get(self, name: str) -> str | None:
+        if not self.ok:
+            return None
+        r = self._exec("SELECT value FROM kv WHERE name = ?", (name,), fetch=True)
+        return r[0][0] if r else None
+
+    def view(self) -> dict:
+        return {"kind": self.kind, "ok": self.ok, "error": self.error, "permanent": self.ok and (self.remote or not _wiped_disk())}
+
+
+def _val(r: dict, c: str) -> Any:
+    if c == "right_dir":
+        return int(bool(r.get("right", r.get("right_dir", 0))))
+    if c == "win":
+        return int(bool(r.get("win")))
+    v = r.get(c)
+    return json.dumps(v) if isinstance(v, (dict, list)) else v
+
+
+def _wiped_disk() -> bool:
+    import os
+    return bool(os.environ.get("RENDER"))  # Render's free plan has no permanent disk

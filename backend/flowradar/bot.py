@@ -1018,12 +1018,20 @@ class Bot:
         self.symbols_fn, self.price_fn = symbols_fn, price_fn
         self.dir = Path(cfg.bot_data_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
+        from .tradedb import TradeDB
+        self.db = TradeDB(getattr(cfg, "database_url", ""), self.dir.parent / "flowradar.db")
+        if self.db.remote:  # outside database: bring back the learned state when the local disk was wiped
+            for name in ("brain.json", "arena.json"):
+                if not (self.dir / name).exists():
+                    v = self.db.get(name)
+                    if v:
+                        (self.dir / name).write_text(v)
         self.brain = Brain(cfg, self.dir / "brain.json")
         from .arena import Arena  # local import: arena builds on this module
         self.arena = Arena(self.dir / "arena.json", self.brain, flows, walls or (lambda s: None),
                            whale_thr or (lambda f: 100_000.0), wall_thr or (lambda f: 500_000.0), fee_bps=cfg.bot_fee_bps,
                            maker=cfg.bot_entry == "maker", maker_fee_bps=cfg.bot_maker_fee_bps, maker_wait=cfg.bot_maker_wait_sec,
-                           master_confirm=cfg.master_min_confirm)
+                           master_confirm=cfg.master_min_confirm, db=self.db)
         self.runners: dict[str, Runner] = {}
         key, secret = cfg.bot_api_key, cfg.bot_api_secret
         if not key and cfg.trading_mode != "live":  # in demo mode the normal (demo) keys can be reused
@@ -1062,17 +1070,29 @@ class Bot:
     def save(self) -> None:
         self.brain.save()
         self.arena.save()
+        self.arena.flush_db()
+        if self.db.remote:
+            for name in ("brain.json", "arena.json"):
+                p = self.dir / name
+                if p.exists():
+                    try:
+                        self.db.put(name, p.read_text())
+                    except Exception as e:
+                        log.warning("could not back up %s to the database (%s)", name, e)
         for r in self.runners.values():
             r.save()
 
     async def run(self) -> None:
-        last_save = time.time()
+        last_save = last_flush = time.time()
         while True:
             await asyncio.sleep(1.0)
             try:
                 await self.step()
+                if time.time() - last_flush > 10 and self.arena.db_queue:  # closed trades reach the database within ~10 s
+                    await asyncio.get_running_loop().run_in_executor(None, self.arena.flush_db)
+                    last_flush = time.time()
                 if time.time() - last_save > 60:
-                    self.save()
+                    await asyncio.get_running_loop().run_in_executor(None, self.save)
                     last_save = time.time()
             except asyncio.CancelledError:
                 self.save()

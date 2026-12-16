@@ -110,6 +110,8 @@ class Settings:
     app_password: str = field(default_factory=lambda: _env("APP_PASSWORD", ""))
     # optional 2-step login for the owner: base32 key from an authenticator app (Google Authenticator, Authy...)
     # bot results survive restarts: private GitHub gist backup (token with "gists" permission only) + keep-awake ping
+    # permanent bot trade history: Postgres URL (e.g. a free Neon/Supabase database); empty = SQLite file in data/
+    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", ""))
     backup_github_token: str = field(default_factory=lambda: _env("BACKUP_GITHUB_TOKEN", ""))
     backup_gist_id: str = field(default_factory=lambda: _env("BACKUP_GIST_ID", ""))
     keep_awake: bool = field(default_factory=lambda: _env("KEEP_AWAKE", "1") == "1")

@@ -47,3 +47,29 @@ async def test_server_refuses_pro_data_to_lite(tmp_path):
             assert next(m for m in r["messages"] if m["type"] == "positions")["items"] == []
     finally:
         await runner.cleanup()
+
+
+def test_arena_history_survives_restart(tmp_path):
+    from flowradar.arena import STRATEGIES, Arena
+    from flowradar.tradedb import TradeDB
+
+    def make(db):
+        return Arena(tmp_path / "bot" / "arena.json", None, lambda: {}, lambda s: None, lambda f: 1e9, lambda f: 1e9, db=db)  # type: ignore[arg-type]
+
+    db = TradeDB("", tmp_path / "flowradar.db")
+    a = make(db)
+    k = STRATEGIES[0].key
+    t0 = 1_700_000_000_000
+    for i, net in enumerate([12.0, -8.0, 30.0]):
+        rec = {"symbol": "BTCUSDT", "side": "LONG", "entry": 1.0, "exit": 1.0, "opened": t0 + i * 60_000, "closed": t0 + i * 60_000 + 30_000,
+               "net_bps": net, "win": net > 0, "reason": "Take profit", "why": "test", "tier": ""}
+        a.stats[k].add(net, net > 0, rec["closed"])
+        a.db_queue.append({**rec, "bot": k, "right": net > 0})
+    a.flush_db()
+    assert a.db_queue == []
+    # "redeploy": the arena.json file is gone, only the database remains
+    b = make(TradeDB("", tmp_path / "flowradar.db"))
+    row = next(r for r in b.board() if r["key"] == k)
+    assert row["trades"] == 3 and row["wins"] == 2 and abs(row["pnl_bps"] - 34.0) < 1e-9
+    assert int(b.started * 1000) == t0  # "X trades in Y hours" counts from the first saved trade
+    assert len(b.history[k]) == 3

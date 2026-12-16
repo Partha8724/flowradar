@@ -993,6 +993,7 @@ class FlowRadar:
             return web.json_response({"available": False})
         v = self.bot.arena.view()
         v["backup"] = self.backup.view()
+        v["database"] = self.bot.db.view()
         if not self._access(request).has("signals"):
             # the leaderboard stays public (it shows how good the bots are); live signals are for paid plans
             v["master"] = {}

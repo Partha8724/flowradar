@@ -1,3 +1,4 @@
 aiohttp>=3.10,<4
 orjson>=3.10
 cryptography>=42
+pg8000>=1.31

@@ -55,6 +55,8 @@ services:
         sync: false
       - key: OWNER_TOTP_SECRET     # optional 2-step owner login: make it on the owner page
         sync: false
+      - key: DATABASE_URL          # permanent bot trade history: a free Postgres URL (Neon / Supabase). Empty = SQLite (lost on Render restarts)
+        sync: false
       - key: BACKUP_GITHUB_TOKEN   # optional: GitHub token with only "Gists" permission - keeps bot results after restarts
         sync: false
       - key: KEEP_AWAKE            # FlowRadar visits itself every 10 min so the free server doesn't fall asleep
