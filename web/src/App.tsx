@@ -58,6 +58,7 @@ import { getToken } from "./api";
 import { AlertBell, Toasts } from "./components/AlertCenter";
 import { AdminPage, PlanBadge, PricingPage, useBilling } from "./components/Billing";
 import type { Market } from "./types";
+import { SUPPORT_EMAIL } from "./contact";
 
 function useHash(): string {
   const [h, setH] = useState(location.hash || "#/");
@@ -167,6 +168,7 @@ const DESCRIPTIONS: Record<string, string> = {
 
 /** Company-style footer: what FlowRadar is, every page, trust facts, live system status. */
 function SiteFooter() {
+  const contact = useBilling()?.contact || SUPPORT_EMAIL;
   const status = useLive((st) => st.status);
   const via = useLive((st) => st.via);
   const ok = status === "live";
@@ -193,6 +195,11 @@ function SiteFooter() {
           <h3>Trust</h3>
           <a href="#/terms">Terms</a><a href="#/terms">Privacy</a><a href="#/terms">Refunds</a>
           <a href="https://github.com/Partha8724/flowradar" target="_blank" rel="noreferrer">Open source code</a>
+        </nav>
+        <nav aria-label="Contact">
+          <h3>Contact</h3>
+          <a href={`mailto:${contact}`}>{contact}</a>
+          <span className="footnote">Help, refunds and payment receipts</span>
         </nav>
       </div>
       <div className="footlegal">

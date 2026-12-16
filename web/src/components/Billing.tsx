@@ -5,6 +5,7 @@ import { Icon } from "./Icon";
 import Login from "../pages/Login";
 import TrustStrip from "./Trust";
 import { tok } from "../theme";
+import { SUPPORT_EMAIL } from "../contact";
 
 export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
 export interface Network { key: string; name: string; address: string; fee: string }
@@ -165,6 +166,7 @@ function Copy({ text, label }: { text: string; label?: string }) {
 interface Invoice { invoice: string; plan_name: string; network_name: string; address: string; amount: string; expires: number; days: number }
 
 function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]; onClose: () => void }) {
+  const contact = useBilling()?.contact || SUPPORT_EMAIL;
   const [net, setNet] = useState(networks[0]?.key ?? "");
   const [inv, setInv] = useState<Invoice | null>(null);
   const [qr, setQr] = useState("");
@@ -225,6 +227,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
             <p className="small">Save your license key to use it on another phone or computer (Pricing → "I have a license key"):</p>
             <textarea readOnly className="lickey" value={done.license} />
             <Copy text={done.license} label="Copy license key" />
+            <p className="small muted">Need a receipt? Email <a href={`mailto:${contact}?subject=${encodeURIComponent(`Receipt for FlowRadar ${plan.name}`)}`}>{contact}</a> with your transaction link.</p>
           </div>
         ) : !inv ? (
           <>
@@ -251,6 +254,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
                 <div className="tfield"><span>Amount (USDT)</span><div className="row"><code className="big">{inv.amount}</code><Copy text={inv.amount} /></div></div>
                 <div className="tfield"><span>To address</span><div className="row"><code className="addr">{inv.address}</code><Copy text={inv.address} /></div></div>
                 <div className="small muted">Pay within {Math.max(0, Math.floor((inv.expires - Date.now()) / 60000))} minutes. Keep this window open - it checks the blockchain every 15 seconds.</div>
+              <div className="small muted">Paid but nothing happened? Email <a href={`mailto:${contact}`}>{contact}</a> with your transaction link.</div>
               </div>
             </div>
             <div className="paystatus"><span className="dotlive on" /> {status || "Waiting for your payment…"}</div>
@@ -321,7 +325,8 @@ export function PricingPage() {
         <p className="muted small">The key was shown after your payment. It works on any phone or computer. Keep it private.</p>
       </section>
       <p className="muted small explain" style={{ textAlign: "center", margin: "16px auto" }}>
-        Payments go directly to the owner's wallet on the blockchain. FlowRadar is a data and software tool, not financial advice -
+        Payments go directly to the owner's wallet on the blockchain. Questions, refunds or receipts: <a href={`mailto:${b.contact || SUPPORT_EMAIL}`}>{b.contact || SUPPORT_EMAIL}</a>.
+        FlowRadar is a data and software tool, not financial advice -
         see the <a href="#/terms">Terms</a>. Trading is risky.
       </p>
       {buy && <Checkout plan={buy} networks={b.networks} onClose={() => setBuy(null)} />}
@@ -417,9 +422,9 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
           <input value={s.free_coins.map((c) => c.replace(/USDT$/, "")).join(", ")} onChange={(e) => setS({ ...s, free_coins: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) })} />
         </label>
       </div>
-      <h4>4. Contact email (shown in the Terms page)</h4>
+      <h4>4. Contact and receipt email (shown on Terms, Pricing, checkout and the footer)</h4>
       <label className="tfield"><span>Where customers can reach you about payments and refunds</span>
-        <input type="email" value={s.contact ?? ""} onChange={(e) => setS({ ...s, contact: e.target.value.trim() })} placeholder="support@yoursite.com" />
+        <input type="email" value={s.contact ?? ""} onChange={(e) => setS({ ...s, contact: e.target.value.trim() })} placeholder={SUPPORT_EMAIL} />
       </label>
       {msg && <div className={`small ${msg.ok ? "up" : "down"}`}>{msg.text}</div>}
       <button className="primary" disabled={busy} onClick={() => save(bk && bs ? { binance_key: bk, binance_secret: bs } : {})}>

@@ -53,7 +53,7 @@ services:
         sync: false
       - key: REAL_TRADING_ENABLED  # real money stays OFF on this public server (1 = allow the owner)
         value: "0"
-      - key: CONTACT_EMAIL         # shown on the Terms page (or set it on the owner page)
+      - key: CONTACT_EMAIL         # contact + receipt email; empty = supportflowrader@gmail.com
         sync: false
       - key: OWNER_TOTP_SECRET     # optional 2-step owner login: make it on the owner page
         sync: false

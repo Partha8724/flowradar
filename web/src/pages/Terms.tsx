@@ -1,4 +1,5 @@
 import { type Billing, useBilling } from "../components/Billing";
+import { SUPPORT_EMAIL } from "../contact";
 export const TERMS_VERSION = "2026-12-15"; // must match TERMS_VERSION in backend/flowradar/server.py
 
 /** Terms & Conditions for real-money trading. Shown in full on #/terms and inside the connect form. */
@@ -100,7 +101,7 @@ function PlansTerms({ b }: { b: Billing | null }) {
         <li>You pay in USDT on the network you pick (Tron TRC20 or BNB Smart Chain BEP20), to the address shown at checkout.</li>
         <li>Send the <b>exact amount</b> shown, including the decimals. That is how your payment is recognised. Your plan starts automatically once the payment is confirmed on the blockchain, usually within a few minutes.</li>
         <li>Each checkout amount is valid for 1 hour. Network fees are paid by you. Sending the wrong coin or using the wrong network can lose the money, and blockchain payments cannot be reversed by us.</li>
-        <li>If you paid but your plan did not start, contact us with the transaction link and we will check it by hand.</li>
+        <li>If you paid but your plan did not start, email {b?.contact || SUPPORT_EMAIL} with the transaction link and we will check it by hand. Ask at the same address for a payment receipt.</li>
       </ul>
       <h4>3. Free trial</h4>
       <p>One free trial of {b?.trial_days ?? 3} days per person/device/network, no payment needed. Creating many trials is not allowed and may be blocked.</p>
@@ -121,7 +122,7 @@ function PlansTerms({ b }: { b: Billing | null }) {
   );
 }
 
-function Privacy() {
+function Privacy({ b }: { b: Billing | null }) {
   return (
     <div className="terms">
       <h4>What we store, and why</h4>
@@ -133,7 +134,7 @@ function Privacy() {
         <li><b>Payments</b> are on a public blockchain; we see the paying address, amount and time, as anyone can.</li>
         <li>No advertising trackers and no selling of data. Live market data comes from Binance's public feeds.</li>
       </ul>
-      <p>To have your data removed, disconnect your API key on the Trade page and clear this site's data in your browser, or contact us.</p>
+      <p>To have your data removed, disconnect your API key on the Trade page and clear this site's data in your browser, or email {b?.contact || SUPPORT_EMAIL}.</p>
     </div>
   );
 }
@@ -146,8 +147,8 @@ export default function Terms() {
         <div>
           <h1>Terms, payments &amp; privacy</h1>
           <p>
-            Questions, payments or refunds:{" "}
-            {b?.contact ? <a href={`mailto:${b.contact}`}>{b.contact}</a> : <span className="muted">contact address coming soon</span>}
+            Questions, payments, refunds or receipts:{" "}
+            <a href={`mailto:${b?.contact || SUPPORT_EMAIL}`}>{b?.contact || SUPPORT_EMAIL}</a>
           </p>
         </div>
       </div>
@@ -160,7 +161,7 @@ export default function Terms() {
       </section>
       <section className="card" id="privacy" style={{ maxWidth: 860, marginBottom: 14 }}>
         <h2 style={{ marginBottom: 6 }}>Privacy policy</h2>
-        <Privacy />
+        <Privacy b={b} />
       </section>
       <section className="card" id="trading" style={{ maxWidth: 860 }}>
         <h2 style={{ marginBottom: 6 }}>Real-money trading terms</h2>
