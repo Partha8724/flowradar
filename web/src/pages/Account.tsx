@@ -70,6 +70,7 @@ export default function Account() {
       <div className="page">
         <div className="pagehead">
           <div>
+            <div className="eyebrow">Trade</div>
             <h1>Trade</h1>
             <p>{st === "login" || !st.enabled
               ? "Real money is only for the owner of this site. You can trade with Binance demo money for free."
@@ -86,6 +87,7 @@ export default function Account() {
       <div className="page">
         <div className="pagehead">
           <div>
+            <div className="eyebrow">Trade</div>
             <h1>Trade</h1>
             <p>Connect your own Binance demo account with an API key to trade and run the AI bot. You never type your Binance password here.</p>
           </div>
@@ -105,6 +107,7 @@ export default function Account() {
     <div className="page">
       <div className="pagehead">
         <div>
+          <div className="eyebrow">Trade</div>
           <h1>Trade</h1>
           <p>Your Binance balances, open orders and positions. Every order needs a second confirm.</p>
         </div>

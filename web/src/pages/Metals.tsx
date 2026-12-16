@@ -171,6 +171,7 @@ export default function Metals() {
     <div className="page">
       <div className="pagehead">
         <div>
+          <div className="eyebrow">Forex & gold</div>
           <h1>Forex &amp; Gold</h1>
           <p>Gold, silver and currency pairs streamed live from your MT5 broker.</p>
         </div>

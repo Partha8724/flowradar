@@ -50,6 +50,7 @@ export default function Whales() {
     <div className="page">
       <div className="pagehead">
         <div>
+          <div className="eyebrow">Whales</div>
           <h1>Whales</h1>
           <p>Single big trades as they happen, and big orders placed, filled or pulled from the book.</p>
         </div>

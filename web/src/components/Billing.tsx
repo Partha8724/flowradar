@@ -3,6 +3,7 @@ import { apiGet, apiPost, getLicense, getToken, setLicense } from "../api";
 import { apiUrl, useLive } from "../store";
 import { Icon } from "./Icon";
 import Login from "../pages/Login";
+import TrustStrip from "./Trust";
 
 export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
 export interface Network { key: string; name: string; address: string; fee: string }
@@ -275,8 +276,9 @@ export function PricingPage() {
     <div className="page pricing">
       <div className="pagehead center">
         <div>
-          <h1>Simple pricing</h1>
-          <p>Live order flow, whales, heatmaps and AI trading signals. Pay with USDT - no card, no account.</p>
+          <div className="eyebrow">Plans</div>
+          <h1 className="display">Every trade, live.<span className="dim"> One simple price.</span></h1>
+          <p className="lede">Live order flow, whales, heatmaps and AI trading signals. Pay with USDT - no card, no account, nothing renews by itself.</p>
         </div>
       </div>
       {access.tier !== "free" && access.tier !== "owner" && (
@@ -305,6 +307,7 @@ export function PricingPage() {
         ))}
       </div>
       {msg && <div className="down small" style={{ textAlign: "center", marginTop: 10 }}>{msg}</div>}
+      <div style={{ maxWidth: 1100, margin: "26px auto 0" }}><TrustStrip /></div>
       <section className="card" style={{ maxWidth: 900, margin: "18px auto 0" }}>
         <h3>I have a license key</h3>
         <div className="row">

@@ -104,6 +104,7 @@ export default function Today() {
     <div className="page">
       <div className="pagehead">
         <div>
+          <div className="eyebrow">Today</div>
           <h1>Today</h1>
           <p>Where the money is moving right now — the busiest coins, biggest buyers and sellers since {DAY_START}.</p>
         </div>

@@ -104,6 +104,7 @@ function MyBot() {
       <div className="page bot">
         <div className="pagehead">
           <div>
+            <div className="eyebrow">AI bots</div>
             <h1>AI Bot <span className="demopill">DEMO MONEY</span></h1>
             <p>Connect your Binance demo account and the bot trades for you with fake money while it learns.</p>
           </div>
@@ -129,6 +130,7 @@ function MyBot() {
     <div className="page bot">
       <div className="pagehead">
         <div>
+          <div className="eyebrow">AI bots</div>
           <h1>AI Bot <span className="demopill">DEMO MONEY</span></h1>
           <p>Reads the live order book and order flow, makes its own trades on your Binance demo account, and learns from every result.</p>
         </div>

@@ -144,6 +144,7 @@ export default function Terms() {
     <div className="page">
       <div className="pagehead">
         <div>
+          <div className="eyebrow">Legal</div>
           <h1>Terms, payments &amp; privacy</h1>
           <p>
             Questions, payments or refunds:{" "}
