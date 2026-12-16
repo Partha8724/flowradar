@@ -8,7 +8,7 @@ on:
     paths: ["mobile/**", ".github/workflows/android.yml"]
 
 permissions:
-  contents: read
+  contents: write  # to publish the APK on the "Android app" release page
 
 jobs:
   apk:
@@ -36,3 +36,9 @@ jobs:
         with:
           name: FlowRadar-android
           path: FlowRadar.apk
+      - name: Publish on the release page (stable download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --title "FlowRadar Android app" --notes "Latest Android app. On your phone: download FlowRadar.apk, open it, allow 'Install unknown apps' if asked." --latest=false
+          gh release upload android-latest FlowRadar.apk --clobber
