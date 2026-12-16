@@ -150,6 +150,7 @@ async def test_security_headers_and_cors(tmp_path):
     (tmp_path / "index.html").write_text("<html><head><script>var a=1</script></head></html>")
     c = cfg_on()
     c.public_view = True
+    c.app_password = "a-long-owner-password"  # like Render: owner password set, site public
     runner, api = await _serve(c, tmp_path)
     try:
         async with aiohttp.ClientSession() as s:
