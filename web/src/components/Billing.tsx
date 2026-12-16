@@ -310,6 +310,24 @@ export function PricingPage() {
         ))}
       </div>
       {msg && <div className="down small" style={{ textAlign: "center", marginTop: 10 }}>{msg}</div>}
+      <p className="planwords">
+        <b>Without a plan:</b> live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, the Today page and the Bot Arena results, free.{" "}
+        <b>The {b.trial_days}-day trial</b> needs no wallet, no payment, no email and no account: one tap starts it, once per browser and network.
+      </p>
+      <div className="faq planfaq">
+        <details>
+          <summary>What happens when the trial ends?</summary>
+          <p>Nothing is charged. The page goes back to the free view (live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, Today and the Bot Arena). Buy Lite or Pro any time to unlock everything again.</p>
+        </details>
+        <details>
+          <summary>How do I get a refund?</summary>
+          <p>Payments are generally not refundable because access starts straight away. We refund if you paid twice, paid more than the amount shown, or the service was down for most of your paid days. Email within 7 days of paying. See <a href="#/refunds">Refunds</a>.</p>
+        </details>
+        <details>
+          <summary>Can I use my key on my phone?</summary>
+          <p>Yes. The key works on any phone or computer: open Pricing there, find "I have a license key" below and paste it.</p>
+        </details>
+      </div>
       <div style={{ maxWidth: 1100, margin: "26px auto 0" }}><TrustStrip /></div>
       <section className="card" style={{ maxWidth: 900, margin: "18px auto 0" }}>
         <h3>I have a license key</h3>

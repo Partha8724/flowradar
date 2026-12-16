@@ -1223,3 +1223,6 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .star { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); flex: none; cursor: pointer; }
 .star:hover { color: var(--text); background: var(--surface-2); }
 .star.on { color: var(--warn); }
+.planwords { max-width: 900px; margin: 18px auto 8px; text-align: center; color: var(--text-2); line-height: 1.6; }
+.planwords b { color: var(--text); }
+.planfaq { margin: 10px auto 24px; }
