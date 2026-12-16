@@ -273,7 +273,7 @@ export default function Scanner() {
 function Leaders({ title, rows, market, side, loaded, locked }: { title: string; rows: ScannerRow[]; market: Market; side: "buy" | "sell"; loaded: boolean; locked: number }) {
   return (
     <section className="card">
-      <h3><span className={side === "buy" ? "up" : "down"}>●</span> {title}</h3>
+      <h2 className="ct"><span className={side === "buy" ? "up" : "down"} aria-hidden>{side === "buy" ? "▲" : "▼"}</span> {title}</h2>
       <DataState loaded={loaded} empty={rows.length === 0} locked={locked} emptyText={`No clear ${side === "buy" ? "buying" : "selling"} right now.`}>
       {rows.map((r) => (
         <a key={r.symbol} className="leader" href={`#/coin/${market}/${r.symbol}`}>

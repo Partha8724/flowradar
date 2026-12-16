@@ -19,7 +19,7 @@ function Top({ title, icon, hint, rows, value, cls, loaded, locked, emptyText }:
 }) {
   return (
     <section className="card top10">
-      <h3 className="row">{icon && <Icon name={icon} size={15} />}{title}</h3>
+      <h2 className="row ct">{icon && <Icon name={icon} size={15} />}{title}</h2>
       <div className="muted small hint">{hint}</div>
       <DataState loaded={loaded} empty={rows.length === 0} locked={locked} emptyText={emptyText} rows={5}>
       {rows.map((r, i) => (
@@ -130,7 +130,7 @@ export default function Today() {
 
       <section className="card">
         <div className="row between">
-          <h3>Money flow map</h3>
+          <h2 className="ct">Money flow map</h2>
           <div className="seg small">
             {(["today", "1h", "15m", "5m"] as MapSource[]).map((s) => (
               <button key={s} className={src === s ? "on" : ""} onClick={() => setSrc(s)}>{s === "today" ? "Today" : s}</button>
@@ -155,7 +155,7 @@ export default function Today() {
       ) : (
         <div className="cards2">
           <section className="card top10">
-            <h3>Biggest movers today</h3>
+            <h3 className="ct">Biggest movers today</h3>
             {fxMovers.map((s, i) => (
               <div key={s.symbol} className="t10row">
                 <span className="rank">{i + 1}</span><span className="coincell"><FxIcon symbol={s.symbol} size={22} /><b>{s.symbol}</b></span>
@@ -187,13 +187,22 @@ export default function Today() {
 
 function TopBots() {
   const a = useArena();
-  if (!a?.available) return null;
-  const top = a.board.filter((r) => r.trades > 0).slice(0, 3);
-  if (!top.length) return null;
+  if (a && !a.available) return null;
+  const top = a ? a.board.filter((r) => r.trades > 0).slice(0, 3) : [];
+  if (a && !top.length) return null;
+  if (!a) {
+    // same size as the real card, so nothing below jumps when it arrives
+    return (
+      <div className="card topbots" aria-busy="true">
+        <div className="row between"><h2 className="row ct" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> Best AI bots right now</h2></div>
+        <div className="topbotrow">{[0, 1, 2].map((i) => <div key={i} className="topbot"><div className="skel" style={{ height: 18, width: "60%" }} /><div className="skel" style={{ height: 28, width: "45%" }} /><div className="skel" style={{ height: 18, width: "70%" }} /></div>)}</div>
+      </div>
+    );
+  }
   return (
     <a className="card topbots" href="#/bot/arena">
       <div className="row between">
-        <h3 className="row" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> Best AI bots right now</h3>
+        <h2 className="row ct" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> Best AI bots right now</h2>
         <span className="small">See the Bot Arena ›</span>
       </div>
       <div className="topbotrow">
