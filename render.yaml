@@ -9,7 +9,7 @@ services:
     region: singapore          # close to Binance; never use a US region (Binance blocks US servers)
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    healthCheckPath: /api/health
+    healthCheckPath: /healthz
     autoDeployTrigger: commit  # every push to GitHub redeploys
     envVars:
       # Render's outgoing internet address is often seen as "USA", which Binance blocks (HTTP 451).

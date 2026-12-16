@@ -85,6 +85,7 @@ function StatusDot() {
 /** Shown when the connection has been down for a while, so nobody stares at an empty page. */
 function OfflineBanner() {
   const status = useLive((s) => s.status);
+  const waking = useLive((s) => s.waking);
   const [long, setLong] = useState(false);
   useEffect(() => {
     if (status === "live") {
@@ -94,6 +95,9 @@ function OfflineBanner() {
     const t = window.setTimeout(() => setLong(true), 15000);
     return () => window.clearTimeout(t);
   }, [status]);
+  if (waking && status !== "live") {
+    return <div className="softbanner" role="status"><span>Waking up the server… a free server sleeps when nobody visits and takes up to a minute to start.</span></div>;
+  }
   if (!long || status === "live") return null;
   return (
     <div className="softbanner">

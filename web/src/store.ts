@@ -25,6 +25,8 @@ interface State {
   lastMessageAt: number;
   /** "socket" = normal live connection; "backup" = the network blocks live sockets, data comes by polling every 2s */
   via: "socket" | "backup";
+  /** the first answer from the server is taking long: a free server is probably waking up */
+  waking: boolean;
   /** true once the server told us this visitor's plan (until then `access` is only a placeholder) */
   accessKnown: boolean;
 }
@@ -55,7 +57,7 @@ export function apiUrl(path: string): string {
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
   state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, problemSoft: false, lastMessageAt: 0,
-    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false };
+    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false, waking: false };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
@@ -122,7 +124,9 @@ class LiveStore {
       const headers: Record<string, string> = {};
       const t = getToken();
       if (t) headers.Authorization = `Bearer ${t}`;
-      const r = await fetch(apiUrl("/api/auth"), { headers });
+      const slow = window.setTimeout(() => this.set({ waking: true }), 3000);
+      const r = await fetch(apiUrl("/api/auth"), { headers }).finally(() => window.clearTimeout(slow));
+      if (this.state.waking) this.set({ waking: false });
       const a = await r.json();
       if (a.required && !a.ok) {
         setToken("");

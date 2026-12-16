@@ -531,6 +531,11 @@ class FlowRadar:
                     clean(d.get("where"), 200), clean(d.get("page"), 80), clean(request.headers.get("User-Agent"), 80))
         return web.json_response({"ok": True})
 
+    async def healthz(self, request: web.Request) -> web.Response:
+        """Tiny, public uptime check (for UptimeRobot / Render): 200 when the server runs and has market data."""
+        live = any(c.symbols for c in self.collectors.values())
+        return web.json_response({"ok": True, "market_data": live, "version": VERSION})
+
     async def poll_api(self, request: web.Request) -> web.Response:
         """Backup for browsers/networks that block WebSockets: returns the same messages the live socket would send.
         The page calls it every ~2s with what it is watching and where it left off."""
@@ -1145,6 +1150,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.on_startup.append(fr.startup)
     app.on_cleanup.append(fr.cleanup)
     app.router.add_get("/api/health", fr.health)
+    app.router.add_get("/healthz", fr.healthz)
     app.router.add_get("/api/scanner", fr.scanner)
     app.router.add_get("/api/symbol/{market}/{symbol}", fr.symbol)
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)

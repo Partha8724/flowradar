@@ -131,3 +131,16 @@ def test_one_trial_state():
     assert not p.trial_available("9.9.9.9", old)  # an ended paid plan: offer "Get Pro", not a trial
     p.start_trial("1.1.1.1", None)
     assert not p.trial_available("1.1.1.1", None)  # two trials from one network
+
+
+async def test_healthz_is_public(tmp_path):
+    c = cfg_on()
+    c.app_password = "a-long-owner-password"
+    c.public_view = False  # even a private server answers the uptime check
+    runner, api = await _serve(c, tmp_path)
+    try:
+        async with aiohttp.ClientSession() as s:
+            r = await s.get(api + "/healthz")
+            assert r.status == 200 and (await r.json())["ok"] is True
+    finally:
+        await runner.cleanup()
