@@ -79,6 +79,9 @@ def _num(v: object, default: int, lo: int, hi: int) -> int:
 
 
 # Free visitors see Whales and Forex this many minutes late, and only a few rows. The server enforces both.
+APP_RELEASE = "https://api.github.com/repos/Partha8724/flowradar/releases/tags/android-latest"
+APP_DOWNLOAD = "https://github.com/Partha8724/flowradar/releases/download/android-latest/FlowRadar.apk"
+
 FREE_PREVIEW_DELAY_MIN = 15
 FREE_PREVIEW_WHALES = 5
 
@@ -733,6 +736,38 @@ class FlowRadar:
             return {"delay_min": FREE_PREVIEW_DELAY_MIN, "as_of": None, "symbols": []}
         return {"delay_min": FREE_PREVIEW_DELAY_MIN, "as_of": int(snap[0] * 1000), "symbols": sorted(snap[1].values(), key=lambda x: x["symbol"])}
 
+    async def app_info_api(self, request: web.Request) -> web.Response:
+        """Version, size and SHA-256 of the published Android APK (from the release's app.json), cached 15 minutes."""
+        now = time.time()
+        cached = getattr(self, "_app_info", None)
+        if cached and now - cached[0] < 900:
+            return web.json_response(cached[1])
+        info: dict = {"url": APP_DOWNLOAD, "version": None, "size": None, "sha256": None, "signed": None, "built": None}
+        try:
+            t = aiohttp.ClientTimeout(total=10)
+            async with self.session.get(APP_RELEASE, headers={"Accept": "application/vnd.github+json"}, timeout=t) as r:
+                r.raise_for_status()
+                rel = await r.json()
+            assets = {a.get("name"): a for a in rel.get("assets", [])}
+            if "FlowRadar.apk" in assets:
+                info["size"] = assets["FlowRadar.apk"].get("size")
+                info["built"] = assets["FlowRadar.apk"].get("updated_at")
+            if "app.json" in assets:
+                async with self.session.get(assets["app.json"]["browser_download_url"], timeout=t) as r:
+                    r.raise_for_status()
+                    meta = loads(await r.text())
+                for k in ("version", "size", "sha256", "signed", "built"):
+                    if meta.get(k) not in (None, ""):
+                        info[k] = meta[k]
+        except Exception as e:
+            log.info("app info unavailable (%s)", e)
+            if cached:
+                return web.json_response(cached[1])
+        if info["sha256"] and not re.fullmatch(r"[0-9a-f]{64}", str(info["sha256"])):
+            info["sha256"] = None  # never show something that is not a real checksum
+        self._app_info = (now, info)
+        return web.json_response(info)
+
     async def whales_preview_api(self, request: web.Request) -> web.Response:
         return web.json_response(self.whales_preview(), dumps=dumps)
 
@@ -1286,6 +1321,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)
     app.router.add_get("/api/whales", fr.whales_api)
     app.router.add_get("/api/preview/whales", fr.whales_preview_api)
+    app.router.add_get("/api/app", fr.app_info_api)
     app.router.add_get("/api/preview/forex", fr.forex_preview_api)
     app.router.add_get("/api/metals", fr.metals_api)
     app.router.add_get("/api/today", fr.today_api)

@@ -14,6 +14,7 @@ const Account = lazy(() => import("./pages/Account"));
 const BotPage = lazy(() => import("./pages/Bot"));
 const Terms = lazy(() => import("./pages/Terms"));
 const Support = lazy(() => import("./pages/Support"));
+const AppDownload = lazy(() => import("./pages/AppDownload"));
 const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
 const RefundsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.RefundsPage })));
 
@@ -165,7 +166,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live order flow scanner", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app",
   admin: "Owner", owner: "Owner",
 };
 
@@ -180,6 +181,7 @@ const DESCRIPTIONS: Record<string, string> = {
   pricing: "FlowRadar plans: Free, Lite and Pro, paid in USDT, with a free trial.",
   terms: "FlowRadar terms, payments, refunds and privacy policy.",
   privacy: "What FlowRadar keeps about you, and why.",
+  app: "Download the FlowRadar Android app, with its version, size and SHA-256 checksum.",
   refunds: "When FlowRadar refunds a payment, and how to ask.",
   help: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
   support: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
@@ -205,7 +207,7 @@ function SiteFooter() {
         <nav aria-label="Plans">
           <h3>Plans</h3>
           <a href="#/pricing">Pricing</a><a href="#/pricing">Free trial</a>
-          <a href="https://github.com/Partha8724/flowradar/releases/download/android-latest/FlowRadar.apk">Android app</a>
+          <a href="#/app">Android app</a>
         </nav>
         <nav aria-label="Trust">
           <h3>Trust</h3>
@@ -259,6 +261,9 @@ export default function App() {
     active = "";
   } else if (parts[0] === "terms") {
     page = <Terms />;
+    active = "";
+  } else if (parts[0] === "app") {
+    page = <AppDownload />;
     active = "";
   } else if (parts[0] === "privacy") {
     page = <PrivacyPage />;

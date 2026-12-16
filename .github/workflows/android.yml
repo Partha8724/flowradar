@@ -1,6 +1,12 @@
 name: Android app
 
-# Builds the FlowRadar Android app (APK) on GitHub's servers. Download it from the run's "Artifacts".
+# Builds the FlowRadar Android app (APK) on GitHub's servers and publishes it on the "android-latest" release,
+# with its SHA-256 checksum, version and size (app.json) so the website can show them next to the download link.
+#
+# Release signing: add four repository secrets (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64  - base64 of your release keystore file (.jks)
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# With them the APK is a signed release build. Without them it falls back to a debug build and says so.
 on:
   workflow_dispatch:
   push:
@@ -13,6 +19,8 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,17 +36,51 @@ jobs:
       - name: Sync web shell into the Android project
         working-directory: mobile
         run: npx cap sync android
-      - name: Build APK
+      - name: Build signed release APK
+        if: env.HAS_KEY == 'true'
         working-directory: mobile/android
-        run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
-      - run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk FlowRadar.apk
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew && ./gradlew --no-daemon assembleRelease -PfrBuild=${{ github.run_number }}
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KS_PASS --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASS \
+            --out "$GITHUB_WORKSPACE/FlowRadar.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --print-certs "$GITHUB_WORKSPACE/FlowRadar.apk" | grep -i "SHA-256 digest" | head -1 > "$GITHUB_WORKSPACE/cert.txt" || true
+          rm -f "$RUNNER_TEMP/release.jks"
+      - name: Build debug APK (no release key set up yet)
+        if: env.HAS_KEY != 'true'
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew && ./gradlew --no-daemon assembleDebug -PfrBuild=${{ github.run_number }}
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/FlowRadar.apk"
+      - name: Checksum, version and size
+        run: |
+          SHA=$(sha256sum FlowRadar.apk | cut -d' ' -f1)
+          echo "$SHA  FlowRadar.apk" > FlowRadar.apk.sha256
+          SIZE=$(stat -c %s FlowRadar.apk)
+          SIGNED=$([ "$HAS_KEY" = "true" ] && echo true || echo false)
+          CERT=$(sed 's/.*: //' cert.txt 2>/dev/null || true)
+          printf '{"version":"1.0.%s","build":%s,"size":%s,"sha256":"%s","signed":%s,"cert_sha256":"%s","built":"%s"}\n' \
+            "${{ github.run_number }}" "${{ github.run_number }}" "$SIZE" "$SHA" "$SIGNED" "$CERT" "$(date -u +%Y-%m-%dT%H:%MZ)" > app.json
+          cat app.json
       - uses: actions/upload-artifact@v4
         with:
           name: FlowRadar-android
-          path: FlowRadar.apk
+          path: |
+            FlowRadar.apk
+            FlowRadar.apk.sha256
+            app.json
       - name: Publish on the release page (stable download link)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --title "FlowRadar Android app" --notes "Latest Android app. On your phone: download FlowRadar.apk, open it, allow 'Install unknown apps' if asked." --latest=false
-          gh release upload android-latest FlowRadar.apk --clobber
+          NOTES="FlowRadar Android app $(jq -r .version app.json). SHA-256: $(jq -r .sha256 app.json). $( [ "$HAS_KEY" = "true" ] && echo "Signed release build." || echo "Debug build: not signed with a release key yet.") Only download the app from flowradar.dpdns.org. We never send the app by message."
+          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --title "FlowRadar Android app" --notes "$NOTES" --latest=false
+          gh release edit android-latest --notes "$NOTES"
+          gh release upload android-latest FlowRadar.apk FlowRadar.apk.sha256 app.json --clobber

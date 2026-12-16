@@ -7,8 +7,9 @@ android {
         applicationId "org.dpdns.flowradar"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // CI passes -PfrBuild=<run number>: every published APK gets a higher version
+        versionCode((project.findProperty("frBuild") ?: "1") as Integer)
+        versionName "1.0.${project.findProperty("frBuild") ?: "1"}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

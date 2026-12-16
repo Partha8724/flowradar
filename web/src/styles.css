@@ -1226,3 +1226,13 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .planwords { max-width: 900px; margin: 18px auto 8px; text-align: center; color: var(--text-2); line-height: 1.6; }
 .planwords b { color: var(--text); }
 .planfaq { margin: 10px auto 24px; }
+
+/* --- Android app page --- */
+.appcard { display: grid; gap: 14px; justify-items: start; max-width: 760px; padding: 28px; margin-bottom: 24px; }
+.appwarn { margin: 0; color: var(--warn); }
+.appfacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; width: 100%; }
+.appfacts dt { font-size: 12px; color: var(--text-3); }
+.appfacts dd { margin: 4px 0 0; font-weight: 600; }
+.appsha { display: grid; gap: 6px; width: 100%; }
+.appsha code { overflow-wrap: anywhere; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
+@media (max-width: 560px) { .appfacts { grid-template-columns: minmax(0, 1fr); } }
