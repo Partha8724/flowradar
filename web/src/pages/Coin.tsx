@@ -12,7 +12,7 @@ import { pct, price, qty, time, usd } from "../format";
 import { FlashNum } from "../components/Flash";
 import CoinIcon from "../components/CoinIcon";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
-import Waiting from "../components/Waiting";
+import DataState from "../components/DataState";
 
 const RANGES = [0.1, 0.25, 0.5, 1, 2, 5];
 const WINDOWS: WindowKey[] = ["1m", "5m", "15m", "1h"];
@@ -204,7 +204,7 @@ function Ladder({ d, groupMul }: { d: SymbolDetail | null; groupMul: number }) {
     const max = Math.max(...bids.map(([p, q]) => p * q), ...asks.map(([p, q]) => p * q), 1);
     return { bids, asks, max };
   }, [d, groupMul]);
-  if (!d) return <Waiting />;
+  if (!d) return <DataState loaded={false} empty>{null}</DataState>;
   if (!data) {
     const s = d.book_summary;
     return (

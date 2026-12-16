@@ -35,3 +35,8 @@ export function qty(v: number): string {
   if (v >= 1) return v.toFixed(3);
   return v.toPrecision(3);
 }
+
+/** "1 coin", "3 coins", "1 trade" - the plural word is the singular + "s" unless given. */
+export function plural(n: number, one: string, many?: string): string {
+  return `${n.toLocaleString()} ${n === 1 ? one : many ?? one + "s"}`;
+}

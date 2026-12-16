@@ -8,6 +8,13 @@ import { Paywall, useCan } from "../components/Billing";
 import { apiGet } from "../api";
 import { useEffect } from "react";
 import { useHashTab } from "../hashTab";
+import DataState from "../components/DataState";
+
+/** Empty until the first message from the server arrives; then a plain "nothing yet" text. */
+function EmptyList({ text }: { text: string }) {
+  const connected = useLive((st) => st.lastMessageAt > 0);
+  return <DataState loaded={connected} empty emptyText={text}>{null}</DataState>;
+}
 
 const MINS = [0, 100_000, 250_000, 500_000, 1_000_000];
 
@@ -78,7 +85,7 @@ export default function Whales() {
         </span>
       </div>
       {list.length === 0 ? (
-        <div className="empty">No whale trades yet. They appear here the moment a single trade crosses a coin's whale size.</div>
+        <div className="empty"><EmptyList text="No whale trades yet. They appear here the moment a single trade crosses a coin's whale size." /></div>
       ) : (
         <div className="tablewrap">
           <table className="grid">
@@ -128,7 +135,7 @@ function OrdersList({ items }: { items: BigOrderEvent[] }) {
         <span className="muted small">Only orders that stayed in the book 10+ seconds are counted as real.</span>
       </div>
       {list.length === 0 ? (
-        <div className="empty">No big orders yet. They appear when a large limit order sits in the book for 10+ seconds.</div>
+        <div className="empty"><EmptyList text="No big orders yet. They appear when a large limit order sits in the book for 10+ seconds." /></div>
       ) : (
         <div className="tablewrap">
           <table className="grid">
@@ -200,7 +207,7 @@ function PositionsList({ items }: { items: PositionEvent[] }) {
       </div>
       {note && <div className="muted small" style={{ marginBottom: 12 }}>{note}</div>}
       {list.length === 0 ? (
-        <div className="empty">No big position moves yet. They appear here live when open interest jumps on a coin, or a big position is liquidated.</div>
+        <div className="empty"><EmptyList text="No big position moves yet. They appear here live when open interest jumps on a coin, or a big position is liquidated." /></div>
       ) : (
         <div className="tablewrap">
           <table className="grid">

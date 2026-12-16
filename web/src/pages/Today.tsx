@@ -1,26 +1,27 @@
 import { useEffect, useMemo, useState } from "react";
 import CoinIcon, { FxIcon } from "../components/CoinIcon";
 import { useArena } from "../components/BotArena";
-import { startTrial, useAccess } from "../components/Billing";
+import { startTrial, useAccess, useCan } from "../components/Billing";
 import { live, useLive } from "../store";
 import { pct, price, qty, usd } from "../format";
 import { DeltaBar } from "../components/SignalTag";
 import FlowMap, { type FlowTile } from "../components/FlowMap";
 import type { Market, MT5View, TodayRow, WindowKey } from "../types";
 import { Icon, Rank } from "../components/Icon";
-import Waiting from "../components/Waiting";
+import DataState from "../components/DataState";
 
 type MapSource = "today" | WindowKey;
 
-function Top({ title, icon, hint, rows, value, cls }: {
+function Top({ title, icon, hint, rows, value, cls, loaded, locked, emptyText }: {
   title: string; icon?: string; hint: string; rows: TodayRow[]; market: Market;
   value: (r: TodayRow) => JSX.Element | string; cls?: (r: TodayRow) => string;
+  loaded: boolean; locked: number; emptyText: string;
 }) {
   return (
     <section className="card top10">
       <h3 className="row">{icon && <Icon name={icon} size={15} />}{title}</h3>
       <div className="muted small hint">{hint}</div>
-      {rows.length === 0 && <Waiting />}
+      <DataState loaded={loaded} empty={rows.length === 0} locked={locked} emptyText={emptyText} rows={5}>
       {rows.map((r, i) => (
         <a key={r.symbol} className="t10row" href={`#/coin/${(r as TodayRow & { market: Market }).market}/${r.symbol}`}>
           <span className="rank">{i + 1}</span>
@@ -29,6 +30,7 @@ function Top({ title, icon, hint, rows, value, cls }: {
           <DeltaBar buyPct={r.buy_pct} />
         </a>
       ))}
+      </DataState>
     </section>
   );
 }
@@ -47,6 +49,7 @@ export default function Today() {
   const scanner = useLive((s) => s.scanner);
   const metals = useLive((s) => s.metals);
   const owner = useAccess()?.tier === "owner";
+  const canFx = useCan("forex");
   const [market, setMarket] = useState<Market>("futures");
   const [popularOnly, setPopularOnly] = useState(false);
   const [src, setSrc] = useState<MapSource>("today");
@@ -71,6 +74,9 @@ export default function Today() {
     return r.filter((x) => !popularOnly || x.popular).map((x) => ({ ...x, market: eff }));
   }, [today, eff, popularOnly]);
 
+  const todayLocked = useLive((s) => s.todayLocked);
+  const loaded = !!today && today.market === eff;
+  const st = { loaded, locked: todayLocked };
   const by = (f: (r: TodayRow) => number, n = 10, positiveOnly = false) =>
     [...rows].filter((r) => !positiveOnly || f(r) > 0).sort((a, b) => f(b) - f(a)).slice(0, n);
 
@@ -135,17 +141,17 @@ export default function Today() {
       </section>
 
       <div className="top10grid">
-        <Top title="Most buying today" icon="arrowup" hint="Biggest net money in (bought − sold)" rows={by((r) => r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "up"} />
-        <Top title="Most selling today" icon="arrowdown" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
-        <Top title="Most active traders" icon="flame" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
-        <Top title="Highest volume" icon="coins" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
-        <Top title="Top gainers" icon="trend" hint={`Price change since ${DAY_START}`} rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
-        <Top title="Top losers" icon="trenddown" hint={`Price change since ${DAY_START}`} rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Most buying today" {...st} emptyText="No coin has more buying than selling today." icon="arrowup" hint="Biggest net money in (bought − sold)" rows={by((r) => r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "up"} />
+        <Top title="Most selling today" {...st} emptyText="No coin has more selling than buying today." icon="arrowdown" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
+        <Top title="Most active traders" {...st} emptyText="No trades counted yet today." icon="flame" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
+        <Top title="Highest volume" {...st} emptyText="No volume counted yet today." icon="coins" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
+        <Top title="Top gainers" {...st} emptyText="No coin is up today." icon="trend" hint={`Price change since ${DAY_START}`} rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top losers" {...st} emptyText="No coin is down today." icon="trenddown" hint={`Price change since ${DAY_START}`} rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
       </div>
 
       <h2 className="sectionh">Forex & gold today (MT5)</h2>
       {fx.length === 0 ? (
-        <div className="empty small">{owner ? "No MT5 data. Open MetaTrader 5 and start \"FlowRadar MT5 Bridge\" to see forex movers here." : "Forex data is offline right now."}</div>
+        <div className="empty small">{!canFx ? <span>Gold &amp; forex movers are part of Pro. <a href="#/pricing">See plans →</a></span> : <DataState loaded={metals !== null} empty emptyText={owner ? "No MT5 data. Open MetaTrader 5 and start \"FlowRadar MT5 Bridge\" to see forex movers here." : "Forex data is offline right now."}>{null}</DataState>}</div>
       ) : (
         <div className="cards2">
           <section className="card top10">

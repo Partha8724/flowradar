@@ -7,7 +7,7 @@ import { startTrial } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 import { Icon } from "../components/Icon";
-import Waiting from "../components/Waiting";
+import DataState from "../components/DataState";
 
 type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
 
@@ -51,7 +51,8 @@ export default function Scanner() {
     return () => live.watchScanner(null);
   }, [effMarket, win]);
 
-  const rows: ScannerRow[] = scanner && scanner.market === effMarket && scanner.window === win ? scanner.rows : [];
+  const loaded = !!scanner && scanner.market === effMarket && scanner.window === win;
+  const rows: ScannerRow[] = loaded ? scanner.rows : [];
 
   const sorted = useMemo(() => {
     const key = (r: ScannerRow): number | string => {
@@ -159,8 +160,8 @@ export default function Scanner() {
       </div>
 
       <div className="cards2">
-        <Leaders title={`Heaviest buying · ${win}`} rows={topBuy} market={effMarket} side="buy" />
-        <Leaders title={`Heaviest selling · ${win}`} rows={topSell} market={effMarket} side="sell" />
+        <Leaders title={`Heaviest buying · ${win}`} rows={topBuy} market={effMarket} side="buy" loaded={loaded} locked={locked} />
+        <Leaders title={`Heaviest selling · ${win}`} rows={topSell} market={effMarket} side="sell" loaded={loaded} locked={locked} />
       </div>
 
       {locked > 0 && (
@@ -171,8 +172,7 @@ export default function Scanner() {
       )}
       {rows.length === 0 ? (
         <div className="card">
-          <div style={{ marginBottom: 12 }}><Waiting label="Connecting to live Binance data… the first numbers appear in a few seconds." /></div>
-          <div className="skelrows">{Array.from({ length: 8 }, (_, i) => <div key={i} className="skel" style={{ opacity: 1 - i * 0.1 }} />)}</div>
+          <DataState loaded={loaded} empty locked={locked} rows={8} emptyText="No coins are live on this market right now.">{null}</DataState>
         </div>
       ) : (
         <div className="tablewrap">
@@ -257,6 +257,7 @@ export default function Scanner() {
               ))}
             </tbody>
           </table>
+          {sorted.length === 0 && <div className="datastate emptymsg muted small" style={{ padding: 14 }}>No coin matches your search or filter.</div>}
         </div>
       )}
       <p className="muted small explain">
@@ -269,11 +270,11 @@ export default function Scanner() {
   );
 }
 
-function Leaders({ title, rows, market, side }: { title: string; rows: ScannerRow[]; market: Market; side: "buy" | "sell" }) {
+function Leaders({ title, rows, market, side, loaded, locked }: { title: string; rows: ScannerRow[]; market: Market; side: "buy" | "sell"; loaded: boolean; locked: number }) {
   return (
     <section className="card">
       <h3><span className={side === "buy" ? "up" : "down"}>●</span> {title}</h3>
-      {rows.length === 0 && <div className="muted small">No clear {side === "buy" ? "buying" : "selling"} right now</div>}
+      <DataState loaded={loaded} empty={rows.length === 0} locked={locked} emptyText={`No clear ${side === "buy" ? "buying" : "selling"} right now.`}>
       {rows.map((r) => (
         <a key={r.symbol} className="leader" href={`#/coin/${market}/${r.symbol}`}>
           <span className="coincell"><CoinIcon base={r.base} size={22} /><b>{r.base}</b></span>
@@ -283,6 +284,7 @@ function Leaders({ title, rows, market, side }: { title: string; rows: ScannerRo
           <SignalTag s={r.signal} />
         </a>
       ))}
+      </DataState>
     </section>
   );
 }

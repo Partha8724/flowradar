@@ -5,7 +5,7 @@ import { live, useLive } from "../store";
 import { pct, price, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import type { MT5View, MetalsPair, Pressure, WindowKey } from "../types";
-import Waiting from "../components/Waiting";
+import DataState from "../components/DataState";
 
 const NAMES: Record<string, string> = { XAUUSD: "Gold", XAGUSD: "Silver" };
 
@@ -182,7 +182,7 @@ export default function Metals() {
         <span className="muted small">{symbols.length ? `${symbols.length} symbols live from your broker` : ""}</span>
       </div>
       {!metals ? (
-        <div className="empty"><Waiting /></div>
+        <div className="empty"><DataState loaded={false} empty>{null}</DataState></div>
       ) : (
         <>
           <h2 className="sectionh">Forex & more — live from MT5</h2>
