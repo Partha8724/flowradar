@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FlowRadar</string>
+    <string name="title_activity_main">FlowRadar</string>
+    <string name="package_name">org.dpdns.flowradar</string>
+    <string name="custom_url_scheme">org.dpdns.flowradar</string>
+</resources>

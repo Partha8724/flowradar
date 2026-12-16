@@ -1,0 +1,18 @@
+{
+  "name": "flowradar-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "description": "FlowRadar Android app: a native shell around the live FlowRadar website",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/app": "^6.0.3",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.2.0"
+  }
+}

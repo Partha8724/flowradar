@@ -1,0 +1,13 @@
+{
+  "appId": "org.dpdns.flowradar",
+  "appName": "FlowRadar",
+  "webDir": "www",
+  "server": {
+    "url": "https://flowradar-sqiv.onrender.com",
+    "androidScheme": "https",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "backgroundColor": "#08090b"
+  }
+}
