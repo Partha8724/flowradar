@@ -1,0 +1,32 @@
+name: Live bot test
+
+# Runs every Bot Arena strategy on the LIVE Binance spot market with paper money and writes a full report.
+# Start it from GitHub: Actions -> "Live bot test" -> Run workflow (choose minutes).
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to test (minutes, max 330)"
+        default: "120"
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - name: Test all bots on the live market
+        working-directory: backend
+        run: python tools/live_test.py --minutes "${{ github.event.inputs.minutes }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-bot-test-report
+          path: reports/
