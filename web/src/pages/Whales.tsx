@@ -61,8 +61,9 @@ export default function Whales() {
           <button className={tab === "positions" ? "on" : ""} onClick={() => setTab("positions")}>Longs &amp; shorts</button>
         </div>
       </div>
-      {!canData ? <Paywall feature="data" title="Whale trades & big orders, live" />
-        : tab === "positions" ? (canPos ? <PositionsList items={positions} /> : <Paywall feature="positions" />) : tab === "orders" ? <OrdersList items={bigorders} /> : <>
+      {tab === "positions" ? (canPos ? <PositionsList items={positions} /> : <Paywall feature="positions" />)
+        : !canData ? <Paywall feature="data" title="Whale trades & big orders, live" />
+        : tab === "orders" ? <OrdersList items={bigorders} /> : <>
       <div className="toolbar">
         <div className="seg">
           {(["all", "spot", "futures"] as const).map((m) => (

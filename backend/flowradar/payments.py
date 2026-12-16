@@ -34,15 +34,31 @@ USDT_TRC20_CONTRACT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"  # Tether USD on Tron
 USDT_BEP20_CONTRACT = "0x55d398326f99059ff775485246999027b3197955"  # Binance-Peg BSC-USD (18 decimals)
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"  # keccak("Transfer(address,address,uint256)")
 
-# Features each plan unlocks. "data" = full live crypto data, "forex" = MT5 gold/forex, "positions" = big-trader
-# longs/shorts, "signals" = Master Trader / arena live signals, "alerts" = whale & signal alerts.
+# THE feature map: every paid feature and the cheapest plan that includes it. The server's plan checks, the
+# lock screens and the Pricing table all come from this one list (the web app reads it from /api/billing).
+FEATURES: dict[str, dict] = {
+    "data": {"name": "All coins live: scanner, heatmaps, whales, big orders, Today", "plan": "lite"},
+    "alerts": {"name": "Whale & signal alerts", "plan": "lite"},
+    "forex": {"name": "Gold, silver & forex live from MT5", "plan": "pro"},
+    "positions": {"name": "Big traders: longs, shorts, liquidations", "plan": "pro"},
+    "signals": {"name": "Master Trader & bot live signals", "plan": "pro"},
+}
+PLAN_ORDER = ["lite", "pro"]
+ALL_FEATURES = list(FEATURES)
+
+
+def features_for(plan: str) -> list[str]:
+    """Features of a plan = every feature whose minimum plan is this plan or a cheaper one."""
+    rank = PLAN_ORDER.index(plan) if plan in PLAN_ORDER else len(PLAN_ORDER)
+    return [k for k, f in FEATURES.items() if PLAN_ORDER.index(f["plan"]) <= rank]
+
+
 DEFAULT_PLANS: dict[str, dict] = {
-    "lite": {"name": "Lite", "price": 5.99, "days": 30, "features": ["data", "alerts"],
+    "lite": {"name": "Lite", "price": 5.99, "days": 30, "features": features_for("lite"),
              "about": "All coins live: scanner, heatmaps, whales, big orders, Today, alerts"},
-    "pro": {"name": "Pro", "price": 9.99, "days": 30, "features": ["data", "alerts", "forex", "positions", "signals"],
+    "pro": {"name": "Pro", "price": 9.99, "days": 30, "features": features_for("pro"),
             "about": "Everything in Lite + gold & forex, big-trader longs/shorts, Master Trader & bot signals"},
 }
-ALL_FEATURES = ["data", "alerts", "forex", "positions", "signals"]
 
 
 def _b64(b: bytes) -> str:
@@ -303,6 +319,7 @@ class Payments:
         return {
             "enabled": self.enabled, "trial_days": self.trial_days, "free_coins": sorted(self.free_coins), "contact": self.contact,
             "plans": [{"key": k, **{x: v[x] for x in ("name", "price", "days", "features", "about")}} for k, v in self.plans.items()],
+            "features": [{"key": k, **f} for k, f in FEATURES.items()],
             "networks": self.networks(),
         }
 

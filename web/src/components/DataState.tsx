@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { live } from "../store";
-import { useBilling } from "./Billing";
+import { planFor, useBilling } from "./Billing";
 import { plural } from "../format";
 
 /**
@@ -39,7 +39,7 @@ export default function DataState({ loaded, empty, children, emptyText = "Nothin
   }
   if (!empty) return <>{children}</>;
   if (locked > 0) {
-    const plan = b?.plans.filter((p) => p.features.includes(feature)).sort((x, y) => x.price - y.price)[0];
+    const plan = planFor(b, feature);
     return (
       <div className="datastate locked small">
         <span>{emptyText}</span>

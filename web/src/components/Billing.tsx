@@ -8,6 +8,7 @@ export interface Plan { key: string; name: string; price: number; days: number; 
 export interface Network { key: string; name: string; address: string; fee: string }
 export interface Billing {
   enabled: boolean; trial_days: number; free_coins: string[]; plans: Plan[]; networks: Network[]; contact?: string;
+  features?: FeatureInfo[];
   access: { tier: string; features: string[]; exp: number; id: string };
 }
 
@@ -38,13 +39,22 @@ export function useBilling(): Billing | null {
   return b;
 }
 
-export const FEATURE_NAME: Record<string, string> = {
-  data: "All coins live (scanner, heatmaps, whales, big orders)",
-  alerts: "Whale & signal alerts with sound",
-  forex: "Gold & forex (MT5)",
-  positions: "Big traders: longs, shorts, liquidations",
-  signals: "Master Trader & bot live signals",
-};
+/** The server's feature map (feature -> name, cheapest plan). Lock screens and Pricing read only this. */
+export interface FeatureInfo { key: string; name: string; plan: string }
+
+export function featureList(b: Billing | null): FeatureInfo[] {
+  return b?.features ?? [];
+}
+
+export function featureName(b: Billing | null, key: string): string {
+  return featureList(b).find((f) => f.key === key)?.name ?? "Paid feature";
+}
+
+/** The cheapest plan that unlocks a feature (same rule the server uses to check access). */
+export function planFor(b: Billing | null, feature: string): Plan | undefined {
+  const min = featureList(b).find((f) => f.key === feature)?.plan;
+  return b?.plans.find((p) => p.key === min) ?? b?.plans.filter((p) => p.features.includes(feature)).sort((x, y) => x.price - y.price)[0];
+}
 
 /** What this visitor can use (everything when subscriptions are off). */
 export function useCan(feature: string): boolean {
@@ -99,13 +109,13 @@ export function Paywall({ feature, title, compact = false }: { feature: string; 
   const b = useBilling();
   const access = useAccess();
   const [msg, setMsg] = useState<string | null>(null);
-  const cheapest = b?.plans.filter((p) => p.features.includes(feature)).sort((x, y) => x.price - y.price)[0];
+  const cheapest = planFor(b, feature);
   // a stored license that no longer unlocks anything = trial or plan already used -> offer Renew, not a new trial
   const trialUsed = !access || access.tier !== "free" || !!getLicense();
   return (
     <div className={`card paywall ${compact ? "compact" : ""}`}>
       <div className="lock"><Icon name="lock" size={22} /></div>
-      <h3>{title ?? FEATURE_NAME[feature] ?? "Paid feature"}</h3>
+      <h3>{title ?? featureName(b, feature)}</h3>
       <p className="muted small">
         {cheapest ? `Included in ${cheapest.name} ($${cheapest.price.toFixed(2)} / ${cheapest.days} days)` : "Included in the paid plans"}
         {b && !trialUsed ? ` · try everything free for ${b.trial_days} days, no payment needed` : ""}
@@ -261,7 +271,7 @@ export function PricingPage() {
         <div className="card plan">
           <div className="pname">Free trial</div>
           <div className="pprice">$0<span> / {b.trial_days} days</span></div>
-          <ul>{Object.values(FEATURE_NAME).map((f) => <li key={f}>✓ {f}</li>)}</ul>
+          <ul>{featureList(b).map((f) => <li key={f.key}>✓ {f.name}</li>)}</ul>
           {access.tier === "free" && !trialUsed
             ? <button className="primary" onClick={async () => setMsg(await startTrial())}>Start free trial</button>
             : <button disabled>{access.tier === "trial" ? "Trial active" : "Trial used"}</button>}
@@ -272,7 +282,7 @@ export function PricingPage() {
             <div className="pname">{p.name}</div>
             <div className="pprice">${p.price.toFixed(2)}<span> / {p.days} days</span></div>
             <div className="muted small">{p.about}</div>
-            <ul>{Object.entries(FEATURE_NAME).map(([k, f]) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? "✓" : "—"} {f}</li>)}</ul>
+            <ul>{featureList(b).map(({ key: k, name: f }) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? "✓" : "—"} {f}</li>)}</ul>
             <button className="primary" disabled={!b.networks.length} onClick={() => setBuy(p)}>{b.networks.length ? `Get ${p.name}` : "Payments not set up yet"}</button>
           </div>
         ))}
