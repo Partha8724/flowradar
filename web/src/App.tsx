@@ -151,6 +151,19 @@ const TITLES: Record<string, string> = {
   admin: "Owner", owner: "Owner",
 };
 
+const DESCRIPTIONS: Record<string, string> = {
+  "": "Live crypto order flow scanner: real-time buying and selling pressure, whale trades and order-book walls for the top Binance coins.",
+  today: "Today's crypto money flow: the coins with the most buying, selling, volume and price change since the daily open.",
+  whales: "Live whale trades and big orders on Binance: large trades, orders placed and pulled, and big-trader longs and shorts.",
+  forex: "Gold, silver and forex live from MT5 next to real exchange order flow for gold.",
+  metals: "Gold, silver and forex live from MT5 next to real exchange order flow for gold.",
+  bot: "AI trading bots tested on the live market with paper money: win rate, accuracy and profit after fees, updated live.",
+  account: "Trade with your own Binance demo account from FlowRadar.",
+  pricing: "FlowRadar plans: Free, Lite and Pro, paid in USDT, with a free trial.",
+  terms: "FlowRadar terms, payments, refunds and privacy policy.",
+  coin: "Live order flow, order-book heatmap, big orders and trades for this coin.",
+};
+
 function NotFound() {
   return (
     <div className="page">
@@ -206,7 +219,9 @@ export default function App() {
   const title = parts[0] === "coin" && parts[2] ? `${parts[2].toUpperCase().replace(/USDT$/, "")} order flow & heatmap` : TITLES[parts[0]] ?? "Page not found";
   useEffect(() => {
     document.title = `${title} · FlowRadar`;
-  }, [title]);
+    const d = DESCRIPTIONS[parts[0]] ?? DESCRIPTIONS[""];
+    document.querySelector('meta[name="description"]')?.setAttribute("content", d);
+  }, [title]); // eslint-disable-line react-hooks/exhaustive-deps
   if (auth === "needed") return <Login />;
   return (
     <div className="app">
