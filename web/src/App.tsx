@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { useLive } from "./store";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { RadarMark } from "./components/Brand";
 import Scanner from "./pages/Scanner";
 import Login from "./pages/Login";
 
@@ -164,6 +165,44 @@ const DESCRIPTIONS: Record<string, string> = {
   coin: "Live order flow, order-book heatmap, big orders and trades for this coin.",
 };
 
+/** Company-style footer: what FlowRadar is, every page, trust facts, live system status. */
+function SiteFooter() {
+  const status = useLive((st) => st.status);
+  const via = useLive((st) => st.via);
+  const ok = status === "live";
+  return (
+    <footer className="sitefoot">
+      <div className="footgrid">
+        <div className="footbrand">
+          <a className="brand" href="#/"><RadarMark size={28} spin={false} /><span>FlowRadar</span></a>
+          <p>Live crypto order flow. See where the money moves - every trade, every second.</p>
+          <span className={`sysstatus ${ok ? "ok" : "bad"}`} role="status">
+            <i aria-hidden /> {ok ? (via === "backup" ? "Live data · backup connection" : "All systems live") : "Reconnecting to live data…"}
+          </span>
+        </div>
+        <nav aria-label="Product">
+          <h3>Product</h3>
+          <a href="#/">Scanner</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/account">Trade</a>
+        </nav>
+        <nav aria-label="Plans">
+          <h3>Plans</h3>
+          <a href="#/pricing">Pricing</a><a href="#/pricing">Free trial</a>
+          <a href="https://github.com/Partha8724/flowradar/releases/download/android-latest/FlowRadar.apk">Android app</a>
+        </nav>
+        <nav aria-label="Trust">
+          <h3>Trust</h3>
+          <a href="#/terms">Terms</a><a href="#/terms">Privacy</a><a href="#/terms">Refunds</a>
+          <a href="https://github.com/Partha8724/flowradar" target="_blank" rel="noreferrer">Open source code</a>
+        </nav>
+      </div>
+      <div className="footlegal">
+        <span>Data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do - not financial advice.</span>
+        <span>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a> · Version {__BUILD__}</span>
+      </div>
+    </footer>
+  );
+}
+
 function NotFound() {
   return (
     <div className="page">
@@ -227,7 +266,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <a className="brand" href="#/">
-          <img src="/icon.svg" alt="" width={24} height={24} />
+          <RadarMark size={26} />
           <span>FlowRadar</span>
         </a>
         <nav>
@@ -257,12 +296,7 @@ export default function App() {
         ))}
       </nav>
       <Toasts />
-      <footer className="foot">
-        Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.
-        {" · "}<a href="#/pricing">Pricing</a>{" · "}<a href="#/terms">Terms &amp; privacy</a>
-        {" · "}Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a>
-        <div className="small" style={{ marginTop: 4 }}>Version {__BUILD__}</div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
