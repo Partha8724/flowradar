@@ -716,3 +716,9 @@ a.t10row:hover { background: var(--surface-2); opacity: 1; }
 .datastate.emptymsg { padding: 4px 0; }
 /* section jump targets land below the sticky top bar */
 section[id], h2[id], h3[id], [id].card { scroll-margin-top: 72px; }
+@media (max-width: 420px) {
+  .mtrow2 { grid-template-columns: 54px 44px 52px 44px 1fr; gap: 6px; }
+  .mtrow2 > :nth-child(6) { display: none; } /* "why it closed" is in the row's tooltip */
+  .t10row { grid-template-columns: 18px minmax(0, 1fr) auto 44px; gap: 8px; }
+  .t10row .dbar { width: 44px; }
+}
