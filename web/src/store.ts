@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { BigOrderEvent, PositionEvent, FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey } from "./types";
 import { onBigOrder, onPosition, onWhale } from "./alerts";
-import { getLicense, getToken, setToken } from "./api";
+import { apiPost, getLicense, getToken, setToken } from "./api";
 
 type Status = "connecting" | "live" | "offline";
 
@@ -23,6 +23,10 @@ interface State {
   scannerLocked: number;
   todayLocked: number;
   lastMessageAt: number;
+  /** "socket" = normal live connection; "backup" = the network blocks live sockets, data comes by polling every 2s */
+  via: "socket" | "backup";
+  /** true once the server told us this visitor's plan (until then `access` is only a placeholder) */
+  accessKnown: boolean;
 }
 
 type FocusListener = (m: FocusMsg | FocusInitMsg) => void;
@@ -51,12 +55,20 @@ export function apiUrl(path: string): string {
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
   state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, problemSoft: false, lastMessageAt: 0,
-    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0 };
+    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
   private wanted: { scanner?: [Market, WindowKey] | null; focus?: [Market, string] | null; metals?: boolean; today?: Market | null } = {};
   private retry = 1000;
+  // backup mode (polling) for networks/browsers that block WebSockets
+  private polling = false;
+  private pollTimer: number | undefined;
+  private pollN = 0;
+  private wsFails = 0;
+  private focusInit = true;
+  private ft = 0;
+  private fs = 0;
 
   private timer: number | undefined;
 
@@ -76,9 +88,9 @@ class LiveStore {
   }
 
   /** Log in with the APP_PASSWORD; returns an error message or null. */
-  async login(password: string): Promise<string | null> {
+  async login(password: string, code = ""): Promise<string | null> {
     try {
-      const r = await fetch(apiUrl("/api/login"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const r = await fetch(apiUrl("/api/login"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password, code }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return j.error || "Login failed";
       setToken(j.token);
@@ -117,17 +129,39 @@ class LiveStore {
       this.retry = Math.min(this.retry * 2, 15000);
       return;
     }
-    const ws = new WebSocket(serverWsUrl());
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(serverWsUrl());
+    } catch {
+      this.startPolling();
+      return;
+    }
     this.ws = ws;
-    this.set({ status: "connecting" });
+    if (!this.polling) this.set({ status: "connecting" });
+    let opened = false;
+    // no live socket after 8 seconds: switch to the backup connection so the page still fills with data
+    const guard = window.setTimeout(() => {
+      if (!opened && this.ws === ws) this.startPolling();
+    }, 8000);
     ws.onopen = () => {
+      opened = true;
+      window.clearTimeout(guard);
       this.retry = 1000;
-      this.set({ status: "live" });
+      this.wsFails = 0;
+      this.stopPolling();
+      this.set({ status: "live", via: "socket" });
       this.resubscribe();
     };
     ws.onclose = () => {
+      window.clearTimeout(guard);
       if (this.ws !== ws) return; // an older connection we replaced on purpose
       this.ws = null;
+      if (!opened && ++this.wsFails >= 2) this.startPolling();
+      if (this.polling) {
+        // keep data flowing by polling; try the live socket again now and then
+        this.timer = window.setTimeout(() => this.connect(), 60000);
+        return;
+      }
       this.set({ status: "offline" });
       if (this.state.auth === "needed") return;
       this.timer = window.setTimeout(() => this.connect(), this.retry);
@@ -140,7 +174,7 @@ class LiveStore {
     const now = Date.now();
     switch (m.type) {
       case "access":
-        this.set({ access: { tier: m.tier, features: m.features, exp: m.exp, id: m.id }, lastMessageAt: now });
+        this.set({ access: { tier: m.tier, features: m.features, exp: m.exp, id: m.id }, accessKnown: true, lastMessageAt: now });
         break;
       case "hello":
         this.set({ markets: m.markets, problem: m.problem ?? null, problemSoft: !!m.soft, lastMessageAt: now });
@@ -201,7 +235,70 @@ class LiveStore {
     }
   }
 
+  private startPolling() {
+    if (this.polling) return;
+    this.polling = true;
+    this.focusInit = true;
+    this.pollN = 0;
+    this.set({ via: "backup" });
+    this.pollLoop();
+  }
+
+  private stopPolling() {
+    this.polling = false;
+    window.clearTimeout(this.pollTimer);
+  }
+
+  private async pollLoop() {
+    if (!this.polling) return;
+    const w = this.wanted;
+    const first = this.pollN === 0;
+    try {
+      const r = await apiPost<{ messages: any[]; ft: number; fs: number }>("/api/poll", {
+        hello: first || this.pollN % 15 === 0,
+        scanner: w.scanner ?? null, today: w.today ?? null, metals: !!w.metals,
+        events: first || this.pollN % 3 === 0,
+        focus: w.focus ?? null, focus_init: this.focusInit, ft: this.ft, fs: this.fs,
+      });
+      if (!this.polling) return;
+      this.pollN++;
+      if (w.focus) {
+        this.focusInit = false;
+        this.ft = r.ft;
+        this.fs = r.fs;
+      }
+      for (const m of r.messages) this.onMessage(m);
+      if (this.state.status !== "live") this.set({ status: "live" });
+    } catch {
+      if (this.polling) this.set({ status: "offline" });
+    }
+    const hidden = typeof document !== "undefined" && document.visibilityState !== "visible";
+    this.pollTimer = window.setTimeout(() => this.pollLoop(), hidden ? 10000 : 2000);
+  }
+
+  /** Retry button: drop the current connection and start fresh. */
+  reconnect() {
+    this.retry = 1000;
+    window.clearTimeout(this.timer);
+    if (this.polling) this.pollSoon();
+    const old = this.ws;
+    this.ws = null;
+    old?.close();
+    this.connect();
+  }
+
+  /** Ask for fresh data now (after the page changes what it watches). */
+  private pollSoon() {
+    if (!this.polling) return;
+    window.clearTimeout(this.pollTimer);
+    this.pollTimer = window.setTimeout(() => this.pollLoop(), 50);
+  }
+
   private send(obj: unknown) {
+    if (this.polling && !(this.ws && this.ws.readyState === WebSocket.OPEN)) {
+      this.pollSoon();
+      return;
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
   }
 
@@ -220,6 +317,9 @@ class LiveStore {
 
   watchFocus(market: Market | null, symbol?: string) {
     this.wanted.focus = market && symbol ? [market, symbol] : null;
+    this.focusInit = true;
+    this.ft = 0;
+    this.fs = 0;
     this.send({ op: "focus", market, symbol: symbol ?? null });
   }
 

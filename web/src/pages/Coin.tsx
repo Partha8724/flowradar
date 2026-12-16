@@ -12,6 +12,7 @@ import { pct, price, qty, time, usd } from "../format";
 import { FlashNum } from "../components/Flash";
 import CoinIcon from "../components/CoinIcon";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
+import Waiting from "../components/Waiting";
 
 const RANGES = [0.1, 0.25, 0.5, 1, 2, 5];
 const WINDOWS: WindowKey[] = ["1m", "5m", "15m", "1h"];
@@ -158,7 +159,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
         <section className="card">
           <div className="row between">
             <h3>Order book</h3>
-            <select value={groupMul} onChange={(e) => setGroupMul(Number(e.target.value))} title="Group price levels">
+            <select aria-label="Group price levels" value={groupMul} onChange={(e) => setGroupMul(Number(e.target.value))} title="Group price levels">
               {[1, 10, 100, 1000].map((m) => (
                 <option key={m} value={m}>Group ×{m}</option>
               ))}
@@ -203,7 +204,7 @@ function Ladder({ d, groupMul }: { d: SymbolDetail | null; groupMul: number }) {
     const max = Math.max(...bids.map(([p, q]) => p * q), ...asks.map(([p, q]) => p * q), 1);
     return { bids, asks, max };
   }, [d, groupMul]);
-  if (!d) return <div className="muted small">Loading…</div>;
+  if (!d) return <Waiting />;
   if (!data) {
     const s = d.book_summary;
     return (

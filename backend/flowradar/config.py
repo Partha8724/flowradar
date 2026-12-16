@@ -108,6 +108,13 @@ class Settings:
 
     # --- login (protects the whole site + trading) ---
     app_password: str = field(default_factory=lambda: _env("APP_PASSWORD", ""))
+    # optional 2-step login for the owner: base32 key from an authenticator app (Google Authenticator, Authy...)
+    # bot results survive restarts: private GitHub gist backup (token with "gists" permission only) + keep-awake ping
+    backup_github_token: str = field(default_factory=lambda: _env("BACKUP_GITHUB_TOKEN", ""))
+    backup_gist_id: str = field(default_factory=lambda: _env("BACKUP_GIST_ID", ""))
+    keep_awake: bool = field(default_factory=lambda: _env("KEEP_AWAKE", "1") == "1")
+    contact_email: str = field(default_factory=lambda: _env("CONTACT_EMAIL", ""))
+    owner_totp_secret: str = field(default_factory=lambda: _env("OWNER_TOTP_SECRET", ""))
     session_hours: int = field(default_factory=lambda: _env_int("SESSION_HOURS", 168))
     # 1 = anyone can VIEW FlowRadar without a password; trading still needs APP_PASSWORD
     public_view: bool = field(default_factory=lambda: _env("PUBLIC_VIEW", "0") == "1")

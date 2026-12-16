@@ -689,7 +689,26 @@ a.t10row:hover { background: var(--surface-2); opacity: 1; }
 
 /* ---------- arena scoreboard ---------- */
 .scoreboard { margin: 4px 0 16px; }
+.scoreboard .mo { display: none; }
 .scoreboard .wr { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .scoreboard .wr i { width: 54px; height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; display: inline-block; }
 .scoreboard .wr i b { display: block; height: 100%; background: var(--text-2); border-radius: 4px; }
 .scoreboard .totalrow td { border-top: 1px solid var(--hair-2); background: var(--surface-2); }
+
+.waitlate { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text-2); padding: 10px 12px; border: 1px solid var(--hair-2); border-radius: var(--r-md); background: var(--surface-2); }
+.twostep { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.twostep img { border-radius: 8px; background: #fff; }
+.twostep ol { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 520px; }
+.twostep code { background: var(--surface-3); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+.planbadge.ended { color: var(--warn); border-color: rgba(243, 193, 58, 0.35); background: var(--surface-2); }
+.termsnav { display: flex; gap: 16px; margin: -6px 0 14px; }
+@media (max-width: 720px) {
+  .bottabs { padding-bottom: 0; }
+  .scoreboard .hm { display: none; }
+  .scoreboard .wr i { display: none; }
+  .scoreboard td, .scoreboard th { padding: 8px 7px; font-size: 12px; }
+  .scoreboard td:first-child { white-space: normal; min-width: 0; max-width: 118px; }
+  .scoreboard td:first-child .rankcell { display: none; }
+  .scoreboard .mo { display: block; color: var(--text-3); font-size: 11px; font-weight: 400; }
+  .termsnav { flex-wrap: wrap; }
+}

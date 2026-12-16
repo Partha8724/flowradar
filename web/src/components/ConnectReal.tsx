@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost, getAccount, setAccount } from "../api";
 import { usd } from "../format";
-import Login from "../pages/Login";
 import { TERMS_VERSION, TermsText } from "../pages/Terms";
 import { useAccount } from "./ConnectBinance";
 
@@ -63,9 +62,8 @@ export default function ConnectReal() {
   if (info.real_keys === "owner" && !info.owner_logged_in) {
     return (
       <section className="card connect">
-        <h3>Real money: owner only</h3>
-        <p className="muted small">On this server only the owner can connect a real-money key. Log in with the owner password first.</p>
-        <div className="loginwrap inline" style={{ minHeight: 0 }}><Login compact /></div>
+        <h3>Real-money trading isn't open to visitors</h3>
+        <p className="muted small">On this site you can trade with Binance demo money (Demo tab) and watch every bot for free. Real-money trading is turned off for visitors.</p>
       </section>
     );
   }

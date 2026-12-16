@@ -53,7 +53,7 @@ const NAV: [string, string, string][] = [
 import { apiUrl, live } from "./store";
 import { getToken } from "./api";
 import { AlertBell, Toasts } from "./components/AlertCenter";
-import { AdminPage, PlanBadge, PricingPage } from "./components/Billing";
+import { AdminPage, PlanBadge, PricingPage, useBilling } from "./components/Billing";
 import type { Market } from "./types";
 
 function useHash(): string {
@@ -71,11 +71,34 @@ function useHash(): string {
 
 function StatusDot() {
   const status = useLive((s) => s.status);
+  const via = useLive((s) => s.via);
   const label = status === "live" ? "Live" : status === "connecting" ? "Connecting" : "Reconnecting";
   return (
-    <span className={`status status-${status}`} title="Connection to the FlowRadar server">
+    <span className={`status status-${status}`}
+      title={via === "backup" ? "Live via backup connection (your network blocks live sockets) - updates every 2 seconds" : "Connection to the FlowRadar server"}>
       <i /> {label}
     </span>
+  );
+}
+
+/** Shown when the connection has been down for a while, so nobody stares at an empty page. */
+function OfflineBanner() {
+  const status = useLive((s) => s.status);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    if (status === "live") {
+      setLong(false);
+      return;
+    }
+    const t = window.setTimeout(() => setLong(true), 15000);
+    return () => window.clearTimeout(t);
+  }, [status]);
+  if (!long || status === "live") return null;
+  return (
+    <div className="softbanner">
+      <span>Live data is offline right now. FlowRadar keeps retrying by itself (a sleeping free server can take up to a minute to wake up).</span>
+      <button className="small" onClick={() => live.reconnect()}>Retry now</button>
+    </div>
   );
 }
 
@@ -116,8 +139,27 @@ function LogoutButton() {
   return <button className="small" onClick={() => live.logout()} title="Log out">Log out</button>;
 }
 
+const TITLES: Record<string, string> = {
+  "": "Live order flow scanner", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy",
+  admin: "Owner", owner: "Owner",
+};
+
+function NotFound() {
+  return (
+    <div className="page">
+      <div className="empty" style={{ maxWidth: 520, margin: "40px auto" }}>
+        <h2 style={{ marginBottom: 8 }}>Page not found</h2>
+        <p className="muted">This address doesn't exist on FlowRadar.</p>
+        <p><a href="#/">Go to the scanner</a> · <a href="#/today">Today</a> · <a href="#/bot/arena">AI bots</a></p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const hash = useHash();
+  const billing = useBilling();
   const auth = useLive((s) => s.auth);
   const parts = hash.replace(/^#\/?/, "").split("/");
   let page: JSX.Element;
@@ -128,7 +170,7 @@ export default function App() {
   } else if (parts[0] === "pricing") {
     page = <PricingPage />;
     active = "";
-  } else if (parts[0] === "admin") {
+  } else if (parts[0] === "admin" || parts[0] === "owner") {
     page = <AdminPage />;
     active = "";
   } else if (parts[0] === "terms") {
@@ -149,9 +191,16 @@ export default function App() {
   } else if (parts[0] === "metals" || parts[0] === "forex") {
     page = <Metals />;
     active = "metals";
-  } else {
+  } else if ((parts[0] === "" || parts[0] === "scanner") && ["/", "/index.html"].includes(location.pathname)) {
     page = <Scanner />;
+  } else {
+    page = <NotFound />;
+    active = "";
   }
+  const title = parts[0] === "coin" && parts[2] ? `${parts[2].toUpperCase().replace(/USDT$/, "")} order flow & heatmap` : TITLES[parts[0]] ?? "Page not found";
+  useEffect(() => {
+    document.title = `${title} · FlowRadar`;
+  }, [title]);
   if (auth === "needed") return <Login />;
   return (
     <div className="app">
@@ -164,6 +213,7 @@ export default function App() {
           {NAV.map(([k, href, label]) => (
             <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
           ))}
+          {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}
         </nav>
         <div className="right">
           <PlanBadge />
@@ -173,6 +223,7 @@ export default function App() {
         </div>
       </header>
       <ProblemBanner />
+      <OfflineBanner />
       <main>
         <Suspense fallback={<PageSkeleton />}>{page}</Suspense>
       </main>
@@ -187,7 +238,7 @@ export default function App() {
       <Toasts />
       <footer className="foot">
         Live data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do — not financial advice.
-        {" · "}<a href="#/pricing">Pricing</a>{" · "}<a href="#/terms">Terms &amp; Conditions</a>
+        {" · "}<a href="#/pricing">Pricing</a>{" · "}<a href="#/terms">Terms &amp; privacy</a>
         {" · "}Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a>
         <div className="small" style={{ marginTop: 4 }}>Version {__BUILD__}</div>
       </footer>

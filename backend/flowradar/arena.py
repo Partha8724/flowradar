@@ -710,7 +710,8 @@ class Arena:
                 "curve": st.curve[-120:], "score": round(score, 3),
                 "signals_now": {sym: {"side": g.side, "strength": round(g.strength, 2), "why": g.reason} for sym, g in self.live.get(s.key, {}).items()},
             })
-        out.sort(key=lambda r: r["score"], reverse=True)
+        # bots that have traded are ranked by results; bots with no trades yet go to the bottom ("not enough data")
+        out.sort(key=lambda r: (r["trades"] > 0, r["score"]), reverse=True)
         for i, r in enumerate(out):
             r["rank"] = i + 1
         return out

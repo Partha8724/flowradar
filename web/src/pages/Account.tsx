@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
 import { ModeBanner, useTradeStatus } from "../components/TradePanel";
-import Login from "./Login";
 import ConnectBinance from "../components/ConnectBinance";
 import ConnectReal from "../components/ConnectReal";
 import { getTradeMode, setTradeMode, type AccountKind } from "../api";
@@ -86,15 +85,17 @@ export default function Account() {
         <div className="pagehead">
           <div>
             <h1>Trade</h1>
-            <p>Connect your own Binance demo account to trade and run the AI bot - no password needed.</p>
+            <p>Connect your own Binance demo account with an API key to trade and run the AI bot. You never type your Binance password here.</p>
           </div>
           {switcher}
         </div>
         <ConnectBinance />
-        <details className="card ownerbox">
-          <summary>Server owner? Use the keys from the server's .env instead</summary>
-          {st === "login" ? <div className="loginwrap inline" style={{ minHeight: 0, paddingTop: 12 }}><Login compact /></div> : <OwnerGuide problem={st.problem} />}
-        </details>
+        {st !== "login" && (
+          <details className="card ownerbox">
+            <summary>Server owner: use the keys from the server's .env instead</summary>
+            <OwnerGuide problem={st.problem} />
+          </details>
+        )}
       </div>
     );
   }

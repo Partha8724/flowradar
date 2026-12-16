@@ -99,7 +99,7 @@ export default function ConnectBinance({ compact = false }: { compact?: boolean 
           <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="shown once when you create the key" autoComplete="off" spellCheck={false} />
         </label>
         <label className="tfield"><span>Name (optional)</span>
-          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Partha demo" maxLength={40} />
+          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. My demo" maxLength={40} />
         </label>
         {err && <div className="down small">{err}</div>}
         <button className="primary" disabled={busy || key.trim().length < 16 || secret.trim().length < 16} onClick={submit}>

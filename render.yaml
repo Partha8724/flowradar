@@ -51,5 +51,13 @@ services:
         sync: false
       - key: USDT_BEP20_ADDRESS     # optional: YOUR BNB Smart Chain address (USDT BEP20)
         sync: false
+      - key: CONTACT_EMAIL         # shown on the Terms page (or set it on the owner page)
+        sync: false
+      - key: OWNER_TOTP_SECRET     # optional 2-step owner login: make it on the owner page
+        sync: false
+      - key: BACKUP_GITHUB_TOKEN   # optional: GitHub token with only "Gists" permission - keeps bot results after restarts
+        sync: false
+      - key: KEEP_AWAKE            # FlowRadar visits itself every 10 min so the free server doesn't fall asleep
+        value: "1"
       - key: TRADING_ENABLED
         value: "0"

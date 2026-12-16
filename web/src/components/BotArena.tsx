@@ -62,14 +62,14 @@ function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null })
         <thead>
           <tr>
             <th className="left">Bot</th>
-            <th title="Closed trades on the live market">Trades</th>
+            <th className="hm" title="Closed trades on the live market">Trades</th>
             <th title="Trades that made money after fees">Win rate</th>
             <th title="Trades where price moved the way the bot predicted">Accuracy</th>
-            <th title="Win rate of the last 50 trades">Last 50</th>
+            <th className="hm" title="Win rate of the last 50 trades">Last 50</th>
             <th title="Total profit after fees, % of each trade added up">Profit</th>
-            <th title="Average profit per trade after fees">Per trade</th>
-            <th title="Money won ÷ money lost. Above 1 = makes money">Profit factor</th>
-            <th className="left">Verdict</th>
+            <th className="hm" title="Average profit per trade after fees">Per trade</th>
+            <th className="hm" title="Money won ÷ money lost. Above 1 = makes money">Profit factor</th>
+            <th className="left hm">Verdict</th>
           </tr>
         </thead>
         <tbody>
@@ -77,31 +77,31 @@ function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null })
             const [v, cls] = verdict(r);
             return (
               <tr key={r.key} style={{ cursor: "default" }}>
-                <td className="left"><span className="row" style={{ gap: 8 }}><span className="rankcell">{r.rank}</span><b>{r.name}</b>{best === r.key && <span className="pill">Best</span>}</span></td>
-                <td className="num">{r.trades}</td>
+                <td className="left"><span className="row" style={{ gap: 8 }}><span className="rankcell">{r.rank}</span><span><b>{r.name}</b><span className="mo sub"> {r.trades} trades</span></span>{best === r.key && <span className="pill">Best</span>}</span></td>
+                <td className="num hm">{r.trades}</td>
                 <td className="num">
-                  <div className="wr"><span className={r.win_rate === null ? "" : r.win_rate >= 0.5 ? "up" : "down"}>{pctv(r.win_rate)}</span>
+                  <div className="wr"><span className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{pctv(r.win_rate)}</span>
                     <i><b style={{ width: `${(r.win_rate ?? 0) * 100}%` }} /></i></div>
                 </td>
                 <td className="num">{pctv(r.accuracy)}</td>
-                <td className="num">{pctv(r.recent_win_rate)}</td>
+                <td className="num hm">{pctv(r.recent_win_rate)}</td>
                 <td className={`num ${r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : "muted"}`}>{r.trades ? bps(r.pnl_bps) : "—"}</td>
-                <td className={`num ${(r.avg_bps ?? 0) > 0 ? "up" : (r.avg_bps ?? 0) < 0 ? "down" : "muted"}`}>{bps(r.avg_bps)}</td>
-                <td className="num">{r.profit_factor ?? "—"}</td>
-                <td className={`left ${cls}`}>{v}</td>
+                <td className={`num hm ${(r.avg_bps ?? 0) > 0 ? "up" : (r.avg_bps ?? 0) < 0 ? "down" : "muted"}`}>{bps(r.avg_bps)}</td>
+                <td className="num hm">{r.profit_factor ?? "—"}</td>
+                <td className={`left hm ${cls}`}>{v}</td>
               </tr>
             );
           })}
           <tr className="totalrow" style={{ cursor: "default" }}>
-            <td className="left"><b>All bots</b></td>
-            <td className="num">{tot.n}</td>
+            <td className="left"><b>All bots</b><span className="mo sub"> {tot.n} trades</span></td>
+            <td className="num hm">{tot.n}</td>
             <td className="num">{tot.n ? pctv(tot.w / tot.n) : "—"}</td>
             <td className="num muted">—</td>
-            <td className="num muted">—</td>
+            <td className="num muted hm">—</td>
             <td className={`num ${tot.p > 0 ? "up" : tot.p < 0 ? "down" : "muted"}`}>{tot.n ? bps(tot.p) : "—"}</td>
-            <td className="num">{tot.n ? bps(tot.p / tot.n) : "—"}</td>
-            <td className="num muted">—</td>
-            <td className="left muted">Live, updates every 3s</td>
+            <td className="num hm">{tot.n ? bps(tot.p / tot.n) : "—"}</td>
+            <td className="num muted hm">—</td>
+            <td className="left muted hm">Live, updates every 3s</td>
           </tr>
         </tbody>
       </table>
@@ -142,7 +142,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
               <h3 className="botname">{r.name}{isBest && <span className="bestpill">BEST</span>}</h3>
               <div className="muted small about">{r.about}</div>
               <div className="bignums">
-                <div><span className="muted small">Win rate</span><b className={(r.win_rate ?? 0) >= 0.5 ? "up" : r.win_rate === null ? "" : "down"}>{pctv(r.win_rate)}</b></div>
+                <div><span className="muted small">Win rate</span><b className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{pctv(r.win_rate)}</b></div>
                 <div><span className="muted small">Profit</span><b className={r.trades === 0 ? "" : r.pnl_bps >= 0 ? "up" : "down"}>{r.trades ? bps(r.pnl_bps) : "—"}</b></div>
                 <div><span className="muted small">Trades</span><b>{r.trades}</b></div>
               </div>

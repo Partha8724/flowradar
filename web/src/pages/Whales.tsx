@@ -7,13 +7,14 @@ import { POSITION_LABEL } from "../alerts";
 import { Paywall, useCan } from "../components/Billing";
 import { apiGet } from "../api";
 import { useEffect } from "react";
+import { useHashTab } from "../hashTab";
 
 const MINS = [0, 100_000, 250_000, 500_000, 1_000_000];
 
 export default function Whales() {
   const whales = useLive((s) => s.whales);
   const bigorders = useLive((s) => s.bigorders);
-  const [tab, setTab] = useState<"trades" | "orders" | "positions">(() => (location.hash.includes("positions") ? "positions" : "trades"));
+  const [tab, setTab] = useHashTab(["trades", "orders", "positions"] as const, () => "trades");
   const positions = useLive((s) => s.positions);
   const canData = useCan("data");
   const canPos = useCan("positions");
@@ -66,12 +67,12 @@ export default function Whales() {
             <button key={s} className={side === s ? "on" : ""} onClick={() => setSide(s)}>{s === "all" ? "Both" : s === "BUY" ? "Buys" : "Sells"}</button>
           ))}
         </div>
-        <select value={min} onChange={(e) => setMin(Number(e.target.value))}>
+        <select aria-label="Minimum size" value={min} onChange={(e) => setMin(Number(e.target.value))}>
           {MINS.map((m) => (
             <option key={m} value={m}>{m ? `≥ ${usd(m)}` : "Any size"}</option>
           ))}
         </select>
-        <input className="search" placeholder="Search coin…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" type="search" aria-label="Search coin" placeholder="Search coin…" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="muted small">
           Last 15 min (filtered): <b className="up">{usd(sum.b)}</b> whale buys / <b className="down">{usd(sum.s)}</b> whale sells
         </span>

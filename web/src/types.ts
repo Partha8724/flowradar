@@ -172,7 +172,7 @@ export interface MT5View {
 
 export interface MetalsPair {
   mt5: string;
-  binance: string;
+  binance: string; market?: "spot" | "futures";
   binance_price?: number;
   binance_flow?: Record<WindowKey, WindowStats>;
   binance_book?: BookSummary;

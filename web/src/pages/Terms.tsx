@@ -1,3 +1,4 @@
+import { type Billing, useBilling } from "../components/Billing";
 export const TERMS_VERSION = "2026-12-15"; // must match TERMS_VERSION in backend/flowradar/server.py
 
 /** Terms & Conditions for real-money trading. Shown in full on #/terms and inside the connect form. */
@@ -82,16 +83,87 @@ export function TermsText() {
   );
 }
 
+/** Paid plans, free trial, license keys and refunds. */
+function PlansTerms({ b }: { b: Billing | null }) {
+  const days = b?.plans[0]?.days ?? 30;
+  return (
+    <div className="terms">
+      <h4>1. What you buy</h4>
+      <p>
+        A plan (for example {b?.plans.map((p) => `${p.name} ${p.price.toFixed(2)} USDT`).join(" or ") || "Lite or Pro"}) gives you access to
+        the data and software features listed on the Pricing page for {days} days. It is a software subscription, not
+        investment advice, not a trading signal service and not a promise of profit. Plans do not renew by themselves: nothing
+        is ever charged automatically.
+      </p>
+      <h4>2. Paying with USDT</h4>
+      <ul>
+        <li>You pay in USDT on the network you pick (Tron TRC20 or BNB Smart Chain BEP20), to the address shown at checkout.</li>
+        <li>Send the <b>exact amount</b> shown, including the decimals. That is how your payment is recognised. Your plan starts automatically once the payment is confirmed on the blockchain, usually within a few minutes.</li>
+        <li>Each checkout amount is valid for 1 hour. Network fees are paid by you. Sending the wrong coin or using the wrong network can lose the money, and blockchain payments cannot be reversed by us.</li>
+        <li>If you paid but your plan did not start, contact us with the transaction link and we will check it by hand.</li>
+      </ul>
+      <h4>3. Free trial</h4>
+      <p>One free trial of {b?.trial_days ?? 3} days per person/device/network, no payment needed. Creating many trials is not allowed and may be blocked.</p>
+      <h4>4. License key</h4>
+      <ul>
+        <li>After a trial or payment your browser stores a license key. Save it from the Pricing page: it is how you restore your plan on another device or after clearing the browser.</li>
+        <li>The key is for your own use. Keys that are shared or resold can be disabled.</li>
+      </ul>
+      <h4>5. Refunds</h4>
+      <p>
+        Because access starts immediately, payments are generally not refundable. We refund (in USDT, to an address you give us)
+        when you paid twice for the same plan, paid more than the amount shown, or when the service was unavailable for most of
+        your paid period. Write to us within 7 days of the payment.
+      </p>
+      <h4>6. Changes and availability</h4>
+      <p>Prices and features can change for future purchases; a plan you already paid for keeps what it included until it ends. The service may be unavailable at times (see the trading terms below).</p>
+    </div>
+  );
+}
+
+function Privacy() {
+  return (
+    <div className="terms">
+      <h4>What we store, and why</h4>
+      <ul>
+        <li><b>No account, no name, no email needed</b> to use FlowRadar or to buy a plan.</li>
+        <li><b>License key</b>: kept in your own browser (local storage) so the site knows your plan.</li>
+        <li><b>Binance API keys</b> (only if you connect one): the secret is stored <b>encrypted</b> on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.</li>
+        <li><b>IP address</b>: used for a short time, in memory, to stop abuse (too many wrong passwords, too many free trials). It is not sold or shared.</li>
+        <li><b>Payments</b> are on a public blockchain; we see the paying address, amount and time, as anyone can.</li>
+        <li>No advertising trackers and no selling of data. Live market data comes from Binance's public feeds.</li>
+      </ul>
+      <p>To have your data removed, disconnect your API key on the Trade page and clear this site's data in your browser, or contact us.</p>
+    </div>
+  );
+}
+
 export default function Terms() {
+  const b = useBilling();
   return (
     <div className="page">
       <div className="pagehead">
         <div>
-          <h1>Terms &amp; Conditions</h1>
-          <p>For connecting a real-money Binance API key and placing real orders.</p>
+          <h1>Terms, payments &amp; privacy</h1>
+          <p>
+            Questions, payments or refunds:{" "}
+            {b?.contact ? <a href={`mailto:${b.contact}`}>{b.contact}</a> : <span className="muted">contact address coming soon</span>}
+          </p>
         </div>
       </div>
-      <section className="card" style={{ maxWidth: 860 }}>
+      <nav className="termsnav small"><a href="#plans" onClick={(e) => { e.preventDefault(); document.getElementById("plans")?.scrollIntoView({ behavior: "smooth" }); }}>Plans &amp; payments</a>
+        <a href="#privacy" onClick={(e) => { e.preventDefault(); document.getElementById("privacy")?.scrollIntoView({ behavior: "smooth" }); }}>Privacy</a>
+        <a href="#trading" onClick={(e) => { e.preventDefault(); document.getElementById("trading")?.scrollIntoView({ behavior: "smooth" }); }}>Real-money trading</a></nav>
+      <section className="card" id="plans" style={{ maxWidth: 860, marginBottom: 14 }}>
+        <h2 style={{ marginBottom: 6 }}>Paid plans, free trial &amp; refunds</h2>
+        <PlansTerms b={b} />
+      </section>
+      <section className="card" id="privacy" style={{ maxWidth: 860, marginBottom: 14 }}>
+        <h2 style={{ marginBottom: 6 }}>Privacy policy</h2>
+        <Privacy />
+      </section>
+      <section className="card" id="trading" style={{ maxWidth: 860 }}>
+        <h2 style={{ marginBottom: 6 }}>Real-money trading terms</h2>
         <TermsText />
       </section>
     </div>

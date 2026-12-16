@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { apiGet, apiPost, getLicense, setLicense } from "../api";
-import { useLive } from "../store";
+import { apiGet, apiPost, getLicense, getToken, setLicense } from "../api";
+import { apiUrl, useLive } from "../store";
 import { Icon } from "./Icon";
+import Login from "../pages/Login";
 
 export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
 export interface Network { key: string; name: string; address: string; fee: string }
 export interface Billing {
-  enabled: boolean; trial_days: number; free_coins: string[]; plans: Plan[]; networks: Network[];
+  enabled: boolean; trial_days: number; free_coins: string[]; plans: Plan[]; networks: Network[]; contact?: string;
   access: { tier: string; features: string[]; exp: number; id: string };
 }
 
@@ -47,8 +48,17 @@ export const FEATURE_NAME: Record<string, string> = {
 
 /** What this visitor can use (everything when subscriptions are off). */
 export function useCan(feature: string): boolean {
-  const access = useLive((s) => s.access);
+  const access = useAccess();
+  if (!access) return true; // not known yet: the server still decides what is sent
   return access.tier === "owner" || access.features.includes(feature);
+}
+
+/** The visitor's plan: from the live connection when it has spoken, else from the billing check (works without live data). */
+export function useAccess(): Billing["access"] | null {
+  const b = useBilling();
+  const live = useLive((s) => s.access);
+  const known = useLive((s) => s.accessKnown);
+  return known ? live : b?.access ?? null;
 }
 
 function left(ms: number): string {
@@ -72,20 +82,26 @@ export async function startTrial(): Promise<string | null> {
 /** Small plan chip in the top bar. */
 export function PlanBadge() {
   const b = useBilling();
-  const access = useLive((s) => s.access);
-  if (!b?.enabled || access.tier === "owner") return null;
-  if (access.tier === "free") return <a className="planbadge free" href="#/pricing"><Icon name="spark" /> Free trial</a>;
+  const access = useAccess();
+  if (!b?.enabled || !access || access.tier === "owner") return null;
+  if (access.tier === "free") {
+    return getLicense()
+      ? <a className="planbadge ended" href="#/pricing" title="Your plan has ended">Plan ended · Renew</a>
+      : <a className="planbadge free" href="#/pricing"><Icon name="spark" /> Free trial</a>;
+  }
   const label = access.tier === "trial" ? "Trial" : access.tier === "lite" ? "Lite" : "Pro";
-  return <a className={`planbadge ${access.tier}`} href="#/pricing" title="Your plan">{label} · {left(access.exp * 1000)}</a>;
+  const ended = access.exp * 1000 <= Date.now();
+  return <a className={`planbadge ${ended ? "ended" : access.tier}`} href="#/pricing" title="Your plan">{label} · {left(access.exp * 1000)}</a>;
 }
 
 /** Shown instead of a paid feature. */
 export function Paywall({ feature, title, compact = false }: { feature: string; title?: string; compact?: boolean }) {
   const b = useBilling();
-  const access = useLive((s) => s.access);
+  const access = useAccess();
   const [msg, setMsg] = useState<string | null>(null);
   const cheapest = b?.plans.filter((p) => p.features.includes(feature)).sort((x, y) => x.price - y.price)[0];
-  const trialUsed = access.tier === "free" && !!getLicense();
+  // a stored license that no longer unlocks anything = trial or plan already used -> offer Renew, not a new trial
+  const trialUsed = !access || access.tier !== "free" || !!getLicense();
   return (
     <div className={`card paywall ${compact ? "compact" : ""}`}>
       <div className="lock"><Icon name="lock" size={22} /></div>
@@ -100,7 +116,7 @@ export function Paywall({ feature, title, compact = false }: { feature: string; 
             Start {b.trial_days}-day free trial
           </button>
         )}
-        <a className="primary linkbtn ghost" href="#/pricing">See plans</a>
+        <a className={`primary linkbtn ${trialUsed ? "" : "ghost"}`} href="#/pricing">{trialUsed && getLicense() ? "Renew your plan" : "See plans"}</a>
       </div>
       {msg && <div className="down small" style={{ marginTop: 8 }}>{msg}</div>}
     </div>
@@ -218,7 +234,8 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
 /** #/pricing */
 export function PricingPage() {
   const b = useBilling();
-  const access = useLive((s) => s.access);
+  const acc = useAccess();
+  const access = acc ?? { tier: "free", features: [], exp: 0, id: "" };
   const [buy, setBuy] = useState<Plan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [key, setKey] = useState("");
@@ -286,7 +303,7 @@ export function PricingPage() {
 interface BizSettings {
   enabled: boolean; trc20: string; bep20: string; binance_key: string;
   binance_info: { read_only?: boolean; ip_restricted?: boolean; checked?: number };
-  plans: Record<string, { price: number; days: number }>; trial_days: number; free_coins: string[]; ephemeral_disk: boolean;
+  plans: Record<string, { price: number; days: number }>; trial_days: number; free_coins: string[]; ephemeral_disk: boolean; contact: string;
 }
 
 function PaymentSettings({ onSaved }: { onSaved: () => void }) {
@@ -302,7 +319,7 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
     setMsg(null);
     try {
       const j = await apiPost<BizSettings & { ok: boolean; error?: string }>("/api/billing/settings", {
-        enabled: s.enabled, trc20: s.trc20, bep20: s.bep20, plans: s.plans, trial_days: s.trial_days, free_coins: s.free_coins, ...extra,
+        enabled: s.enabled, trc20: s.trc20, bep20: s.bep20, plans: s.plans, trial_days: s.trial_days, free_coins: s.free_coins, contact: s.contact, ...extra,
       });
       if (!j.ok) throw new Error(j.error);
       setS(j);
@@ -371,10 +388,52 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
           <input value={s.free_coins.map((c) => c.replace(/USDT$/, "")).join(", ")} onChange={(e) => setS({ ...s, free_coins: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) })} />
         </label>
       </div>
+      <h4>4. Contact email (shown in the Terms page)</h4>
+      <label className="tfield"><span>Where customers can reach you about payments and refunds</span>
+        <input type="email" value={s.contact ?? ""} onChange={(e) => setS({ ...s, contact: e.target.value.trim() })} placeholder="support@yoursite.com" />
+      </label>
       {msg && <div className={`small ${msg.ok ? "up" : "down"}`}>{msg.text}</div>}
       <button className="primary" disabled={busy} onClick={() => save(bk && bs ? { binance_key: bk, binance_secret: bs } : {})}>
         {busy ? (bk ? "Checking the Binance key…" : "Saving…") : "Save settings"}
       </button>
+    </section>
+  );
+}
+
+/** Helps the owner turn on 2-step login: makes a key, shows it as a QR code for an authenticator app. */
+function TwoStep() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [key, setKey] = useState("");
+  const [qr, setQr] = useState("");
+  useEffect(() => { fetch(apiUrl("/api/auth")).then((r) => r.json()).then((a) => setOn(!!a.code)).catch(() => undefined); }, []);
+  const make = async () => {
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const b = crypto.getRandomValues(new Uint8Array(20));
+    const k = Array.from(b, (x) => A[x % 32]).join("");
+    setKey(k);
+    const QRCode = (await import("qrcode")).default;
+    setQr(await QRCode.toDataURL(`otpauth://totp/FlowRadar:owner?secret=${k}&issuer=FlowRadar`, { margin: 1, width: 180 }));
+  };
+  return (
+    <section className="card trade" style={{ marginTop: 14 }}>
+      <h3>2-step owner login {on ? <span className="pill up">ON</span> : <span className="pill">OFF</span>}</h3>
+      <p className="muted small">
+        {on
+          ? "Owner login asks for your password AND a 6-digit code from your phone. Wrong tries lock the login for 15 minutes."
+          : "Add a second lock: besides the password, owner login will ask for a 6-digit code from an app on your phone (Google Authenticator, Authy, Microsoft Authenticator)."}
+      </p>
+      {!on && !key && <button onClick={make}>Set up 2-step login</button>}
+      {key && (
+        <div className="twostep">
+          {qr && <img src={qr} alt="QR code for your authenticator app" width={180} height={180} />}
+          <ol className="small">
+            <li>Open your authenticator app → Add → Scan QR code, and scan this. (Or type the key: <code>{key}</code>)</li>
+            <li>Render → your environment group → add <code>OWNER_TOTP_SECRET</code> = <code>{key}</code> → Save, rebuild and deploy.</li>
+            <li>From then on, owner login asks for the 6-digit code shown in the app.</li>
+          </ol>
+          <p className="muted small">Keep this key secret. Anyone with it and your password can log in as owner.</p>
+        </div>
+      )}
     </section>
   );
 }
@@ -387,9 +446,12 @@ export function AdminPage() {
   const [days, setDays] = useState(30);
   const [note, setNote] = useState("");
   const [made, setMade] = useState<string | null>(null);
-  const load = () => apiGet<typeof d>("/api/billing/admin").then((j) => { setD(j); setErr(null); }).catch((e) => setErr(String(e.message)));
+  const load = () => {
+    if (!getToken()) return setErr("login"); // not logged in: show the login form without asking the server
+    apiGet<typeof d>("/api/billing/admin").then((j) => { setD(j); setErr(null); }).catch((e) => setErr(String(e.message)));
+  };
   useEffect(() => { load(); const iv = window.setInterval(load, 15000); return () => window.clearInterval(iv); }, []);
-  if (err) return <div className="page"><div className="empty">Owner only. Log in with the owner password (Trade → Real money → owner login), then open this page again. ({err})</div></div>;
+  if (err) return <div className="page"><div className="loginwrap inline" style={{ minHeight: 0, paddingTop: 30 }}><Login compact onDone={load} /></div></div>;
   if (!d) return <div className="page"><div className="skel" style={{ height: 300, borderRadius: 20 }} /></div>;
   const income = d.payments.reduce((s, p) => s + Number(p.amount), 0);
   return (
@@ -404,12 +466,13 @@ export function AdminPage() {
         <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(" · ")}</div><div className="foot2">{d.trial_days}-day trial · free coins: {d.free_coins.join(", ")}</div></div>
       </div>
       <PaymentSettings onSaved={load} />
+      <TwoStep />
       <div className="cards2" style={{ marginTop: 14 }}>
         <section className="card trade">
           <h3>Give a license</h3>
           <div className="muted small">For customers who paid by UPI / bank, gifts, or partners.</div>
           <label className="tfield"><span>Plan</span>
-            <select value={plan} onChange={(e) => setPlan(e.target.value)}>{d.plans.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select>
+            <select aria-label="Plan" value={plan} onChange={(e) => setPlan(e.target.value)}>{d.plans.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select>
           </label>
           <label className="tfield"><span>Days</span><input type="number" value={days} onChange={(e) => setDays(Number(e.target.value))} /></label>
           <label className="tfield"><span>Note (who / how paid)</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} /></label>

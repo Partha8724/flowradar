@@ -140,6 +140,10 @@ class Payments:
 
     # ---------- owner settings (from the website) ----------
     @property
+    def contact(self) -> str:
+        return self.s.get("contact") or getattr(self.cfg, "contact_email", "")
+
+    @property
     def trc20(self) -> str:
         return self.s.get("trc20") or self.cfg.usdt_trc20_address
 
@@ -162,7 +166,7 @@ class Payments:
             "enabled": self.enabled, "trc20": self.trc20, "bep20": self.bep20,
             "binance_key": (bk[:4] + "…" + bk[-4:]) if bk else "", "binance_info": self.s.get("binance_info", {}),
             "plans": {k: {"price": v["price"], "days": v["days"]} for k, v in self.plans.items()},
-            "trial_days": self.trial_days, "free_coins": sorted(self.free_coins),
+            "trial_days": self.trial_days, "free_coins": sorted(self.free_coins), "contact": self.contact,
             "saved_to_disk": bool(self.path),
             # Render's free plan wipes the disk on every restart: settings typed here must also go into its Environment
             "ephemeral_disk": bool(__import__("os").environ.get("RENDER")),
@@ -197,6 +201,11 @@ class Payments:
             new["free_coins"] = [c.upper() if c.upper().endswith("USDT") else c.upper() + "USDT" for c in d["free_coins"] if c][:10]
         if "enabled" in d:
             new["enabled"] = bool(d["enabled"])
+        if "contact" in d:
+            c = str(d["contact"] or "").strip()
+            if c and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", c):
+                raise ValueError("The contact must be an email address, like support@yoursite.com.")
+            new["contact"] = c
         if d.get("binance_remove"):
             new.pop("binance_key", None)
             new.pop("binance_secret", None)
@@ -292,7 +301,7 @@ class Payments:
 
     def public_state(self) -> dict:
         return {
-            "enabled": self.enabled, "trial_days": self.trial_days, "free_coins": sorted(self.free_coins),
+            "enabled": self.enabled, "trial_days": self.trial_days, "free_coins": sorted(self.free_coins), "contact": self.contact,
             "plans": [{"key": k, **{x: v[x] for x in ("name", "price", "days", "features", "about")}} for k, v in self.plans.items()],
             "networks": self.networks(),
         }

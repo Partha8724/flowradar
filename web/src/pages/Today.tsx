@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import CoinIcon, { FxIcon } from "../components/CoinIcon";
 import { useArena } from "../components/BotArena";
-import { startTrial } from "../components/Billing";
+import { startTrial, useAccess } from "../components/Billing";
 import { live, useLive } from "../store";
 import { pct, price, qty, usd } from "../format";
 import { DeltaBar } from "../components/SignalTag";
 import FlowMap, { type FlowTile } from "../components/FlowMap";
 import type { Market, MT5View, TodayRow, WindowKey } from "../types";
 import { Icon, Rank } from "../components/Icon";
+import Waiting from "../components/Waiting";
 
 type MapSource = "today" | WindowKey;
 
@@ -19,7 +20,7 @@ function Top({ title, icon, hint, rows, value, cls }: {
     <section className="card top10">
       <h3 className="row">{icon && <Icon name={icon} size={15} />}{title}</h3>
       <div className="muted small hint">{hint}</div>
-      {rows.length === 0 && <div className="muted small">Loading…</div>}
+      {rows.length === 0 && <Waiting />}
       {rows.map((r, i) => (
         <a key={r.symbol} className="t10row" href={`#/coin/${(r as TodayRow & { market: Market }).market}/${r.symbol}`}>
           <span className="rank">{i + 1}</span>
@@ -32,11 +33,20 @@ function Top({ title, icon, hint, rows, value, cls }: {
   );
 }
 
+/** Binance's day starts at 00:00 UTC; show that moment in the visitor's own clock, e.g. "05:30 (00:00 UTC)". */
+const DAY_START = (() => {
+  const d = new Date();
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const local = start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return local === "00:00" && new Date().getTimezoneOffset() === 0 ? "00:00 UTC" : `${local} your time (00:00 UTC)`;
+})();
+
 export default function Today() {
   const markets = useLive((s) => s.markets);
   const today = useLive((s) => s.today);
   const scanner = useLive((s) => s.scanner);
   const metals = useLive((s) => s.metals);
+  const owner = useAccess()?.tier === "owner";
   const [market, setMarket] = useState<Market>("futures");
   const [popularOnly, setPopularOnly] = useState(false);
   const [src, setSrc] = useState<MapSource>("today");
@@ -89,7 +99,7 @@ export default function Today() {
       <div className="pagehead">
         <div>
           <h1>Today</h1>
-          <p>Where the money is moving right now — the busiest coins, biggest buyers and sellers since 00:00 UTC.</p>
+          <p>Where the money is moving right now — the busiest coins, biggest buyers and sellers since {DAY_START}.</p>
         </div>
       </div>
       <div className="toolbar">
@@ -105,7 +115,7 @@ export default function Today() {
           <button className={popularOnly ? "on" : ""} onClick={() => setPopularOnly(true)}>Popular</button>
         </div>
         <span className="muted small">
-          Today so far (since 05:30 IST): <b className="up">{usd(totals.b)}</b> bought · <b className="down">{usd(totals.s)}</b> sold — real Binance totals
+          Today so far (since {DAY_START}): <b className="up">{usd(totals.b)}</b> bought · <b className="down">{usd(totals.s)}</b> sold — real Binance totals
         </span>
       </div>
 
@@ -129,13 +139,13 @@ export default function Today() {
         <Top title="Most selling today" icon="arrowdown" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
         <Top title="Most active traders" icon="flame" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
         <Top title="Highest volume" icon="coins" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
-        <Top title="Top gainers" icon="trend" hint="Price change since 05:30 IST" rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
-        <Top title="Top losers" icon="trenddown" hint="Price change since 05:30 IST" rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top gainers" icon="trend" hint={`Price change since ${DAY_START}`} rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top losers" icon="trenddown" hint={`Price change since ${DAY_START}`} rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
       </div>
 
       <h2 className="sectionh">Forex & gold today (MT5)</h2>
       {fx.length === 0 ? (
-        <div className="empty small">No MT5 data. Open MetaTrader 5 and start "FlowRadar MT5 Bridge" to see forex movers here.</div>
+        <div className="empty small">{owner ? "No MT5 data. Open MetaTrader 5 and start \"FlowRadar MT5 Bridge\" to see forex movers here." : "Forex data is offline right now."}</div>
       ) : (
         <div className="cards2">
           <section className="card top10">
@@ -175,16 +185,16 @@ function TopBots() {
   const top = a.board.filter((r) => r.trades > 0).slice(0, 3);
   if (!top.length) return null;
   return (
-    <a className="card topbots" href="#/bot">
+    <a className="card topbots" href="#/bot/arena">
       <div className="row between">
         <h3 className="row" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> Best AI bots right now</h3>
         <span className="small">See the Bot Arena ›</span>
       </div>
       <div className="topbotrow">
-        {top.map((r, i) => (
+        {top.map((r) => (
           <div key={r.key} className="topbot">
-            <span className="muted small row"><Rank n={i + 1} /> {r.name}</span>
-            <b className={(r.win_rate ?? 0) >= 0.5 ? "up" : "down"}>{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
+            <span className="muted small row"><Rank n={r.rank} /> {r.name}</span>
+            <b className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
             <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}% · {r.trades} trades</span>
           </div>
         ))}

@@ -7,6 +7,7 @@ import MasterTraderPanel from "../components/MasterTrader";
 import { getAccount } from "../api";
 import { ApiError } from "../api";
 import { pct, price, time, usd } from "../format";
+import { useHashTab } from "../hashTab";
 
 const money = (v: number) => (Math.abs(v) < 1000 ? `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toFixed(2)}` : usd(v, true));
 const horizon = (s: number) => (s < 120 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
@@ -395,7 +396,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
       <h3>Settings</h3>
       <label className="tfield">
         <span>Strategy</span>
-        <select value={s.strategy} onChange={(e) => setS({ ...s, strategy: e.target.value })}>
+        <select aria-label="Strategy" value={s.strategy} onChange={(e) => setS({ ...s, strategy: e.target.value })}>
           <option value="best">Always copy the best bot (auto)</option>
           <option value="ai">AI Learner (own confidence setting)</option>
           {arena?.board.filter((r) => r.key !== "ai").map((r) => (
@@ -449,7 +450,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
 }
 
 export default function BotPage() {
-  const [tab, setTab] = useState<"master" | "arena" | "mine">(() => (location.hash.includes("master") ? "master" : getAccount("demo") ? "mine" : "master"));
+  const [tab, setTab] = useHashTab(["master", "arena", "mine"] as const, () => (getAccount("demo") ? "mine" : "master"));
   const [following, setFollowing] = useState<string | undefined>();
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {

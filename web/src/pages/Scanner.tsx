@@ -7,6 +7,7 @@ import { startTrial } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 import { Icon } from "../components/Icon";
+import Waiting from "../components/Waiting";
 
 type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
 
@@ -147,8 +148,8 @@ export default function Scanner() {
           <button className={!popularOnly ? "on" : ""} onClick={() => setPopularOnly(false)}>All coins</button>
           <button className={popularOnly ? "on" : ""} onClick={() => setPopularOnly(true)} title="BTC, ETH, XRP, SOL, gold, silver and other popular coins">Popular</button>
         </div>
-        <input className="search" placeholder="Search coin…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={only} onChange={(e) => setOnly(e.target.value as Signal | "ALL")}>
+        <input className="search" type="search" aria-label="Search coin" placeholder="Search coin…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Filter by signal" value={only} onChange={(e) => setOnly(e.target.value as Signal | "ALL")}>
           <option value="ALL">All signals</option>
           <option value="HEAVY_BUY">Heavy buying</option>
           <option value="BUYING">Buying</option>
@@ -170,7 +171,7 @@ export default function Scanner() {
       )}
       {rows.length === 0 ? (
         <div className="card">
-          <div className="muted small" style={{ marginBottom: 12 }}>Connecting to live Binance data… the first numbers appear a few seconds after the server starts.</div>
+          <div style={{ marginBottom: 12 }}><Waiting label="Connecting to live Binance data… the first numbers appear in a few seconds." /></div>
           <div className="skelrows">{Array.from({ length: 8 }, (_, i) => <div key={i} className="skel" style={{ opacity: 1 - i * 0.1 }} />)}</div>
         </div>
       ) : (

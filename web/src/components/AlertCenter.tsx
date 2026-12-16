@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dismiss, updateSettings, useAlertSettings, useToasts } from "../alerts";
 import { Icon } from "./Icon";
 
@@ -10,9 +10,25 @@ const label = (v: number) => (v >= 1e6 ? `$${v / 1e6}M` : `$${v / 1e3}K`);
 export function AlertBell() {
   const s = useAlertSettings();
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // close on a click outside, the Esc key, or a page change
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const nav = () => setOpen(false);
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    window.addEventListener("hashchange", nav);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("hashchange", nav);
+    };
+  }, [open]);
   return (
-    <div className="bellwrap">
-      <button className={`bell ${s.enabled ? "on" : ""}`} onClick={() => setOpen(!open)} aria-label="Alert settings">
+    <div className="bellwrap" ref={box}>
+      <button className={`bell ${s.enabled ? "on" : ""}`} onClick={() => setOpen(!open)} aria-label="Alert settings" aria-expanded={open}>
         <Icon name={s.enabled ? "bell" : "belloff"} size={15} /> <span className="small">Alerts</span>
       </button>
       {open && (
@@ -26,7 +42,7 @@ export function AlertBell() {
           <label className="chk"><input type="checkbox" checked={s.desktop} onChange={(e) => updateSettings({ desktop: e.target.checked })} /> Desktop notification when this tab is hidden</label>
           <div className="field">
             <span>Big market buy/sell (executed) of at least</span>
-            <select value={s.minTradeUsd} onChange={(e) => updateSettings({ minTradeUsd: Number(e.target.value) })}>
+            <select aria-label="Smallest whale trade to alert" value={s.minTradeUsd} onChange={(e) => updateSettings({ minTradeUsd: Number(e.target.value) })}>
               {TRADE_STEPS.map((v) => <option key={v} value={v}>{label(v)}</option>)}
             </select>
           </div>
@@ -34,7 +50,7 @@ export function AlertBell() {
           <label className="chk"><input type="checkbox" checked={s.bigOrders} onChange={(e) => updateSettings({ bigOrders: e.target.checked })} /> Big limit orders: placed / filled / pulled</label>
           <div className="field">
             <span>Big order size at least</span>
-            <select value={s.minOrderUsd} onChange={(e) => updateSettings({ minOrderUsd: Number(e.target.value) })}>
+            <select aria-label="Smallest big order to alert" value={s.minOrderUsd} onChange={(e) => updateSettings({ minOrderUsd: Number(e.target.value) })}>
               {ORDER_STEPS.map((v) => <option key={v} value={v}>{label(v)}</option>)}
             </select>
           </div>

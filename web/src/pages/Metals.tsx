@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { FxIcon } from "../components/CoinIcon";
-import { Paywall, useCan } from "../components/Billing";
+import { Paywall, useAccess, useCan } from "../components/Billing";
 import { live, useLive } from "../store";
 import { pct, price, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import type { MT5View, MetalsPair, Pressure, WindowKey } from "../types";
+import Waiting from "../components/Waiting";
 
 const NAMES: Record<string, string> = { XAUUSD: "Gold", XAGUSD: "Silver" };
 
@@ -22,13 +23,13 @@ function Spark({ series, mini = false }: { series: [number, number][]; mini?: bo
   );
 }
 
-function PairCard({ pair, mt }: { pair: MetalsPair; mt?: MT5View }) {
+function PairCard({ pair, mt, owner }: { pair: MetalsPair; mt?: MT5View; owner?: boolean }) {
   const name = NAMES[pair.mt5] ?? pair.mt5;
   return (
     <section className="card metal">
       <div className="row between">
         <h2>{name}</h2>
-        <a className="small" href={`#/coin/futures/${pair.binance}`}>Open {pair.binance} heatmap →</a>
+        {pair.binance_flow && <a className="small" href={`#/coin/${pair.market ?? "futures"}/${pair.binance}`}>Open {pair.binance} heatmap →</a>}
       </div>
       <div className="metalcols">
         <div>
@@ -46,11 +47,11 @@ function PairCard({ pair, mt }: { pair: MetalsPair; mt?: MT5View }) {
               <div className="small muted">Broker tick data — price and activity, not traded volume.</div>
             </>
           ) : (
-            <div className="muted small">No MT5 data. Start the MT5 bridge on Windows (see mt5_bridge/README.md).</div>
+            <div className="muted small">{owner ? "No MT5 data. Start the MT5 bridge on Windows (see mt5_bridge/README.md)." : "Broker prices are offline right now."}</div>
           )}
         </div>
         <div>
-          <h4>Binance perp · {pair.binance} (real exchange order flow)</h4>
+          <h4>Binance {pair.market === "spot" ? "spot" : "perp"} · {pair.binance} (real exchange order flow)</h4>
           {pair.binance_flow ? (
             <>
               <div className="bigprice">{price(pair.binance_price)}</div>
@@ -157,6 +158,7 @@ function FxTable({ symbols }: { symbols: MT5View[] }) {
 export default function Metals() {
   const metals = useLive((s) => s.metals);
   const canFx = useCan("forex");
+  const owner = useAccess()?.tier === "owner";
   useEffect(() => {
     live.watchMetals(true);
     return () => live.watchMetals(false);
@@ -175,24 +177,25 @@ export default function Metals() {
       </div>
       <div className="toolbar">
         <span className={`status ${metals?.bridge_connected ? "status-live" : "status-offline"}`}>
-          <i /> MT5 bridge {metals?.bridge_connected ? `connected · ${metals.bridge_info.broker ?? ""}` : "not connected — start mt5_bridge on your Windows PC"}
+          <i /> {metals?.bridge_connected ? `Broker feed live · ${metals.bridge_info.broker ?? ""}` : owner ? "MT5 bridge not connected — start mt5_bridge on your Windows PC" : "Forex broker feed is offline right now"}
         </span>
         <span className="muted small">{symbols.length ? `${symbols.length} symbols live from your broker` : ""}</span>
       </div>
       {!metals ? (
-        <div className="empty">Loading…</div>
+        <div className="empty"><Waiting /></div>
       ) : (
         <>
           <h2 className="sectionh">Forex & more — live from MT5</h2>
-          {symbols.length ? <FxTable symbols={symbols} /> : <div className="empty">No MT5 prices yet. Run the MT5 bridge (see mt5_bridge/README.md).</div>}
+          {symbols.length ? <FxTable symbols={symbols} /> : <div className="empty">{owner ? "No MT5 prices yet. Run the MT5 bridge (see mt5_bridge/README.md)." : "Forex data is offline right now. Gold from the Binance exchange is still live below."}</div>}
           <h2 className="sectionh">Gold & Silver — broker price vs real exchange order flow</h2>
-          {metals.pairs.map((p) => <PairCard key={p.mt5} pair={p} mt={metals.symbols[p.mt5]} />)}
+          {metals.pairs.length ? metals.pairs.map((p) => <PairCard key={p.mt5} pair={p} mt={metals.symbols[p.mt5]} owner={owner} />)
+            : <div className="empty">Gold and silver data is offline right now.</div>}
         </>
       )}
       <p className="muted small explain">
         Forex, spot gold and silver trade over the counter, so there is no central volume — every broker sees only its own clients. That is why
         forex rows show <b>up-tick share</b> (what % of price moves were up) and <b>ticks per minute</b> instead of buy/sell volume. Real exchange buy/sell
-        flow for gold and silver comes from the Binance XAUUSDT / XAGUSDT perpetuals shown below.
+        flow for gold comes from the Binance exchange (XAUUSDT / XAGUSDT perpetuals, or PAXG — tokenised gold — where futures are unavailable).
       </p>
     </div>
   );
