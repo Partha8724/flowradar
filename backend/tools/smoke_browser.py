@@ -1,0 +1,74 @@
+"""Browser smoke test: opens all 8 routes (plus a coin page) on a desktop and a 390px phone and FAILS on any
+console error/warning, failed request, HTTP error or sideways scroll. Needs `pip install playwright` +
+`python -m playwright install chromium` and the built web app (cd web && npm run build).
+
+    python tools/smoke_browser.py
+"""
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+ROUTES = ["today", "", "whales", "forex", "bot", "account", "pricing", "terms", "bot/arena", "whales/positions", "coin/spot/BTCUSDT"]
+BASE = "http://127.0.0.1:8090"
+
+
+def wait_up(timeout: float = 60) -> None:
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            urllib.request.urlopen(BASE + "/healthz", timeout=2)
+            return
+        except Exception:
+            time.sleep(0.5)
+    raise SystemExit("FlowRadar did not start")
+
+
+async def run() -> int:
+    problems: list[str] = []
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        for name, vp in (("desktop", {"width": 1280, "height": 900}), ("phone", {"width": 390, "height": 844})):
+            ctx = await b.new_context(viewport=vp)
+            await ctx.add_init_script("localStorage.setItem('fr.alerts.off','1')")
+            pg = await ctx.new_page()
+            cur = {"route": ""}
+            pg.on("console", lambda m: problems.append(f"{name} #{cur['route']}: console {m.type}: {m.text[:160]}") if m.type in ("error", "warning") else None)
+            pg.on("pageerror", lambda e: problems.append(f"{name} #{cur['route']}: page error: {str(e)[:160]}"))
+            pg.on("requestfailed", lambda r: problems.append(f"{name} #{cur['route']}: request failed: {r.url}") if "/ws" not in r.url else None)
+            pg.on("response", lambda r: problems.append(f"{name} #{cur['route']}: HTTP {r.status} {r.url}") if r.status >= 400 else None)
+            for route in ROUTES:
+                cur["route"] = route
+                await pg.goto(f"{BASE}/#/{route}")
+                await pg.wait_for_timeout(3000)
+                extra = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                if extra > 1:
+                    problems.append(f"{name} #{route}: sideways scroll by {extra}px")
+            await ctx.close()
+        await b.close()
+    for x in problems:
+        print("FAIL", x)
+    print(f"smoke test: {len(ROUTES)} routes x 2 screens, {len(problems)} problems")
+    return 1 if problems else 0
+
+
+def main() -> None:
+    here = Path(__file__).resolve().parent
+    srv = subprocess.Popen([sys.executable, str(here / "fake_market.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_up()
+        time.sleep(8)  # first prices and order books
+        code = asyncio.run(run())
+    finally:
+        srv.terminate()
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()
