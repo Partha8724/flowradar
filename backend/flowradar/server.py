@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-import os
+import base64
 import dataclasses
+import hashlib
+import os
+import re
 import hmac
 import logging
 import time
@@ -1095,14 +1098,43 @@ async def _json(request: web.Request) -> dict:
 PUBLIC_API = {"/api/login", "/api/auth", "/api/health", "/api/billing", "/api/clientlog"}
 
 
+# Sites (besides this server's own address) allowed to call the API from a browser. Extra ones: ALLOWED_ORIGINS.
+DEFAULT_ORIGINS = {"https://flowradar.dpdns.org", "https://flowradar-sqiv.onrender.com", "https://localhost", "capacitor://localhost"}
+
+
+def _allowed_origin(request: web.Request) -> str | None:
+    origin = request.headers.get("Origin", "")
+    if not origin:
+        return None
+    proto = request.headers.get("X-Forwarded-Proto", request.scheme)
+    extra = {o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()}
+    if origin == f"{proto}://{request.host}" or origin in DEFAULT_ORIGINS or origin in extra:
+        return origin
+    return None
+
+
+def security_headers(request: web.Request, resp: web.StreamResponse) -> None:
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+    h.setdefault("X-Frame-Options", "DENY")
+    if request.headers.get("X-Forwarded-Proto", request.scheme) == "https":
+        h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+
 @web.middleware
 async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
     if request.method == "OPTIONS" and request.path.startswith("/api/"):
         resp: web.StreamResponse = web.Response(status=204)
     else:
         resp = await handler(request)
+    security_headers(request, resp)
     if request.path.startswith("/api/"):
-        resp.headers["Access-Control-Allow-Origin"] = "*"
+        origin = _allowed_origin(request)
+        if origin:  # only our own sites may read API answers from a browser (others: the browser blocks it)
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Vary"] = "Origin"
         resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-FR-Account, X-FR-License"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
         if isinstance(resp, web.Response) and resp.body is not None and len(resp.body) > 1024:
@@ -1134,8 +1166,10 @@ async def require_login(request: web.Request, handler):  # type: ignore[no-untyp
     if needs and request.method != "OPTIONS" and not fr.auth.check(_token(request)):
         if path == "/api/trade/status":
             # a normal visitor without the owner login: not an error, just "trading needs a login here"
-            return web.json_response({"enabled": False, "login": True}, headers={"Access-Control-Allow-Origin": "*"})
-        return web.json_response({"error": "Please log in."}, status=401, headers={"Access-Control-Allow-Origin": "*"})
+            return web.json_response({"enabled": False, "login": True})
+        if path == "/api/bot" and request.method == "GET":
+            return web.json_response({"available": True, "need_key": True})  # "connect your demo key first"
+        return web.json_response({"error": "Please log in."}, status=401)
     # The login token travels in a header (not a cookie), so other websites can't trade for you.
     return await handler(request)
 
@@ -1197,6 +1231,16 @@ def build_app(cfg: Settings = settings) -> web.Application:
 
         page_cache: dict[str, str] = {}
 
+        def csp_for(html: str, request: web.Request) -> str:
+            # scripts: only our own files + the exact inline preload script (by its hash); no eval, no outside code
+            hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(m.encode()).digest()).decode() + "'"
+                              for m in re.findall(r"<script>(.*?)</script>", html, re.S))
+            ws = f"wss://{request.host} ws://{request.host}"
+            return ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; "
+                    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self' " + ws + "; "
+                    "manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+                    "frame-ancestors 'none'")
+
         def page(request: web.Request, status: int = 200) -> web.Response:
             # link previews (WhatsApp, X) need full addresses: fill in this site's own address
             proto = request.headers.get("X-Forwarded-Proto", request.scheme)
@@ -1205,8 +1249,10 @@ def build_app(cfg: Settings = settings) -> web.Application:
             if key not in page_cache:
                 page_cache.clear()
                 page_cache[key] = index.read_text().replace("__ORIGIN__", origin)
-            return web.Response(text=page_cache[key], content_type="text/html", status=status,
-                                headers={"Cache-Control": "no-cache"})
+            resp = web.Response(text=page_cache[key], content_type="text/html", status=status,
+                                headers={"Cache-Control": "no-cache", "Content-Security-Policy": csp_for(page_cache[key], request)})
+            resp.enable_compression()
+            return resp
 
         async def spa(request: web.Request) -> web.StreamResponse:
             rel = request.match_info.get("tail", "")

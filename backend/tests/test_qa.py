@@ -144,3 +144,25 @@ async def test_healthz_is_public(tmp_path):
             assert r.status == 200 and (await r.json())["ok"] is True
     finally:
         await runner.cleanup()
+
+
+async def test_security_headers_and_cors(tmp_path):
+    (tmp_path / "index.html").write_text("<html><head><script>var a=1</script></head></html>")
+    c = cfg_on()
+    c.public_view = True
+    runner, api = await _serve(c, tmp_path)
+    try:
+        async with aiohttp.ClientSession() as s:
+            r = await s.get(api + "/")
+            csp = r.headers["Content-Security-Policy"]
+            assert "default-src 'self'" in csp and "'sha256-" in csp and "unsafe-eval" not in csp and "frame-ancestors 'none'" in csp
+            assert r.headers["X-Content-Type-Options"] == "nosniff" and r.headers["X-Frame-Options"] == "DENY"
+            assert "Referrer-Policy" in r.headers and "Permissions-Policy" in r.headers
+            evil = await s.get(api + "/api/billing", headers={"Origin": "https://evil.example"})
+            assert "Access-Control-Allow-Origin" not in evil.headers
+            ok = await s.get(api + "/api/billing", headers={"Origin": "https://flowradar.dpdns.org"})
+            assert ok.headers["Access-Control-Allow-Origin"] == "https://flowradar.dpdns.org"
+            bot = await s.get(api + "/api/bot")  # visitor without a key: not an error
+            assert bot.status == 200 and (await bot.json())["need_key"] is True
+    finally:
+        await runner.cleanup()

@@ -62,8 +62,11 @@ function useBot() {
   const [err, setErr] = useState<string | null>(null);
   const [needKey, setNeedKey] = useState(false);
   const load = useCallback(() => {
-    apiGet<BotStatus>("/api/bot")
-      .then((j) => { setSt(j); setErr(null); setNeedKey(false); })
+    apiGet<BotStatus & { need_key?: boolean }>("/api/bot")
+      .then((j) => {
+        if (j.need_key) return setNeedKey(true);
+        setSt(j); setErr(null); setNeedKey(false);
+      })
       .catch((e) => (e instanceof ApiError && e.status === 401 ? setNeedKey(true) : setErr(String(e))));
   }, []);
   useEffect(() => {
