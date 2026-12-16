@@ -145,6 +145,7 @@ class FlowRadar:
         self.accounts = AccountStore(str(Path(self.cfg.bot_data_dir).parent / "accounts"), self.cfg.max_web_accounts)
         self.payments.fernet = self.accounts.fernet  # Binance key for payment checks is stored encrypted too
         self.web_traders: dict[str, Trader] = {}
+        self._clientlog_hits: dict[str, list[float]] = {}
         self._key_attempts: dict[str, list[float]] = {}
         if self.cfg.bot_enabled and self.collectors:
             bm = self.cfg.bot_market if self.cfg.bot_market in self.collectors else next(iter(self.collectors))
@@ -510,6 +511,25 @@ class FlowRadar:
         elif op == "license":  # the visitor started a trial / paid while connected
             cl.access = self.payments.access(d.get("token"), owner=cl.access.tier == "owner")
             await cl.send({"type": "access", **cl.access.view()})
+
+    async def client_log(self, request: web.Request) -> web.Response:
+        """Browser errors (window.onerror / unhandled promise rejections) land in the server log."""
+        ip = client_ip(request)
+        now = time.time()
+        hits = [t for t in self._clientlog_hits.get(ip, []) if now - t < 60]
+        if len(hits) >= 10:  # at most 10 reports a minute per visitor
+            return web.json_response({"ok": False}, status=429)
+        self._clientlog_hits[ip] = hits + [now]
+        if len(self._clientlog_hits) > 5000:
+            self._clientlog_hits.clear()
+        try:
+            d = await request.json()
+        except Exception:
+            d = {}
+        clean = lambda v, n: str(v or "")[:n].replace("\n", " | ")  # noqa: E731
+        log.warning("browser error [%s] %s at %s (%s) ua=%s", clean(d.get("kind"), 20), clean(d.get("message"), 300),
+                    clean(d.get("where"), 200), clean(d.get("page"), 80), clean(request.headers.get("User-Agent"), 80))
+        return web.json_response({"ok": True})
 
     async def poll_api(self, request: web.Request) -> web.Response:
         """Backup for browsers/networks that block WebSockets: returns the same messages the live socket would send.
@@ -1048,7 +1068,7 @@ async def _json(request: web.Request) -> dict:
 
 
 # paths that work without logging in
-PUBLIC_API = {"/api/login", "/api/auth", "/api/health", "/api/billing"}
+PUBLIC_API = {"/api/login", "/api/auth", "/api/health", "/api/billing", "/api/clientlog"}
 
 
 @web.middleware
@@ -1088,6 +1108,9 @@ async def require_login(request: web.Request, handler):  # type: ignore[no-untyp
     else:
         needs = (path.startswith("/api/") and path not in PUBLIC_API) or path == "/ws"
     if needs and request.method != "OPTIONS" and not fr.auth.check(_token(request)):
+        if path == "/api/trade/status":
+            # a normal visitor without the owner login: not an error, just "trading needs a login here"
+            return web.json_response({"enabled": False, "login": True}, headers={"Access-Control-Allow-Origin": "*"})
         return web.json_response({"error": "Please log in."}, status=401, headers={"Access-Control-Allow-Origin": "*"})
     # The login token travels in a header (not a cookie), so other websites can't trade for you.
     return await handler(request)
@@ -1138,6 +1161,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/bot/{action}", fr.bot_action)
     app.router.add_get("/ws", fr.ws_handler)
     app.router.add_post("/api/poll", fr.poll_api)
+    app.router.add_post("/api/clientlog", fr.client_log)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)
 
     dist = Path(cfg.web_dist)

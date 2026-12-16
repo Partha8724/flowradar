@@ -8,8 +8,8 @@ export function useTradeStatus(): TradeStatus | null | "login" {
   const [st, setSt] = useState<TradeStatus | null | "login">(null);
   useEffect(() => {
     const load = () =>
-      apiGet<TradeStatus>("/api/trade/status")
-        .then(setSt)
+      apiGet<TradeStatus & { login?: boolean }>("/api/trade/status")
+        .then((j) => setSt(j.login ? "login" : j))
         .catch((e) => setSt(e instanceof ApiError && e.status === 401 ? "login" : null));
     load();
     window.addEventListener("fr-login", load);
