@@ -43,7 +43,7 @@ export default function DataState({ loaded, empty, children, emptyText = "Nothin
     return (
       <div className="datastate locked small">
         <span>{emptyText}</span>
-        <a href="#/pricing">Unlock {plural(locked, "more coin")} with {plan?.name ?? "a plan"} →</a>
+        <a href="#/pricing">Unlock {plural(locked, "more coin")} with {plan?.name ?? "a plan"}</a>
       </div>
     );
   }

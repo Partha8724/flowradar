@@ -104,9 +104,8 @@ export default function Today() {
     <div className="page">
       <div className="pagehead">
         <div>
-          <div className="eyebrow">Today</div>
           <h1>Today</h1>
-          <p>Where the money is moving right now — the busiest coins, biggest buyers and sellers since {DAY_START}.</p>
+          <p>Where the money went since {DAY_START}.</p>
         </div>
       </div>
       <div className="toolbar">
@@ -122,7 +121,7 @@ export default function Today() {
           <button className={popularOnly ? "on" : ""} onClick={() => setPopularOnly(true)}>Popular</button>
         </div>
         <span className="muted small">
-          Today so far (since {DAY_START}): <b className="up">{usd(totals.b)}</b> bought · <b className="down">{usd(totals.s)}</b> sold — real Binance totals
+          So far today: <b className="up">{usd(totals.b)}</b> bought and <b className="down">{usd(totals.s)}</b> sold, Binance's own totals
         </span>
       </div>
 
@@ -146,13 +145,13 @@ export default function Today() {
         <Top title="Most selling today" {...st} emptyText="No coin has more selling than buying today." icon="arrowdown" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
         <Top title="Most active traders" {...st} emptyText="No trades counted yet today." icon="flame" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
         <Top title="Highest volume" {...st} emptyText="No volume counted yet today." icon="coins" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
-        <Top title="Top gainers" {...st} emptyText="No coin is up today." icon="trend" hint={`Price change since ${DAY_START}`} rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
-        <Top title="Top losers" {...st} emptyText="No coin is down today." icon="trenddown" hint={`Price change since ${DAY_START}`} rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)} · ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top gainers" {...st} emptyText="No coin is up today." icon="trend" hint={`Price change since ${DAY_START}`} rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)}, ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top losers" {...st} emptyText="No coin is down today." icon="trenddown" hint={`Price change since ${DAY_START}`} rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)}, ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
       </div>
 
       <h2 className="sectionh">Forex & gold today (MT5)</h2>
       {fx.length === 0 ? (
-        <div className="empty small">{!canFx ? <span>Gold &amp; forex movers are part of Pro. <a href="#/pricing">See plans →</a></span> : <DataState loaded={metals !== null} empty emptyText={owner ? "No MT5 data. Open MetaTrader 5 and start \"FlowRadar MT5 Bridge\" to see forex movers here." : "Forex data is offline right now."}>{null}</DataState>}</div>
+        <div className="empty small">{!canFx ? <span>Gold &amp; forex movers are part of Pro. <a href="#/pricing">See plans</a></span> : <DataState loaded={metals !== null} empty emptyText={owner ? "No MT5 data. Open MetaTrader 5 and start \"FlowRadar MT5 Bridge\" to see forex movers here." : "Forex data is offline right now."}>{null}</DataState>}</div>
       ) : (
         <div className="cards2">
           <section className="card top10">
@@ -204,14 +203,14 @@ function TopBots() {
     <a className="card topbots" href="#/bot/arena">
       <div className="row between">
         <h2 className="row ct" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> Best AI bots right now</h2>
-        <span className="small">See the Bot Arena ›</span>
+        <span className="small">Open the Bot Arena</span>
       </div>
       <div className="topbotrow">
         {top.map((r) => (
           <div key={r.key} className="topbot">
             <span className="muted small row"><Rank n={r.rank} /> {r.name}</span>
             <b className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
-            <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}% · {plural(r.trades, "trade")}</span>
+            <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}%, {plural(r.trades, "trade")}</span>
           </div>
         ))}
       </div>
@@ -225,7 +224,7 @@ function TodayLock() {
   return (
     <div className="lockbar">
       <span className="row"><Icon name="lock" /> <span>Today's full ranking of <b>{plural(locked, "more coin")}</b> is in Lite / Pro.</span></span>
-      <span className="row"><TrialOrPro small /><a className="small" href="#/pricing">Plans ›</a></span>
+      <span className="row"><TrialOrPro small /><a className="small" href="#/pricing">See plans</a></span>
     </div>
   );
 }

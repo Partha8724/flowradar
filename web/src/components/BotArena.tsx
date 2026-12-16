@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { apiGet } from "../api";
 import CoinIcon from "./CoinIcon";
-import { time, plural } from "../format";
+import { time, plural, word } from "../format";
 import { Icon, Rank } from "./Icon";
+import { tok, tokA } from "../theme";
 
 export interface BoardRow {
   key: string; name: string; style: string; about: string; rank: number;
@@ -42,8 +43,8 @@ function Curve({ pts }: { pts: [number, number][] }) {
   const up = vals[vals.length - 1] >= 0;
   return (
     <svg className="curve" viewBox="0 0 120 34" preserveAspectRatio="none">
-      <line x1="0" x2="120" y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,.15)" strokeDasharray="2 3" />
-      <path d={d} fill="none" stroke={up ? "#1fc77e" : "#f2495c"} strokeWidth="1.6" />
+      <line x1="0" x2="120" y1={y(0)} y2={y(0)} stroke={tokA("text", 0.15)} strokeDasharray="2 3" />
+      <path d={d} fill="none" stroke={up ? tok("up") : tok("down")} strokeWidth="1.6" />
     </svg>
   );
 }
@@ -124,7 +125,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
     <section className="arena">
       <div className="arenahead">
         <div>
-          <h2>Bot Arena <span className="livebadge">LIVE</span></h2>
+          <h2>Bot Arena</h2>
           <p className="muted small">
             {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after real fees
             {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}. {plural(total, "trade")} in {hours < 48 ? plural(Math.round(hours * 10) / 10, "hour") : plural(Math.round(hours / 24), "day")}.
@@ -142,7 +143,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 <span className="rankcell">{r.trades > 0 && r.pnl_bps > 0 && r.rank <= 3 ? <Rank n={r.rank} /> : `#${r.rank}`}</span>
                 <span className="pill">{r.style}</span>
               </div>
-              <h3 className="botname">{r.name}{isBest && <span className="bestpill">BEST</span>}</h3>
+              <h3 className="botname">{r.name}{isBest && <span className="bestpill">Best</span>}</h3>
               <div className="muted small about">{r.about}</div>
               <div className="bignums">
                 <div><span className="muted small">Win rate</span><b className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{pctv(r.win_rate)}</b></div>
@@ -156,13 +157,13 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 <span>Avg/trade <b className={(r.avg_bps ?? 0) >= 0 ? "up" : "down"}>{bps(r.avg_bps)}</b></span>
                 <span>Profit factor <b>{pfText(r)}</b></span>
                 <span>Worst drop <b className="down">{r.trades ? bps(-r.max_dd_bps) : "—"}</b></span>
-                <span title="A small neural-network filter learns from every signal it tested, also the ones it skipped">Learned from <b>{r.learned_from}</b> {r.gate_on ? "· AI filter ON" : "· exploring"}</span>
+                <span title="A small neural-network filter learns from every signal it tested, also the ones it skipped">Learned from <b>{r.learned_from}</b> {r.gate_on ? ", AI filter ON" : ", exploring"}</span>
                 {a.maker && <span title="Limit orders the price never came back to: no trade, no fee">Not filled <b>{r.unfilled ?? 0}</b></span>}
               </div>
               <div className="sigchips">
                 {sigs.length === 0 ? <span className="muted small">No signal right now</span> : sigs.slice(0, 4).map(([sym, s]) => (
                   <span key={sym} className={`chip ${s.side === "LONG" ? "up" : "down"}`} title={s.why}>
-                    <CoinIcon base={sym.replace(/USDT$/, "")} size={14} /> {sym.replace(/USDT$/, "")} {s.side}
+                    <CoinIcon base={sym.replace(/USDT$/, "")} size={14} /> {sym.replace(/USDT$/, "")} {word(s.side)}
                   </span>
                 ))}
               </div>
@@ -179,7 +180,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                     <div key={t.closed + t.symbol} className="small mtrow" title={t.why}>
                       <span className="muted">{time(t.closed)}</span>
                       <b>{t.symbol.replace(/USDT$/, "")}</b>
-                      <span className={t.side === "LONG" ? "up" : "down"}>{t.side}</span>
+                      <span className={t.side === "LONG" ? "up" : "down"}>{word(t.side)}</span>
                       <span className={t.win ? "up" : "down"}>{bps(t.net_bps)}</span>
                       <span className="muted">{t.reason}</span>
                     </div>

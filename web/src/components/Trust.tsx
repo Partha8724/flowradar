@@ -3,10 +3,10 @@ import { Icon } from "./Icon";
 /** Plain, true statements about how FlowRadar handles data and money - shown on the home page and Pricing. */
 export default function TrustStrip() {
   const items: [string, string, string][] = [
-    ["flow", "Straight from Binance", "Every number comes from Binance's public live feeds, second by second."],
-    ["lock", "Your keys stay locked", "API keys are stored encrypted. Keys that can withdraw money are refused."],
-    ["coins", "Pay on-chain, no card", "Plans are paid in USDT. Nothing renews or charges by itself."],
-    ["trophy", "Bots tested in public", "Every bot trades the live market with paper money. Results are shown, wins and losses."],
+    ["flow", "Straight from Binance", "Every number comes from Binance's public live feeds."],
+    ["lock", "Your keys stay locked", "Stored encrypted. Keys that can withdraw are refused."],
+    ["coins", "Pay on-chain, no card", "USDT only. Nothing renews by itself."],
+    ["trophy", "Bots tested in public", "Paper trades on the live market, losses included."],
   ];
   return (
     <section className="truststrip" aria-label="Why you can trust FlowRadar">

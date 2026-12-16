@@ -4,6 +4,7 @@ import { apiUrl, useLive } from "../store";
 import { Icon } from "./Icon";
 import Login from "../pages/Login";
 import TrustStrip from "./Trust";
+import { tok } from "../theme";
 
 export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
 export interface Network { key: string; name: string; address: string; fee: string }
@@ -121,14 +122,14 @@ export function PlanBadge() {
   const access = useAccess();
   if (!b?.enabled || !access || access.tier === "owner") return null;
   if (access.tier === "free") {
-    if (getLicense()) return <a className="planbadge ended" href="#/pricing" title="Your plan has ended">Plan ended · Renew</a>;
+    if (getLicense()) return <a className="planbadge ended" href="#/pricing" title="Your plan has ended">Renew plan</a>;
     return b.trial_available
       ? <a className="planbadge free" href="#/pricing"><Icon name="spark" /> Free trial</a>
       : <a className="planbadge free" href="#/pricing">Get Pro</a>;
   }
   const label = access.tier === "trial" ? "Trial" : access.tier === "lite" ? "Lite" : "Pro";
   const ended = access.exp * 1000 <= Date.now();
-  return <a className={`planbadge ${ended ? "ended" : access.tier}`} href="#/pricing" title="Your plan">{label} · {left(access.exp * 1000)}</a>;
+  return <a className={`planbadge ${ended ? "ended" : access.tier}`} href="#/pricing" title="Your plan">{label}: {left(access.exp * 1000)}</a>;
 }
 
 /** Shown instead of a paid feature. */
@@ -142,7 +143,7 @@ export function Paywall({ feature, title, compact = false }: { feature: string; 
       <h3>{title ?? featureName(b, feature)}</h3>
       <p className="muted small">
         {cheapest ? `Included in ${cheapest.name} ($${cheapest.price.toFixed(2)} / ${cheapest.days} days)` : "Included in the paid plans"}
-        {b && canTrial ? ` · try everything free for ${b.trial_days} days, no payment needed` : ""}
+        {b && canTrial ? `, try everything free for ${b.trial_days} days, no payment needed` : ""}
       </p>
       <div className="row" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
         <TrialOrPro />
@@ -156,7 +157,7 @@ function Copy({ text, label }: { text: string; label?: string }) {
   const [ok, setOk] = useState(false);
   return (
     <button className="small" onClick={() => { navigator.clipboard?.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500); }}>
-      {ok ? "Copied ✓" : label ?? "Copy"}
+      {ok ? "Copied" : label ?? "Copy"}
     </button>
   );
 }
@@ -186,7 +187,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
       setInv(j);
       try { localStorage.setItem("fr.invoice", JSON.stringify(j)); } catch { /* ignore */ }
       const QRCode = (await import("qrcode")).default; // only downloaded when someone opens checkout
-      setQr(await QRCode.toDataURL(j.address, { margin: 1, width: 220, color: { dark: "#000000", light: "#ffffff" } }));
+      setQr(await QRCode.toDataURL(j.address, { margin: 1, width: 220, color: { dark: tok("ink"), light: tok("paper") } }));
     } catch (e) {
       setErr(String((e as Error).message));
     }
@@ -227,8 +228,8 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
           </div>
         ) : !inv ? (
           <>
-            <h2>Get {plan.name} · ${plan.price.toFixed(2)}</h2>
-            <p className="muted small">{plan.days} days · pay with USDT straight to the owner's wallet. No account, no card.</p>
+            <h2>Get {plan.name} for ${plan.price.toFixed(2)}</h2>
+            <p className="muted small">{plan.days} days, pay with USDT straight to the owner's wallet. No account, no card.</p>
             <div className="tfield"><span>Pay with</span>
               <div className="seg full">
                 {networks.map((n) => <button key={n.key} className={net === n.key ? "on" : ""} onClick={() => setNet(n.key)}>{n.name}</button>)}
@@ -276,21 +277,20 @@ export function PricingPage() {
     <div className="page pricing">
       <div className="pagehead center">
         <div>
-          <div className="eyebrow">Plans</div>
           <h1 className="display">Every trade, live.<span className="dim"> One simple price.</span></h1>
-          <p className="lede">Live order flow, whales, heatmaps and AI trading signals. Pay with USDT - no card, no account, nothing renews by itself.</p>
+          <p className="lede">Pay in USDT. No card, no account, nothing renews by itself.</p>
         </div>
       </div>
       {access.tier !== "free" && access.tier !== "owner" && (
         <div className="softbanner" style={{ margin: "0 auto 16px", maxWidth: 900 }}>
-          Your plan: <b>{access.tier === "trial" ? "Free trial" : access.tier.toUpperCase()}</b> · {left(access.exp * 1000)}. Buying now adds the days on top.
+          Your plan: <b>{access.tier === "trial" ? "Free trial" : access.tier.charAt(0).toUpperCase() + access.tier.slice(1)}</b>, {left(access.exp * 1000)}. Buying now adds the days on top.
         </div>
       )}
       <div className="plans">
         <div className="card plan">
           <div className="pname">Free trial</div>
           <div className="pprice">$0<span> / {b.trial_days} days</span></div>
-          <ul>{featureList(b).map((f) => <li key={f.key}>✓ {f.name}</li>)}</ul>
+          <ul>{featureList(b).map((f) => <li key={f.key}><Icon name="check" size={14} /> {f.name}</li>)}</ul>
           {access.tier === "free" && b.trial_available
             ? <button className="primary" onClick={async () => setMsg(await startTrial())}>Start free trial</button>
             : <button disabled>{access.tier === "trial" ? "Trial active" : "Trial used"}</button>}
@@ -300,8 +300,7 @@ export function PricingPage() {
             {p.key === "pro" && <div className="ribbon">Most popular</div>}
             <div className="pname">{p.name}</div>
             <div className="pprice">${p.price.toFixed(2)}<span> / {p.days} days</span></div>
-            <div className="muted small">{p.about}</div>
-            <ul>{featureList(b).map(({ key: k, name: f }) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? "✓" : "—"} {f}</li>)}</ul>
+            <ul>{featureList(b).map(({ key: k, name: f }) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? <Icon name="check" size={14} /> : <span aria-label="not included">—</span>} {f}</li>)}</ul>
             <button className="primary" disabled={!b.networks.length} onClick={() => setBuy(p)}>{b.networks.length ? `Get ${p.name}` : "Payments not set up yet"}</button>
           </div>
         ))}
@@ -355,7 +354,7 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
       setS(j);
       setBk("");
       setBs("");
-      setMsg({ ok: true, text: "Saved ✓ - customers see the new settings right away." });
+      setMsg({ ok: true, text: "Saved. Customers see the new settings right away." });
       onSaved();
       loadBilling();
     } catch (e) {
@@ -396,7 +395,7 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
       </div>
       {s.binance_key ? (
         <div className="row between wrap small">
-          <span className="up">✓ Connected {s.binance_key}{s.binance_info.read_only ? " · read-only" : " · ⚠ can also trade - a read-only key is safer"}{s.binance_info.ip_restricted ? " · IP-restricted" : ""}</span>
+          <span className="up">Connected {s.binance_key}{s.binance_info.read_only ? ", read-only" : ", warning: it can also trade, a read-only key is safer"}{s.binance_info.ip_restricted ? ", IP-restricted" : ""}</span>
           <button className="small" disabled={busy} onClick={() => save({ binance_remove: true })}>Remove</button>
         </div>
       ) : (
@@ -490,10 +489,10 @@ export function AdminPage() {
       {!d.enabled && <div className="softbanner" style={{ margin: "0 0 14px" }}>Subscriptions are OFF - everyone sees everything. Turn them on in Payment settings below.</div>}
       {d.enabled && d.networks.length === 0 && <div className="softbanner" style={{ margin: "0 0 14px" }}>Add your wallet address below - until then customers can only start the free trial.</div>}
       <div className="stats">
-        <div className="card stat"><div className="label">Online now</div><div className="value">{d.online}</div><div className="foot2">{d.online_paid} paid · {d.online_trial} on trial</div></div>
+        <div className="card stat"><div className="label">Online now</div><div className="value">{d.online}</div><div className="foot2">{d.online_paid} paid, {d.online_trial} on trial</div></div>
         <div className="card stat"><div className="label">Paid since restart</div><div className="value up">{income.toFixed(2)} USDT</div><div className="foot2">{d.payments.length} payments (full history: your wallet)</div></div>
-        <div className="card stat"><div className="label">Wallets</div><div className="value" style={{ fontSize: 15 }}>{d.networks.map((n) => n.key.toUpperCase()).join(" + ") || "none"}</div><div className="foot2">{d.networks.map((n) => n.address.slice(0, 6) + "…" + n.address.slice(-4)).join(" · ")}</div></div>
-        <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(" · ")}</div><div className="foot2">{d.trial_days}-day trial · free coins: {d.free_coins.join(", ")}</div></div>
+        <div className="card stat"><div className="label">Wallets</div><div className="value" style={{ fontSize: 15 }}>{d.networks.map((n) => n.key.toUpperCase()).join(" + ") || "none"}</div><div className="foot2">{d.networks.map((n) => n.address.slice(0, 6) + "…" + n.address.slice(-4)).join(", ")}</div></div>
+        <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(", ")}</div><div className="foot2">{d.trial_days}-day trial, free coins: {d.free_coins.join(", ")}</div></div>
       </div>
       <PaymentSettings onSaved={load} />
       <TwoStep />

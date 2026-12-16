@@ -50,9 +50,8 @@ export default function Whales() {
     <div className="page">
       <div className="pagehead">
         <div>
-          <div className="eyebrow">Whales</div>
           <h1>Whales</h1>
-          <p>Single big trades as they happen, and big orders placed, filled or pulled from the book.</p>
+          <p>Big trades and big orders, the moment they happen.</p>
         </div>
       </div>
       <div className="toolbar">
@@ -190,12 +189,12 @@ function PositionsList({ items }: { items: PositionEvent[] }) {
     <>
       <div className="cards2">
         <div className="card stat">
-          <div className="label">New longs opened · 1h</div>
+          <div className="label">New longs opened, last hour</div>
           <div className="value up">{usd(longs)}</div>
           <div className="foot2">big traders betting on price going up</div>
         </div>
         <div className="card stat">
-          <div className="label">New shorts opened · 1h</div>
+          <div className="label">New shorts opened, last hour</div>
           <div className="value down">{usd(shorts)}</div>
           <div className="foot2">big traders betting on price going down</div>
         </div>

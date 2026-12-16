@@ -6,6 +6,7 @@ import { pct, price, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import type { MT5View, MetalsPair, Pressure, WindowKey } from "../types";
 import DataState from "../components/DataState";
+import { tok } from "../theme";
 
 const NAMES: Record<string, string> = { XAUUSD: "Gold", XAGUSD: "Silver" };
 
@@ -18,7 +19,7 @@ function Spark({ series, mini = false }: { series: [number, number][]; mini?: bo
   const up = vals[vals.length - 1] >= vals[0];
   return (
     <svg className={mini ? "spark mini" : "spark"} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-      <path d={d} fill="none" stroke={up ? "#1fc77e" : "#f2495c"} strokeWidth="1.5" />
+      <path d={d} fill="none" stroke={up ? tok("up") : tok("down")} strokeWidth="1.5" />
     </svg>
   );
 }
@@ -29,19 +30,19 @@ function PairCard({ pair, mt, owner }: { pair: MetalsPair; mt?: MT5View; owner?:
     <section className="card metal">
       <div className="row between">
         <h2>{name}</h2>
-        {pair.binance_flow && <a className="small" href={`#/coin/${pair.market ?? "futures"}/${pair.binance}`}>Open {pair.binance} heatmap →</a>}
+        {pair.binance_flow && <a className="small" href={`#/coin/${pair.market ?? "futures"}/${pair.binance}`}>Open the {pair.binance} heatmap</a>}
       </div>
       <div className="metalcols">
         <div>
-          <h4>MT5 · {mt?.broker_symbol || pair.mt5}</h4>
+          <h4>MT5: {mt?.broker_symbol || pair.mt5}</h4>
           {mt ? (
             <>
               <div className="bigprice">{price(mt.mid)}</div>
               <div className="small">
-                Bid <b>{price(mt.bid)}</b> · Ask <b>{price(mt.ask)}</b> · Spread {mt.spread?.toFixed(3) ?? "—"}
+                Bid <b>{price(mt.bid)}</b>, Ask <b>{price(mt.ask)}</b>, Spread {mt.spread?.toFixed(3) ?? "—"}
               </div>
               <div className="small muted">
-                {mt.ticks_1m} ticks/min{mt.tick_activity ? ` (×${mt.tick_activity} vs 1h avg)` : ""} · last tick {mt.last_tick_age_sec ?? "—"}s ago
+                {mt.ticks_1m} ticks/min{mt.tick_activity ? ` (×${mt.tick_activity} vs 1h avg)` : ""}, last tick {mt.last_tick_age_sec ?? "—"}s ago
               </div>
               <Spark series={mt.series} />
               <div className="small muted">Broker tick data — price and activity, not traded volume.</div>
@@ -51,7 +52,7 @@ function PairCard({ pair, mt, owner }: { pair: MetalsPair; mt?: MT5View; owner?:
           )}
         </div>
         <div>
-          <h4>Binance {pair.market === "spot" ? "spot" : "perp"} · {pair.binance} (real exchange order flow)</h4>
+          <h4>Binance {pair.market === "spot" ? "spot" : "perp"}: {pair.binance} (real exchange order flow)</h4>
           {pair.binance_flow ? (
             <>
               <div className="bigprice">{price(pair.binance_price)}</div>
@@ -171,14 +172,13 @@ export default function Metals() {
     <div className="page">
       <div className="pagehead">
         <div>
-          <div className="eyebrow">Forex & gold</div>
           <h1>Forex &amp; Gold</h1>
-          <p>Gold, silver and currency pairs streamed live from your MT5 broker.</p>
+          <p>Gold, silver and currency pairs, live from the broker.</p>
         </div>
       </div>
       <div className="toolbar">
         <span className={`status ${metals?.bridge_connected ? "status-live" : "status-offline"}`}>
-          <i /> {metals?.bridge_connected ? `Broker feed live · ${metals.bridge_info.broker ?? ""}` : owner ? "MT5 bridge not connected — start mt5_bridge on your Windows PC" : "Forex broker feed is offline right now"}
+          <i /> {metals?.bridge_connected ? `Broker feed live, ${metals.bridge_info.broker ?? ""}` : owner ? "MT5 bridge not connected — start mt5_bridge on your Windows PC" : "Forex broker feed is offline right now"}
         </span>
         <span className="muted small">{symbols.length ? `${symbols.length} symbols live from your broker` : ""}</span>
       </div>

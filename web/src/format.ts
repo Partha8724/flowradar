@@ -40,3 +40,9 @@ export function qty(v: number): string {
 export function plural(n: number, one: string, many?: string): string {
   return `${n.toLocaleString()} ${n === 1 ? one : many ?? one + "s"}`;
 }
+
+/** Data words come in capitals from the exchange (LONG, SELL, HOLD); show them in sentence case. */
+export function word(v: string | undefined | null): string {
+  if (!v) return "";
+  return v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
+}

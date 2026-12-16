@@ -16,7 +16,7 @@ function SplitBar({ long, label }: { long?: number; label: string }) {
     <div className="lsrow">
       <div className="row between small">
         <span className="muted">{label}</span>
-        <span><b className="up">{long.toFixed(0)}% long</b> · <b className="down">{(100 - long).toFixed(0)}% short</b></span>
+        <span><b className="up">{long.toFixed(0)}% long</b>, <b className="down">{(100 - long).toFixed(0)}% short</b></span>
       </div>
       <div className="lsbar"><span style={{ width: `${long}%` }} /></div>
     </div>
@@ -29,7 +29,7 @@ export default function BigTraders({ market, symbol, base, p }: { market: Market
       <section className="card bigtraders">
         <h3>Big traders</h3>
         <p className="muted small">Long and short positions only exist on futures.</p>
-        <a href={`#/coin/futures/${symbol}`} className="small">See who is going long or short on {base} futures ›</a>
+        <a href={`#/coin/futures/${symbol}`} className="small">See who is going long or short on {base} futures</a>
       </section>
     );
   }
@@ -69,7 +69,7 @@ export default function BigTraders({ market, symbol, base, p }: { market: Market
           {p.liq_1h && (
             <div className="row between small liqline">
               <span className="muted">Liquidated 1h</span>
-              <span><span className="down">Longs {usd(p.liq_1h.long_usd)}</span> · <span className="up">Shorts {usd(p.liq_1h.short_usd)}</span></span>
+              <span><span className="down">Longs {usd(p.liq_1h.long_usd)}</span>, <span className="up">Shorts {usd(p.liq_1h.short_usd)}</span></span>
             </div>
           )}
           <h4 style={{ marginTop: 12 }}>Latest big moves</h4>

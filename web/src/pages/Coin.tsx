@@ -53,7 +53,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
   if (model.error === "pro") {
     return (
       <div className="page">
-        <a href="#/" className="back">‹ Scanner</a>
+        <a href="#/" className="back">Back to the scanner</a>
         <div style={{ maxWidth: 640, margin: "30px auto" }}>
           <Paywall feature="data" title={`${symbol.replace(/USDT$/, "")} live order flow, heatmap & big orders`} />
         </div>
@@ -63,11 +63,11 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
   if (model.error) {
     return (
       <div className="page">
-        <a href="#/" className="back">‹ Scanner</a>
+        <a href="#/" className="back">Back to the scanner</a>
         <div className="empty">
           {symbol.replace(/USDT$/, "")} is not in the tracked {market} list on this server (only the top coins by volume plus popular coins are tracked).
           <div style={{ marginTop: 10 }}>
-            <a href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>Try {market === "spot" ? "futures" : "spot"} ›</a> · <a href="#/">Back to scanner</a>
+            <a href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>Try {market === "spot" ? "futures" : "spot"}</a> or <a href="#/">go back to the scanner</a>
           </div>
         </div>
       </div>
@@ -77,7 +77,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
   return (
     <div className="page">
       <div className="coinhead">
-        <a href="#/" className="back">‹ Scanner</a>
+        <a href="#/" className="back">Back to the scanner</a>
         <div className="coincell">
           <CoinIcon base={base} size={40} />
           <h1>
@@ -97,7 +97,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
         )}
         <span className="grow" />
         <a className="small" href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>
-          View {market === "spot" ? "futures" : "spot"} ›
+          View {market === "spot" ? "futures" : "spot"}
         </a>
       </div>
 
@@ -136,7 +136,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
               <div>
                 <h3 style={{ marginBottom: 2 }}>Money heatmap</h3>
                 <div className="muted small">
-                  Where money is waiting to buy and sell{d?.book?.partial ? " · top 20 levels each side (light mode)" : ""}
+                  Where money is waiting to buy and sell{d?.book?.partial ? ", top 20 levels each side (light mode)" : ""}
                 </div>
               </div>
               <div className="row wrap">
@@ -251,7 +251,7 @@ function Tape({ model, whale, base, bigOnly }: { model: FocusModel; whale: numbe
           <span>{price(t[1])}</span>
           <span>{qty(t[2])}</span>
           <span>{usd(t[4])}</span>
-          <span title={t[4] >= whale ? "Whale trade" : ""}>{t[4] >= whale ? "WHALE" : t[3] ? "BUY" : "SELL"}</span>
+          <span title={t[4] >= whale ? "Whale trade" : ""}>{t[4] >= whale ? "Whale" : t[3] ? "Buy" : "Sell"}</span>
         </div>
       ))}
     </div>
@@ -267,7 +267,7 @@ function BigOrders({ d, base }: { d: SymbolDetail | null; base: string }) {
       {b.resting.length === 0 && <div className="muted small">None near the price right now.</div>}
       {b.resting.map((o) => (
         <div key={o.side + o.price} className={`borow ${o.side === "BID" ? "up" : "down"}`}>
-          <span>{o.side === "BID" ? "BUY" : "SELL"}</span>
+          <span>{o.side === "BID" ? "Buy" : "Sell"}</span>
           <span>{price(o.price)}</span>
           <span>{qty(o.qty)} {base}</span>
           <b>{usd(o.usd)}</b>
@@ -275,7 +275,7 @@ function BigOrders({ d, base }: { d: SymbolDetail | null; base: string }) {
         </div>
       ))}
       <div className="muted small" style={{ marginTop: 6 }}>
-        Last hour: {b.real_placed_1h} real big orders · {b.flashed_1h} flashed and vanished in under 10s (likely fake, hidden)
+        Last hour: {b.real_placed_1h} real big orders, {b.flashed_1h} flashed and vanished in under 10s (likely fake, hidden)
       </div>
     </div>
   );

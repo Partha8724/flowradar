@@ -39,8 +39,8 @@ export default function ConnectReal() {
             <div>
               <b>REAL Binance account connected</b>
               <div className="muted small">
-                Key {me.account.key}{me.account.label ? ` · ${me.account.label}` : ""} · {i.spot ? "Spot" : ""}{i.spot && i.futures ? " + " : ""}{i.futures ? "Futures" : ""}
-                {" · "}{i.ip_restricted ? "IP-restricted ✓" : "not IP-restricted"} · withdrawals off ✓
+                Key {me.account.key}{me.account.label ? `, ${me.account.label}` : ""}, {i.spot ? "Spot" : ""}{i.spot && i.futures ? " + " : ""}{i.futures ? "Futures" : ""}
+                {", "}{i.ip_restricted ? "IP-restricted" : "not IP-restricted"}, withdrawals off
               </div>
             </div>
           </div>
@@ -96,7 +96,7 @@ export default function ConnectReal() {
       </div>
       <h3>Connect your real Binance account</h3>
       <ol className="steps small">
-        <li>On <a href="https://www.binance.com/en/my/settings/api-management" target="_blank" rel="noreferrer">binance.com → API Management</a>, create an API key (System generated).</li>
+        <li>On <a href="https://www.binance.com/en/my/settings/api-management" target="_blank" rel="noreferrer">API Management on binance.com</a>, create an API key (System generated).</li>
         <li>Edit restrictions: tick <b>Enable Reading</b> and <b>Enable Spot &amp; Margin Trading</b> and/or <b>Enable Futures</b>.</li>
         <li><b className="down">Do NOT tick Enable Withdrawals</b> - FlowRadar refuses keys that can withdraw.</li>
         <li>Recommended: <b>Restrict access to trusted IPs only</b> and add the public IP of the computer that runs FlowRadar.</li>

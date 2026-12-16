@@ -142,7 +142,7 @@ export function onWhale(ev: WhaleEvent) {
   push({
     kind: buy ? "buy" : "sell",
     title: `${buy ? "BIG BUY" : "BIG SELL"} ${base} ${usd(ev.usd)}`,
-    body: `${qty(ev.qty)} ${base} market ${buy ? "bought" : "sold"} at ${price(ev.price)} · ${ev.market === "spot" ? "Spot" : "Futures"}`,
+    body: `${qty(ev.qty)} ${base} market ${buy ? "bought" : "sold"} at ${price(ev.price)}, ${ev.market === "spot" ? "Spot" : "Futures"}`,
     href: `#/coin/${ev.market}/${ev.symbol}`,
   });
 }
@@ -180,7 +180,7 @@ export function onPosition(ev: PositionEvent) {
   push({
     kind: l.kind,
     title: `${l.title} ${ev.base} ${usd(ev.usd)}`,
-    body: `${l.plain} · ${qty(ev.qty)} ${ev.base} at ${price(ev.price)}`,
+    body: `${l.plain}, ${qty(ev.qty)} ${ev.base} at ${price(ev.price)}`,
     href: `#/coin/futures/${ev.symbol}`,
   });
 }

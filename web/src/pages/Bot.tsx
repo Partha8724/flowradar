@@ -6,8 +6,9 @@ import BotArena, { useArena } from "../components/BotArena";
 import MasterTraderPanel from "../components/MasterTrader";
 import { getAccount } from "../api";
 import { ApiError } from "../api";
-import { pct, price, time, usd, plural } from "../format";
+import { pct, price, time, usd, plural, word } from "../format";
 import { useHashTab } from "../hashTab";
+import { tok, tokA } from "../theme";
 
 const money = (v: number) => (Math.abs(v) < 1000 ? `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toFixed(2)}` : usd(v, true));
 const horizon = (s: number) => (s < 120 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
@@ -104,9 +105,8 @@ function MyBot() {
       <div className="page bot">
         <div className="pagehead">
           <div>
-            <div className="eyebrow">AI bots</div>
-            <h1>AI Bot <span className="demopill">DEMO MONEY</span></h1>
-            <p>Connect your Binance demo account and the bot trades for you with fake money while it learns.</p>
+            <h1>AI Bot <span className="demopill">Demo money</span></h1>
+            <p>Your own bot, trading demo money while it learns.</p>
           </div>
         </div>
         <ConnectBinance />
@@ -130,15 +130,14 @@ function MyBot() {
     <div className="page bot">
       <div className="pagehead">
         <div>
-          <div className="eyebrow">AI bots</div>
-          <h1>AI Bot <span className="demopill">DEMO MONEY</span></h1>
-          <p>Reads the live order book and order flow, makes its own trades on your Binance demo account, and learns from every result.</p>
+          <h1>AI Bot <span className="demopill">Demo money</span></h1>
+          <p>Trades your Binance demo account and learns from every result.</p>
         </div>
         <div className="row">
           {st.running ? (
-            <button className="bigbtn stop" disabled={busy} onClick={() => act("stop")}>■ Stop bot</button>
+            <button className="bigbtn stop" disabled={busy} onClick={() => act("stop")}>Stop bot</button>
           ) : (
-            <button className="bigbtn go" disabled={busy || !st.has_keys} onClick={() => act("start")}>▶ Start bot</button>
+            <button className="bigbtn go" disabled={busy || !st.has_keys} onClick={() => act("start")}>Start bot</button>
           )}
         </div>
       </div>
@@ -149,8 +148,8 @@ function MyBot() {
         <b>{stateText}</b>
         <span className="muted small">
           {st.pause_reason || (st.settings.strategy !== "ai"
-            ? (st.following ? `Copies the "${st.following}" bot from the Bot Arena · ${(st.markets ?? [st.market]).join(" + ")} demo` : "Waiting for a bot with 30+ trades and profit to copy")
-            : !st.ready ? st.why_not_ready : `Trades when it is ${(st.settings.confidence * 100).toFixed(0)}%+ sure · ${(st.markets ?? [st.market]).join(" + ")} demo`)}
+            ? (st.following ? `Copies the "${st.following}" bot from the Bot Arena, ${(st.markets ?? [st.market]).join(" + ")} demo` : "Waiting for a bot with 30+ trades and profit to copy")
+            : !st.ready ? st.why_not_ready : `Trades when it is ${(st.settings.confidence * 100).toFixed(0)}%+ sure, ${(st.markets ?? [st.market]).join(" + ")} demo`)}
         </span>
       </div>
 
@@ -158,9 +157,9 @@ function MyBot() {
 
       <div className="stats">
         <div className="card stat">
-          <div className="label">Demo profit · all time</div>
+          <div className="label">Demo profit, all time</div>
           <div className={`value ${st.stats.pnl >= 0 ? "up" : "down"}`}>{money(st.stats.pnl)}</div>
-          <div className="foot2">today {money(st.stats.today_pnl)} · {plural(st.stats.today_trades, "trade")}</div>
+          <div className="foot2">today {money(st.stats.today_pnl)}, {plural(st.stats.today_trades, "trade")}</div>
         </div>
         <div className="card stat">
           <div className="label">Win rate</div>
@@ -171,20 +170,20 @@ function MyBot() {
           <div className="label" title="How often its up/down guess was right. It is not the trade win rate - trades also need to beat the stop and the fees.">Up/down guess accuracy</div>
           <div className="value">{st.model.accuracy === null ? "—" : `${(st.model.accuracy * 100).toFixed(1)}%`}</div>
           <div className="foot2">
-            confident: {st.model.confident_accuracy === null ? "—" : `${(st.model.confident_accuracy * 100).toFixed(1)}%`} ({st.model.confident_n}) · 50% = coin flip
+            confident: {st.model.confident_accuracy === null ? "—" : `${(st.model.confident_accuracy * 100).toFixed(1)}%`} ({st.model.confident_n}), 50% = coin flip
           </div>
         </div>
         <div className="card stat">
           <div className="label">Learned from</div>
           <div className="value">{st.model.samples.toLocaleString()}</div>
-          <div className="foot2">market moments · {st.model.learned_trades} own trades</div>
+          <div className="foot2">market moments, {st.model.learned_trades} own trades</div>
         </div>
       </div>
 
       <div className="botgrid">
         <div className="maincol">
           <section className="card">
-            <div className="row between"><h3>What the AI thinks now</h3><span className="muted small">chance each trade hits its target first · expected profit after fees</span></div>
+            <div className="row between"><h3>What the AI thinks now</h3><span className="muted small">chance each trade hits its target first, expected profit after fees</span></div>
             {st.settings.symbols.map((sym) => {
               const s = st.signals[sym];
               const base = sym.replace(/USDT$/, "");
@@ -200,9 +199,9 @@ function MyBot() {
                     <div className="tb"><span className="muted">Long</span><div className="tbar"><span className="up" style={{ width: `${long * 100}%` }} /></div><b>{(long * 100).toFixed(0)}%</b><span className={`small ${s && s.ev_long > 0 ? "up" : "muted"}`}>{s ? `${s.ev_long > 0 ? "+" : ""}${s.ev_long.toFixed(0)}bps` : "—"}</span></div>
                     <div className="tb"><span className="muted">Short</span><div className="tbar"><span className="down" style={{ width: `${short * 100}%` }} /></div><b>{(short * 100).toFixed(0)}%</b><span className={`small ${s && s.ev_short > 0 ? "up" : "muted"}`}>{s ? `${s.ev_short > 0 ? "+" : ""}${s.ev_short.toFixed(0)}bps` : "—"}</span></div>
                   </div>
-                  <span className={`decision ${decision.toLowerCase()}`}>{decision}</span>
+                  <span className={`decision ${decision.toLowerCase()}`}>{word(decision)}</span>
                   <span className="muted small why">
-                    {s ? `target ${(s.tp / 100).toFixed(2)}% · stop ${(s.sl / 100).toFixed(2)}% · ` : ""}{s?.reasons.slice(0, 2).join(" · ") || "collecting data…"}
+                    {s ? `target ${(s.tp / 100).toFixed(2)}%, stop ${(s.sl / 100).toFixed(2)}%, ` : ""}{s?.reasons.slice(0, 2).join(", ") || "collecting data…"}
                   </span>
                 </div>
               );
@@ -228,7 +227,7 @@ function MyBot() {
             </div>
             {(st.pending ?? []).map((p) => (
               <div key={p.symbol} className="small muted" style={{ marginBottom: 6 }}>
-                ⏳ {p.side} {p.symbol.replace(/USDT$/, "")} ({(p as { market?: string }).market ?? ""}) limit order at {price(p.limit)} waiting to fill (lower fee)…
+                {p.side === "BUY" ? "Buy" : p.side === "SELL" ? "Sell" : p.side} {p.symbol.replace(/USDT$/, "")} ({(p as { market?: string }).market ?? ""}) limit order at {price(p.limit)} waiting to fill (lower fee)…
               </div>
             ))}
             {st.open.length === 0 ? <div className="muted small">No open trades.</div> : (
@@ -238,7 +237,7 @@ function MyBot() {
                   {st.open.map((o) => (
                     <tr key={o.key} style={{ cursor: "default" }}>
                       <td className="left"><span className="coincell"><CoinIcon base={o.symbol.replace(/USDT$/, "")} size={20} /><b>{o.symbol.replace(/USDT$/, "")}</b><span className="pill">{o.market === "spot" ? "Spot" : "Futures"}</span></span></td>
-                      <td className={`left ${o.side === "LONG" ? "up" : "down"}`}>{o.side}</td>
+                      <td className={`left ${o.side === "LONG" ? "up" : "down"}`}>{word(o.side)}</td>
                       <td>{price(o.entry)}</td>
                       <td>{price(o.price)}</td>
                       <td className={o.move_bps >= 0 ? "up" : "down"}>{pct(o.move_bps / 100)}</td>
@@ -262,13 +261,13 @@ function MyBot() {
                       <span className="coincell">
                         <CoinIcon base={t.symbol.replace(/USDT$/, "")} size={22} />
                         <b>{t.symbol.replace(/USDT$/, "")}</b>
-                        <span className={`postag ${t.side === "LONG" ? "up" : "down"}`}>{t.side}</span>
+                        <span className={`postag ${t.side === "LONG" ? "up" : "down"}`}>{word(t.side)}</span>
                         {t.market && <span className="pill">{t.market === "spot" ? "Spot" : "Futures"}</span>}
-                        <span className="muted small">{t.reason} · {time(t.closed)}</span>
+                        <span className="muted small">{t.reason}, {time(t.closed)}</span>
                       </span>
                       <b className={t.win ? "up" : "down"}>{money(t.pnl)} <span className="small">({pct(t.move_bps / 100)})</span></b>
                     </div>
-                    <div className="small muted">Entered {price(t.entry)} → exit {price(t.exit)} · {(t.p * 100).toFixed(0)}% sure because {t.why.join(", ") || "—"}</div>
+                    <div className="small muted">Entered {price(t.entry)}, exit {price(t.exit)}, {(t.p * 100).toFixed(0)}% sure because {t.why.join(", ") || "—"}</div>
                     <div className={`lesson small ${t.lesson.startsWith("Mistake") ? "hot" : t.win ? "up" : "muted"}`}>{t.lesson}</div>
                   </div>
                 ))}
@@ -324,7 +323,7 @@ function EngineCard({ m }: { m: BotStatus["model"] }) {
       </div>
       {Object.entries(m.heads).map(([k, h]) => (
         <div key={k} className="headrow">
-          <div className="row between small"><b>{HEAD_NAME[k] ?? k}</b><span className="muted">{h.learned.toLocaleString()} learned{h.fast_relearn ? " · relearning fast" : ""}</span></div>
+          <div className="row between small"><b>{HEAD_NAME[k] ?? k}</b><span className="muted">{h.learned.toLocaleString()} learned{h.fast_relearn ? ", relearning fast" : ""}</span></div>
           <div className="teambar">
             {h.models.map((md, i) => (
               <span key={md.name} className={i ? "nn" : "lin"} style={{ width: `${md.weight * 100}%` }} title={`${md.name}: ${(md.weight * 100).toFixed(0)}% trust`}>
@@ -353,7 +352,7 @@ function EngineCard({ m }: { m: BotStatus["model"] }) {
       {m.drifts && m.drifts.length > 0 && (
         <div className="small" style={{ marginTop: 10 }}>
           <b>Market changes noticed</b>
-          {m.drifts.slice(0, 4).map((d) => <div key={d.time + d.head} className="muted">{time(d.time)} · {d.symbol.replace(/USDT$/, "")} · relearned faster</div>)}
+          {m.drifts.slice(0, 4).map((d) => <div key={d.time + d.head} className="muted">{time(d.time)}, {d.symbol.replace(/USDT$/, "")}, relearned faster</div>)}
         </div>
       )}
     </section>
@@ -373,13 +372,13 @@ function AccuracyChart({ history }: { history: BotStatus["model"]["history"] }) 
     <section className="card">
       <h3>Accuracy over time</h3>
       <svg viewBox={`0 0 ${W} ${H}`} className="accchart" preserveAspectRatio="none">
-        <line x1="0" x2={W} y1={ys(0.5)} y2={ys(0.5)} stroke="rgba(255,255,255,.2)" strokeDasharray="3 4" />
-        <path d={line(1)} fill="none" stroke="#4d7cff" strokeWidth="2" />
-        <path d={line(2)} fill="none" stroke="#1fc77e" strokeWidth="1.5" opacity=".8" />
+        <line x1="0" x2={W} y1={ys(0.5)} y2={ys(0.5)} stroke={tokA("text", 0.2)} strokeDasharray="3 4" />
+        <path d={line(1)} fill="none" stroke={tok("accent")} strokeWidth="2" />
+        <path d={line(2)} fill="none" stroke={tok("up")} strokeWidth="1.5" opacity=".8" />
       </svg>
       <div className="row small muted" style={{ gap: 14 }}>
-        <span><i className="lg" style={{ background: "#4d7cff" }} />all guesses</span>
-        <span><i className="lg" style={{ background: "#1fc77e" }} />confident guesses</span>
+        <span><i className="lg" style={{ background: tok("accent") }} />all guesses</span>
+        <span><i className="lg" style={{ background: tok("up") }} />confident guesses</span>
         <span>dashed = 50% (coin flip)</span>
       </div>
     </section>
@@ -405,7 +404,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
           <option value="best">Always copy the best bot (auto)</option>
           <option value="ai">AI Learner (own confidence setting)</option>
           {arena?.board.filter((r) => r.key !== "ai").map((r) => (
-            <option key={r.key} value={r.key}>Copy {r.name} · win {r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}%`} · {r.trades} trades</option>
+            <option key={r.key} value={r.key}>Copy {r.name}, win {r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}%`}, {r.trades} trades</option>
           ))}
         </select>
       </label>

@@ -21,6 +21,7 @@ const P: Record<string, JSX.Element> = {
   coins: <><ellipse cx="9" cy="7" rx="6" ry="3" /><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7M3 12v5c0 1.7 2.7 3 6 3 1.6 0 3-.3 4-.8" /><ellipse cx="17" cy="14" rx="4" ry="2" /><path d="M13 14v4c0 1.1 1.8 2 4 2s4-.9 4-2v-4" /></>,
   arrowup: <path d="M12 19V5M6 11l6-6 6 6" />,
   arrowdown: <path d="M12 5v14M6 13l6 6 6-6" />,
+  reset: <path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,

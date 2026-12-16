@@ -108,53 +108,46 @@ export default function Scanner() {
     <div className="page">
       <section className="hero">
         <div className="herotext">
-          <div className="eyebrow"><span className="livedot" aria-hidden /> Live · Binance order flow</div>
-          <h1 className="display">See where the money moves.<span className="dim"> Every trade, every second.</span></h1>
-          <p className="lede">
-            FlowRadar reads every trade and order book on Binance as it happens - whales, big orders, buying and selling pressure -
-            and puts it on one screen.
-          </p>
+          <h1 className="display">See where the money moves.</h1>
+          <p className="lede">Every trade and order book on Binance, live, on one screen.</p>
           <div className="herocta">
             <button className="btn-white" onClick={() => document.getElementById("scanner-table")?.scrollIntoView({ behavior: "smooth" })}>Open the live scanner</button>
             <a className="btn-ghost" href="#/bot/arena">See the AI bots</a>
           </div>
-          <dl className="heronums">
-            <div><dt>Coins live</dt><dd>{rows.length ? rows.length + locked : "—"}</dd></div>
-            <div><dt>Bought · {win}</dt><dd className="up">{rows.length ? usd(totals.buy) : "—"}</dd></div>
-            <div><dt>Sold · {win}</dt><dd className="down">{rows.length ? usd(totals.sell) : "—"}</dd></div>
-            <div><dt>Whale trades</dt><dd>{rows.length ? totals.whales : "—"}</dd></div>
-          </dl>
         </div>
-        <div className="heroviz">
+        <figure className="heroviz">
           <MoneyRadar rows={rows} market={effMarket} />
-          <div className="vizcap">Live money radar · <span className="up">●</span> buyers lead <span className="down">●</span> sellers lead · closer to the centre = more one-sided</div>
-        </div>
+          <figcaption className="vizcap">
+            <span><i className="key key-up" aria-hidden />Buyers lead</span>
+            <span><i className="key key-down" aria-hidden />Sellers lead</span>
+            <span>Nearer the centre means more one-sided</span>
+          </figcaption>
+        </figure>
       </section>
-      <TrustStrip />
       <div className="sectiontitle" id="scanner-table">
-        <div className="eyebrow">Scanner</div>
         <h2>Every coin, live</h2>
+        <p>Money bought and sold in the window you pick, refreshed every second.</p>
       </div>
       <div className="stats">
         <div className="card stat">
-          <div className="label">Bought · {win}</div>
+          <div className="label">Bought ({win})</div>
           <div className="value up">{rows.length ? usd(totals.buy) : "—"}</div>
           <div className="foot2">market buy orders</div>
         </div>
         <div className="card stat">
-          <div className="label">Sold · {win}</div>
+          <div className="label">Sold ({win})</div>
           <div className="value down">{rows.length ? usd(totals.sell) : "—"}</div>
           <div className="foot2">market sell orders</div>
         </div>
         <div className="card stat">
-          <div className="label">Net flow · {win}</div>
+          <div className="label">Net flow ({win})</div>
           <div className={`value ${totals.buy >= totals.sell ? "up" : "down"}`}>{rows.length ? usd(totals.buy - totals.sell, true) : "—"}</div>
           <div className="foot2">{rows.length ? `${((totals.buy / Math.max(1, totals.buy + totals.sell)) * 100).toFixed(0)}% of volume was buying` : "waiting for data"}</div>
         </div>
         <div className="card stat">
           <div className="label">Heavy movers</div>
           <div className="value">{rows.length ? totals.heavy : "—"}</div>
-          <div className="foot2">{plural(totals.whales, "whale trade")} · {plural(rows.length, "coin")}</div>
+          <div className="foot2">{plural(totals.whales, "whale trade")}, {plural(rows.length, "coin")}</div>
         </div>
       </div>
       <div className="toolbar">
@@ -185,14 +178,14 @@ export default function Scanner() {
       </div>
 
       <div className="cards2">
-        <Leaders title={`Heaviest buying · ${win}`} rows={topBuy} market={effMarket} side="buy" loaded={loaded} locked={locked} />
-        <Leaders title={`Heaviest selling · ${win}`} rows={topSell} market={effMarket} side="sell" loaded={loaded} locked={locked} />
+        <Leaders title={`Heaviest buying (${win})`} rows={topBuy} market={effMarket} side="buy" loaded={loaded} locked={locked} />
+        <Leaders title={`Heaviest selling (${win})`} rows={topSell} market={effMarket} side="sell" loaded={loaded} locked={locked} />
       </div>
 
       {locked > 0 && (
         <div className="lockbar">
           <span className="row"><Icon name="lock" /> <span><b>{plural(locked, "more coin")}</b> with live buying/selling, heatmaps and whales are in Lite / Pro.</span></span>
-          <span className="row"><TrialOrPro small /><a className="small" href="#/pricing">Plans ›</a></span>
+          <span className="row"><TrialOrPro small /><a className="small" href="#/pricing">See plans</a></span>
         </div>
       )}
       {rows.length === 0 ? (
@@ -241,7 +234,7 @@ export default function Scanner() {
                     const t = r.tf?.[k];
                     return (
                       <td key={k} className={`num ${!t || t.d === 0 ? "muted" : t.d > 0 ? "up" : "down"} ${k === win ? "selcol" : ""}`}
-                        title={t ? `${k}: bought ${usd(t.b)} (${qty(t.bq)} ${r.base}) · sold ${usd(t.s)} (${qty(t.sq)} ${r.base})` : ""}>
+                        title={t ? `${k}: bought ${usd(t.b)} (${qty(t.bq)} ${r.base}), sold ${usd(t.s)} (${qty(t.sq)} ${r.base})` : ""}>
                         {t ? usd(t.d, true) : "—"}
                       </td>
                     );
@@ -259,12 +252,12 @@ export default function Scanner() {
                   <td className="num">
                     <span className="up">{r.whale_buys}</span> / <span className="down">{r.whale_sells}</span>
                   </td>
-                  <td className="num" title={r.book?.bid_usd !== undefined ? `Buy orders ${usd(r.book.bid_usd)} · Sell orders ${usd(r.book.ask_usd)}` : ""}>
+                  <td className="num" title={r.book?.bid_usd !== undefined ? `Buy orders ${usd(r.book.bid_usd)}, Sell orders ${usd(r.book.ask_usd)}` : ""}>
                     {r.book?.bid_qty !== undefined ? (
                       <>
                         <span className="up">{qty(r.book.bid_qty)}</span> / <span className="down">{qty(r.book.ask_qty ?? 0)}</span>
                         <div className={`sub ${(r.book.imbalance ?? 0) >= 0 ? "up" : "down"}`}>
-                          {usd(r.book.bid_usd)} / {usd(r.book.ask_usd)} · {pct((r.book.imbalance ?? 0) * 100, 0)}
+                          {usd(r.book.bid_usd)} / {usd(r.book.ask_usd)}, {pct((r.book.imbalance ?? 0) * 100, 0)}
                         </div>
                       </>
                     ) : "—"}
@@ -291,6 +284,10 @@ export default function Scanner() {
         coin's average for the same length of time over the last 24h. <b>Orders waiting</b> = coins waiting to be bought (green) vs sold (red) in the 20 price levels closest to the price, with their dollar value. <b>Whales</b> = single trades
         above the coin's size threshold.
       </p>
+      <div className="sectiontitle trusttitle">
+        <h2>Why traders trust it</h2>
+      </div>
+      <TrustStrip />
     </div>
   );
 }
@@ -329,7 +326,7 @@ function PosCell({ p }: { p?: ScannerRow["pos"] }) {
     <>
       <span className={cls}>{label}</span>
       <div className="sub">
-        OI {p.oi5 !== undefined ? pct(p.oi5) : "—"}{p.tl !== undefined ? ` · top ${p.tl.toFixed(0)}% long` : ""}
+        OI {p.oi5 !== undefined ? pct(p.oi5) : "—"}{p.tl !== undefined ? `, top ${p.tl.toFixed(0)}% long` : ""}
       </div>
     </>
   );

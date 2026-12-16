@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, apiGet, apiPost, getTradeMode, setTradeMode, type AccountKind, type TradeStatus } from "../api";
-import { price, usd } from "../format";
+import { price, usd, word } from "../format";
 import type { Market, SymbolDetail } from "../types";
 
 /** null = loading, "login" = visitor must log in (public mode), otherwise the status. */
@@ -24,13 +24,13 @@ export function useTradeStatus(): TradeStatus | null | "login" {
 
 export function ModeBanner({ st }: { st: TradeStatus }) {
   if (st.mode === "live" && st.account?.kind === "live") {
-    return <div className="modebanner live">REAL MONEY — your Binance account · max {usd(st.max_order_usd)} per order · every order needs your PIN</div>;
+    return <div className="modebanner live">Real money in your Binance account, max {usd(st.max_order_usd)} per order, every order needs your PIN</div>;
   }
 
   return st.mode === "live" ? (
-    <div className="modebanner live">LIVE TRADING — REAL MONEY · max {usd(st.max_order_usd)} per order</div>
+    <div className="modebanner live">Live trading with real money, max {usd(st.max_order_usd)} per order</div>
   ) : (
-    <div className="modebanner test">DEMO — Binance demo account, fake money · max {usd(st.max_order_usd)} per order</div>
+    <div className="modebanner test">Demo: Binance demo account, fake money, max {usd(st.max_order_usd)} per order</div>
   );
 }
 
@@ -95,7 +95,7 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
         pin: pinNeeded ? pin : undefined,
       });
       setPin("");
-      setMsg({ ok: true, text: `Order sent ✓ (#${r.order.orderId}, ${r.order.status})` });
+      setMsg({ ok: true, text: `Order sent (#${r.order.orderId}, ${r.order.status})` });
       setAmount("");
     } catch (e) {
       setMsg({ ok: false, text: String((e as Error).message) });
@@ -146,8 +146,8 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
       ) : (
         <div className="confirmbox">
           <div>
-            <b className={side === "BUY" ? "up" : "down"}>{side}</b> {type.toLowerCase()} {usd(usdAmt)} of {base}
-            {type === "LIMIT" ? ` at ${price(Number(limit))}` : " at market price"} · {market === "spot" ? "Spot" : "Futures"}
+            <b className={side === "BUY" ? "up" : "down"}>{word(side)}</b> {type.toLowerCase()} {usd(usdAmt)} of {base}
+            {type === "LIMIT" ? ` at ${price(Number(limit))}` : " at market price"}, {market === "spot" ? "Spot" : "Futures"}
           </div>
           <div className={`small ${live ? "down" : "muted"}`}>{live ? "This uses REAL money from your Binance account." : "Demo account - fake money."}</div>
           {pinNeeded && (
@@ -164,7 +164,7 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
         </div>
       )}
       {msg && <div className={`small ${msg.ok ? "up" : "down"}`}>{msg.text}</div>}
-      <a className="small" href="#/account">Balances, positions & open orders →</a>
+      <a className="small" href="#/account">Balances, positions and open orders</a>
     </section>
   );
 }

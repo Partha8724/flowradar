@@ -43,7 +43,7 @@ export default function ConnectBinance({ compact = false }: { compact?: boolean 
             <span className="okdot" />
             <div>
               <b>Binance demo connected</b>
-              <div className="muted small">Key {me.account.key}{me.account.label ? ` · ${me.account.label}` : ""} · fake money only</div>
+              <div className="muted small">Key {me.account.key}{me.account.label ? `, ${me.account.label}` : ""}, fake money only</div>
             </div>
           </div>
           <button className="small" disabled={busy} onClick={async () => {
