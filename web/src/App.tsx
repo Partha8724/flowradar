@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { useLive } from "./store";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Scanner from "./pages/Scanner";
 import Login from "./pages/Login";
 
@@ -230,7 +231,7 @@ export default function App() {
       <ProblemBanner />
       <OfflineBanner />
       <main>
-        <Suspense fallback={<PageSkeleton />}>{page}</Suspense>
+        <ErrorBoundary key={hash}><Suspense fallback={<PageSkeleton />}>{page}</Suspense></ErrorBoundary>
       </main>
       <nav className="tabbar">
         {NAV.map(([k, href, label]) => (
