@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { FocusModel } from "../focusModel";
 import { price as fmtPrice, qty as fmtQty, usd } from "../format";
+import { Icon } from "./Icon";
+import { tok, tokA } from "../theme";
 
 /*
   Money heatmap
@@ -247,7 +249,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       const v = view.current;
       const mid = model.mid();
       if (!mid || model.columns.length === 0) {
-        ctx.fillStyle = "#6e6e73";
+        ctx.fillStyle = tok("text-3");
         ctx.font = "500 13px Inter Variable, system-ui";
         ctx.textAlign = "center";
         ctx.fillText(model.columns.length ? "Building heatmap…" : "Connecting to the live order book…", W / 2, H / 2);
@@ -352,7 +354,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       }
 
       // ---- grid lines
-      ctx.strokeStyle = "rgba(255,255,255,0.05)";
+      ctx.strokeStyle = tokA("text", 0.05);
       ctx.lineWidth = 1;
       const ticks = 8;
       for (let i = 1; i < ticks; i++) {
@@ -364,9 +366,9 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       const series = model.cvdSeries().filter((p) => p[0] >= firstSec && p[0] <= lastCol && p[1] > 0);
       if (series.length > 1) {
         ctx.save();
-        ctx.shadowColor = "rgba(255,255,255,0.5)";
+        ctx.shadowColor = tokA("text", 0.5);
         ctx.shadowBlur = 6;
-        ctx.strokeStyle = "#f5f5f7";
+        ctx.strokeStyle = tok("text");
         ctx.lineWidth = 1.6;
         ctx.lineJoin = "round";
         ctx.beginPath();
@@ -396,9 +398,9 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
         if (y < -r || y > plotH + r) return;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = a.buy ? "rgba(31,199,126,0.35)" : "rgba(242,73,92,0.35)";
+        ctx.fillStyle = a.buy ? tokA("up", 0.35) : tokA("down", 0.35);
         ctx.fill();
-        ctx.strokeStyle = a.buy ? "#1fc77e" : "#f2495c";
+        ctx.strokeStyle = a.buy ? tok("up") : tok("down");
         ctx.lineWidth = 1.2;
         ctx.stroke();
         if (a.usd >= opts.current.whaleUsd) bubbleLabels.push({ x, y: y - r - 4, text: `${a.buy ? "Bought" : "Sold"} ${usd(a.usd)}`, buy: a.buy });
@@ -409,10 +411,10 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
         const w = ctx.measureText(b.text).width + 10;
         const bx = Math.min(plotW - w / 2 - 2, Math.max(w / 2 + 2, b.x));
         const by = Math.max(14, b.y);
-        ctx.fillStyle = "rgba(5,6,8,0.78)";
+        ctx.fillStyle = tokA("bg", 0.78);
         roundRect(ctx, bx - w / 2, by - 11, w, 15, 5);
         ctx.fill();
-        ctx.fillStyle = b.buy ? "#5be27f" : "#ff6b62";
+        ctx.fillStyle = b.buy ? tok("up-hi") : tok("down-hi");
         ctx.fillText(b.text, bx, by);
       }
       ctx.textAlign = "left";
@@ -437,19 +439,19 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
         for (let r = 0; r < rows; r++) pmax = Math.max(pmax, pb[r], pa[r]);
         if (showProfile && pmax > 0) {
           const x0 = plotW;
-          ctx.fillStyle = "rgba(10,11,14,0.92)";
+          ctx.fillStyle = tokA("bg", 0.92);
           ctx.fillRect(x0, 0, profW, plotH);
           const rh = plotH / rows;
           for (let r = 0; r < rows; r++) {
             const val = Math.max(pb[r], pa[r]);
             if (val <= 0) continue;
             const w = Math.max(1, Math.sqrt(val / pmax) * (profW - 6));
-            ctx.fillStyle = pb[r] >= pa[r] ? "rgba(31,199,126,0.75)" : "rgba(242,73,92,0.75)";
+            ctx.fillStyle = pb[r] >= pa[r] ? tokA("up", 0.75) : tokA("down", 0.75);
             ctx.fillRect(x0 + profW - 3 - w, plotH - (r + 1) * rh, w, Math.max(1, rh - 0.5));
           }
-          ctx.fillStyle = "rgba(255,255,255,0.08)";
+          ctx.fillStyle = tokA("text", 0.08);
           ctx.fillRect(x0, 0, 1, plotH);
-          ctx.fillStyle = "#6e6e73";
+          ctx.fillStyle = tok("text-3");
           ctx.font = "600 9px Inter Variable, system-ui";
           ctx.fillText("NOW", x0 + 6, plotH - 6);
         }
@@ -474,43 +476,43 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
         for (const b of chosen) {
           if (b.y < 52 || b.y > plotH - 10 || placed.some((y) => Math.abs(y - b.y) < 20)) continue;
           placed.push(b.y);
-          const text = `${b.bid ? "BUY" : "SELL"} ${usd(b.usd)} · ${fmtQty(b.q)} ${opts.current.base}`;
+          const text = `${b.bid ? "Buy" : "Sell"} ${usd(b.usd)}, ${fmtQty(b.q)} ${opts.current.base}`;
           const w = ctx.measureText(text).width + 16;
           const x = plotW - w - 6;
-          ctx.strokeStyle = b.bid ? "rgba(31,199,126,0.55)" : "rgba(242,73,92,0.55)";
+          ctx.strokeStyle = b.bid ? tokA("up", 0.55) : tokA("down", 0.55);
           ctx.setLineDash([2, 3]);
           ctx.beginPath(); ctx.moveTo(x - 30, Math.round(b.y) + 0.5); ctx.lineTo(x, Math.round(b.y) + 0.5); ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = b.bid ? "rgba(6,40,20,0.92)" : "rgba(50,10,10,0.92)";
+          ctx.fillStyle = b.bid ? tokA("up-deep", 0.92) : tokA("down-deep", 0.92);
           roundRect(ctx, x, b.y - 10, w, 20, 7);
           ctx.fill();
-          ctx.strokeStyle = b.bid ? "rgba(31,199,126,0.8)" : "rgba(242,73,92,0.8)";
+          ctx.strokeStyle = b.bid ? tokA("up", 0.8) : tokA("down", 0.8);
           ctx.lineWidth = 1;
           ctx.stroke();
-          ctx.fillStyle = b.bid ? "#7cf29a" : "#ff8a82";
+          ctx.fillStyle = b.bid ? tok("up-hi") : tok("down-hi");
           ctx.fillText(text, x + 8, b.y + 4);
         }
       }
 
       // ---- price axis
       const ax = plotW + profW;
-      ctx.fillStyle = "rgba(14,16,20,0.96)";
+      ctx.fillStyle = tokA("surface", 0.96);
       ctx.fillRect(ax, 0, AXIS_W, H);
-      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.fillStyle = tokA("text", 0.08);
       ctx.fillRect(ax, 0, 1, H);
       ctx.font = "500 11px Inter Variable, system-ui";
-      ctx.fillStyle = "#8e8e93";
+      ctx.fillStyle = tok("text-3");
       for (let i = 0; i <= ticks; i++) {
         const p = hi - ((hi - lo) * i) / ticks;
         const y = (plotH * i) / ticks;
         ctx.fillText(fmtPrice(p), ax + 8, Math.min(plotH - 3, Math.max(11, y + 4)));
       }
       // ---- time axis
-      ctx.fillStyle = "rgba(14,16,20,0.96)";
+      ctx.fillStyle = tokA("surface", 0.96);
       ctx.fillRect(0, plotH, plotW + profW, TIME_H);
-      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.fillStyle = tokA("text", 0.08);
       ctx.fillRect(0, plotH, plotW + profW, 1);
-      ctx.fillStyle = "#8e8e93";
+      ctx.fillStyle = tok("text-3");
       const tStep = cols <= 120 ? 15 : cols <= 300 ? 60 : cols <= 600 ? 120 : 180;
       for (let s = Math.ceil(firstSec / tStep) * tStep; s <= lastCol; s += tStep) {
         const x = xOf(s);
@@ -526,13 +528,13 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       const ly = yOf(last);
       if (ly > 0 && ly < plotH) {
         ctx.setLineDash([3, 4]);
-        ctx.strokeStyle = "rgba(245,245,247,0.35)";
+        ctx.strokeStyle = tokA("text", 0.35);
         ctx.beginPath(); ctx.moveTo(0, Math.round(ly) + 0.5); ctx.lineTo(ax, Math.round(ly) + 0.5); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "#f5f5f7";
+        ctx.fillStyle = tok("text");
         roundRect(ctx, ax + 3, ly - 10, AXIS_W - 6, 20, 6);
         ctx.fill();
-        ctx.fillStyle = "#08090b";
+        ctx.fillStyle = tok("bg");
         ctx.font = "600 11px Inter Variable, system-ui";
         ctx.fillText(fmtPrice(last), ax + 9, ly + 4);
       }
@@ -541,16 +543,16 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       const h = hover.current;
       const tipEl = tip.current;
       if (h && h.x < plotW && h.y < plotH && h.x >= 0 && h.y >= 0) {
-        ctx.strokeStyle = "rgba(255,255,255,0.28)";
+        ctx.strokeStyle = tokA("text", 0.28);
         ctx.setLineDash([2, 3]);
         ctx.beginPath(); ctx.moveTo(0, Math.round(h.y) + 0.5); ctx.lineTo(plotW, Math.round(h.y) + 0.5); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(Math.round(h.x) + 0.5, 0); ctx.lineTo(Math.round(h.x) + 0.5, plotH); ctx.stroke();
         ctx.setLineDash([]);
         const p = hi - (h.y / plotH) * (hi - lo);
-        ctx.fillStyle = "#4d7cff";
+        ctx.fillStyle = tok("accent");
         roundRect(ctx, ax + 3, h.y - 10, AXIS_W - 6, 20, 6);
         ctx.fill();
-        ctx.fillStyle = "#fff";
+        ctx.fillStyle = tok("text");
         ctx.font = "600 11px Inter Variable, system-ui";
         ctx.fillText(fmtPrice(p), ax + 9, h.y + 4);
         if (tipEl) {
@@ -560,10 +562,10 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
           const t = new Date((firstSec + c) * 1000).toLocaleTimeString();
           const coins = (v: number) => `${fmtQty(v / p)} ${opts.current.base}`;
           const side = bv >= av
-            ? (bv > 0 ? `<span style="color:#1fc77e">Buy orders waiting: <b>${usd(bv)}</b> (${coins(bv)})</span>` : `<span style="color:#8e8e93">No orders waiting here</span>`)
-            : `<span style="color:#f2495c">Sell orders waiting: <b>${usd(av)}</b> (${coins(av)})</span>`;
+            ? (bv > 0 ? `<span style="color:${tok("up")}">Buy orders waiting: <b>${usd(bv)}</b> (${coins(bv)})</span>` : `<span style="color:${tok("text-3")}">No orders waiting here</span>`)
+            : `<span style="color:${tok("down")}">Sell orders waiting: <b>${usd(av)}</b> (${coins(av)})</span>`;
           const dist = ((p - last) / last) * 100;
-          tipEl.innerHTML = `<b>${fmtPrice(p)}</b> <span style="color:#8e8e93">${dist >= 0 ? "+" : ""}${dist.toFixed(2)}% from price</span><br>${side}<br><span style="color:#8e8e93">${t}</span>`;
+          tipEl.innerHTML = `<b>${fmtPrice(p)}</b> <span style="color:${tok("text-3")}">${dist >= 0 ? "+" : ""}${dist.toFixed(2)}% from price</span><br>${side}<br><span style="color:${tok("text-3")}">${t}</span>`;
           const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
           const tx = h.x + 16 + tw > plotW ? h.x - tw - 16 : h.x + 16;
           const ty = Math.min(plotH - th - 6, Math.max(6, h.y - th / 2));
@@ -582,7 +584,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
     <>
       <div ref={wrap} className={`heatwrap ${expanded ? "expanded" : ""}`}>
         <div className="heattools">
-          <button className={`wide ${live ? "on" : ""}`} onClick={goLive} title="Follow the live price">● Live</button>
+          <button className={`wide ${live ? "on" : ""}`} onClick={goLive} title="Follow the live price">Live</button>
           <button className="opt" onClick={() => zoomPrice(0.7)} title="Zoom in on price">+</button>
           <button className="opt" onClick={() => zoomPrice(1.4)} title="Zoom out on price">−</button>
           <span className="heatseg">
@@ -590,8 +592,8 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
               <button key={t} className={viewSec === t ? "on" : ""} onClick={() => setTime(t)} title={`Show the last ${t / 60} minutes`}>{t / 60}m</button>
             ))}
           </span>
-          <button className="opt" onClick={reset} title="Reset view">⟲</button>
-          <button onClick={() => setExpanded((x) => !x)} title={expanded ? "Close (Esc)" : "Full screen"}>{expanded ? "✕" : "⤢"}</button>
+          <button className="opt" onClick={reset} title="Reset view" aria-label="Reset view"><Icon name="reset" size={15} /></button>
+          <button onClick={() => setExpanded((x) => !x)} title={expanded ? "Close (Esc)" : "Full screen"} aria-label={expanded ? "Close full screen" : "Full screen"}><Icon name={expanded ? "close" : "expand"} size={15} /></button>
         </div>
         <canvas ref={ref} className="heatmap" />
         <div ref={tip} className="heattip" style={{ left: 0, top: 0, opacity: 0, transition: "opacity .15s" }} />
@@ -600,13 +602,13 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       <div className="heatlegend">
         <span><i className="grad" style={{ background: cssGrad(BID_PAL) }} />Buy orders waiting</span>
         <span><i className="grad" style={{ background: cssGrad(ASK_PAL) }} />Sell orders waiting</span>
-        <span><i className="dot" style={{ background: "rgba(31,199,126,.4)", boxShadow: "inset 0 0 0 1.5px #1fc77e" }} />Market buy</span>
-        <span><i className="dot" style={{ background: "rgba(242,73,92,.4)", boxShadow: "inset 0 0 0 1.5px #f2495c" }} />Market sell</span>
+        <span><i className="dot" style={{ background: tokA("up", 0.4), boxShadow: `inset 0 0 0 1.5px ${tok("up")}` }} />Market buy</span>
+        <span><i className="dot" style={{ background: tokA("down", 0.4), boxShadow: `inset 0 0 0 1.5px ${tok("down")}` }} />Market sell</span>
         <span className="muted">Brightest ≈ {scaleUsd ? usd(scaleUsd) : "—"} at one price</span>
         <span className="grow" />
         <span className="muted">Labels = biggest orders waiting right now</span>
-        <span className="muted hint-desk">Scroll = zoom · Shift+scroll = time · Drag = move · Double-click = live</span>
-        <span className="muted hint-touch">Pinch = zoom · Drag = move</span>
+        <span className="muted hint-desk">Scroll to zoom, Shift+scroll for time, drag to move, double-click to go live</span>
+        <span className="muted hint-touch">Pinch to zoom, drag to move</span>
       </div>
     </>
   );

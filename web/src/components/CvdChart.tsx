@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { FocusModel } from "../focusModel";
 import { usd } from "../format";
+import { tok } from "../theme";
 
 /** Price (top) and cumulative volume delta (bottom) for the last 15 minutes. */
 export default function CvdChart({ model }: { model: FocusModel }) {
@@ -23,7 +24,7 @@ export default function CvdChart({ model }: { model: FocusModel }) {
       ctx.clearRect(0, 0, W, H);
       const s = model.cvdSeries().filter((p) => p[1] > 0).slice(-900);
       if (s.length < 2) {
-        ctx.fillStyle = "#8e8e93";
+        ctx.fillStyle = tok("text-3");
         ctx.font = "12px system-ui";
         ctx.fillText("Collecting trades…", 10, 20);
         return;
@@ -48,18 +49,18 @@ export default function CvdChart({ model }: { model: FocusModel }) {
         }
         return { mn, mx };
       };
-      line(s.map((p) => p[1]), 0, half, "#e6edf3", false);
+      line(s.map((p) => p[1]), 0, half, tok("text"), false);
       const cvdVals = s.map((p) => p[2] - s[0][2]);
       const net = cvdVals[cvdVals.length - 1];
-      line(cvdVals, half, half, net >= 0 ? "#1fc77e" : "#f2495c", true);
-      ctx.fillStyle = "#8e8e93";
+      line(cvdVals, half, half, net >= 0 ? tok("up") : tok("down"), true);
+      ctx.fillStyle = tok("text-3");
       ctx.font = "11px system-ui";
       ctx.fillText("Price", W - 64, 14);
       ctx.fillText("Net delta", W - 64, half + 14);
-      ctx.fillStyle = net >= 0 ? "#1fc77e" : "#f2495c";
+      ctx.fillStyle = net >= 0 ? tok("up") : tok("down");
       ctx.font = "12px ui-monospace, monospace";
       ctx.fillText(usd(net, true), W - 64, half + 30);
-      ctx.fillStyle = "#1f2733";
+      ctx.fillStyle = tok("hair-2");
       ctx.fillRect(0, half, W, 1);
     };
     raf = requestAnimationFrame(draw);

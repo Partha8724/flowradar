@@ -4,6 +4,7 @@ import { apiGet } from "../api";
 import type { FocusModel } from "../focusModel";
 import type { Market } from "../types";
 import { price, usd } from "../format";
+import { tok, tokA } from "../theme";
 
 const INTERVALS: [string, number][] = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600], ["4h", 14400], ["1d", 86400]];
 
@@ -23,19 +24,19 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
     const secs = INTERVALS.find(([k]) => k === interval)![1];
     const chart: IChartApi = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "rgba(0,0,0,0)" }, textColor: "#7d8490", fontSize: 11, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif",
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), fontSize: 11, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif",
         attributionLogo: false }, // credited in the page footer instead (Apache-2.0 NOTICE)
       localization: { priceFormatter: (p: number) => price(p) },
-      grid: { vertLines: { color: "rgba(255,255,255,0.03)" }, horzLines: { color: "rgba(255,255,255,0.03)" } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "rgba(255,255,255,0.25)", width: 1, style: 3, labelBackgroundColor: "#272b33" }, horzLine: { color: "rgba(255,255,255,0.25)", width: 1, style: 3, labelBackgroundColor: "#272b33" } },
-      rightPriceScale: { borderColor: "#1c1f25", scaleMargins: { top: 0.06, bottom: 0.3 } },
-      timeScale: { borderColor: "#1c1f25", timeVisible: true, secondsVisible: false, rightOffset: 4 },
+      grid: { vertLines: { color: tokA("text", 0.03) }, horzLines: { color: tokA("text", 0.03) } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") }, horzLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") } },
+      rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.3 } },
+      timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 4 },
     });
     const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({
-      upColor: "#1fc77e", downColor: "#f2495c", borderVisible: false, wickUpColor: "#1fc77e", wickDownColor: "#f2495c",
+      upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down"),
     });
-    const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: "rgba(242,73,92,.42)" });
-    const bought = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: "rgba(31,199,126,.65)" });
+    const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("down", 0.42) });
+    const bought = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("up", 0.65) });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.75, bottom: 0 } });
 
     let data: Candle[] = [];
@@ -129,7 +130,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
       <div className="row between">
         <div>
           <h3 style={{ marginBottom: 2 }}>Candles</h3>
-          <div className="muted small">Volume bars: green = bought, red = sold{source === "live" ? " · built live since the server started" : ""}</div>
+          <div className="muted small">Volume bars: green = bought, red = sold{source === "live" ? ", built live since the server started" : ""}</div>
         </div>
         <div className="seg small">
           {INTERVALS.map(([k]) => (

@@ -1,5 +1,6 @@
 import { usd } from "../format";
 import CoinIcon from "./CoinIcon";
+import { tokA } from "../theme";
 
 export interface FlowTile {
   key: string;
@@ -23,23 +24,23 @@ export default function FlowMap({ tiles, max = 60 }: { tiles: FlowTile[]; max?: 
           const strength = Math.min(1, Math.abs(t.buyPct - 50) / 20); // 70%+ buys = full green
           const buy = t.buyPct >= 50;
           const a = 0.08 + strength * 0.5;
-          const bg = buy ? `rgba(31,199,126,${a.toFixed(3)})` : `rgba(242,73,92,${a.toFixed(3)})`;
+          const bg = tokA(buy ? "up" : "down", Number(a.toFixed(3)));
           const w = Math.sqrt(t.volume) / top;
           return (
             <a key={t.key} href={t.href} className="tile" style={{ background: bg, flexGrow: Math.max(w * 10, 1), minWidth: 74 + w * 120, minHeight: 54 + w * 46 }}
-              title={`${t.label}: ${usd(t.volume)} traded · ${t.buyPct.toFixed(1)}% buys · net ${usd(t.net, true)}`}>
+              title={`${t.label}: ${usd(t.volume)} traded, ${t.buyPct.toFixed(1)}% buys, net ${usd(t.net, true)}`}>
               <span className="tilehead"><CoinIcon base={t.label} size={Math.round(16 + w * 10)} /><b style={{ fontSize: 12 + w * 8 }}>{t.label}</b></span>
               <span>{usd(t.net, true)}</span>
-              <span className="tile-sub">{t.buyPct.toFixed(0)}% buy{t.chg !== undefined ? ` · ${t.chg > 0 ? "+" : ""}${t.chg.toFixed(1)}%` : ""}</span>
+              <span className="tile-sub">{t.buyPct.toFixed(0)}% buy{t.chg !== undefined ? `, ${t.chg > 0 ? "+" : ""}${t.chg.toFixed(1)}%` : ""}</span>
             </a>
           );
         })}
       </div>
       <div className="maplegend small muted">
         <span>Tile size = money traded</span>
-        <span className="lg"><i style={{ background: "rgba(242,73,92,.65)" }} />Sellers winning</span>
-        <span className="lg"><i style={{ background: "rgba(255,255,255,.12)" }} />Balanced</span>
-        <span className="lg"><i style={{ background: "rgba(31,199,126,.65)" }} />Buyers winning</span>
+        <span className="lg"><i style={{ background: tokA("down", 0.65) }} />Sellers winning</span>
+        <span className="lg"><i style={{ background: tokA("text", 0.12) }} />Balanced</span>
+        <span className="lg"><i style={{ background: tokA("up", 0.65) }} />Buyers winning</span>
       </div>
     </>
   );
