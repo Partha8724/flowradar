@@ -120,3 +120,14 @@ def test_profit_factor_never_divides_by_zero(tmp_path):
     assert b[k0]["profit_factor"] is None and b[k0]["no_losses"] is True
     assert b[k1]["profit_factor"] == 2.0 and b[k1]["no_losses"] is False
     assert b[k2]["profit_factor"] is None and b[k2]["no_losses"] is False  # no trades: shown as a dash
+
+
+def test_one_trial_state():
+    p = Payments(cfg_on())
+    assert p.trial_available("1.1.1.1", None)
+    lic, _ = p.start_trial("1.1.1.1", None)
+    assert not p.trial_available("1.1.1.1", lic)  # this browser used its trial
+    old, _ = p.issue("pro", -1)
+    assert not p.trial_available("9.9.9.9", old)  # an ended paid plan: offer "Get Pro", not a trial
+    p.start_trial("1.1.1.1", None)
+    assert not p.trial_available("1.1.1.1", None)  # two trials from one network

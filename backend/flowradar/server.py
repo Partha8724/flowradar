@@ -766,7 +766,8 @@ class FlowRadar:
         return web.json_response({"error": "This is part of the paid plans.", "locked": True, "feature": feature}, status=402)
 
     async def billing_api(self, request: web.Request) -> web.Response:
-        return web.json_response({**self.payments.public_state(), "access": self._access(request).view()})
+        return web.json_response({**self.payments.public_state(), "access": self._access(request).view(),
+                                  "trial_available": self.payments.trial_available(client_ip(request), request.headers.get("X-FR-License"))})
 
     async def billing_trial(self, request: web.Request) -> web.Response:
         ip = client_ip(request)

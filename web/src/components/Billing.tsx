@@ -9,6 +9,8 @@ export interface Network { key: string; name: string; address: string; fee: stri
 export interface Billing {
   enabled: boolean; trial_days: number; free_coins: string[]; plans: Plan[]; networks: Network[]; contact?: string;
   features?: FeatureInfo[];
+  /** the server's one answer to "can this visitor still start a free trial?" */
+  trial_available?: boolean;
   access: { tier: string; features: string[]; exp: number; id: string };
 }
 
@@ -78,6 +80,29 @@ function left(ms: number): string {
   return days ? `${days}d ${hours}h left` : `${hours}h ${Math.floor((d % 3_600_000) / 60_000)}m left`;
 }
 
+/** Shared trial state for every button (top bar, lock screens, Pricing). */
+export function useTrialAvailable(): boolean {
+  const b = useBilling();
+  return !!b?.trial_available;
+}
+
+/** The trial button, or "Get Pro" once the trial is used - the same everywhere. */
+export function TrialOrPro({ small = false }: { small?: boolean }) {
+  const b = useBilling();
+  const can = useTrialAvailable();
+  const [msg, setMsg] = useState<string | null>(null);
+  const cls = `primary ${small ? "small" : ""}`;
+  if (!b?.enabled) return null;
+  return (
+    <>
+      {can
+        ? <button className={cls} style={{ width: "auto" }} onClick={async () => setMsg(await startTrial())}>{small ? "Free trial" : `Start ${b.trial_days}-day free trial`}</button>
+        : <a className={`${cls} linkbtn`} href="#/pricing">Get Pro</a>}
+      {msg && <span className="down small">{msg}</span>}
+    </>
+  );
+}
+
 export async function startTrial(): Promise<string | null> {
   try {
     const j = await apiPost<{ ok: boolean; license?: string; error?: string }>("/api/billing/trial", {});
@@ -95,9 +120,10 @@ export function PlanBadge() {
   const access = useAccess();
   if (!b?.enabled || !access || access.tier === "owner") return null;
   if (access.tier === "free") {
-    return getLicense()
-      ? <a className="planbadge ended" href="#/pricing" title="Your plan has ended">Plan ended · Renew</a>
-      : <a className="planbadge free" href="#/pricing"><Icon name="spark" /> Free trial</a>;
+    if (getLicense()) return <a className="planbadge ended" href="#/pricing" title="Your plan has ended">Plan ended · Renew</a>;
+    return b.trial_available
+      ? <a className="planbadge free" href="#/pricing"><Icon name="spark" /> Free trial</a>
+      : <a className="planbadge free" href="#/pricing">Get Pro</a>;
   }
   const label = access.tier === "trial" ? "Trial" : access.tier === "lite" ? "Lite" : "Pro";
   const ended = access.exp * 1000 <= Date.now();
@@ -107,28 +133,20 @@ export function PlanBadge() {
 /** Shown instead of a paid feature. */
 export function Paywall({ feature, title, compact = false }: { feature: string; title?: string; compact?: boolean }) {
   const b = useBilling();
-  const access = useAccess();
-  const [msg, setMsg] = useState<string | null>(null);
   const cheapest = planFor(b, feature);
-  // a stored license that no longer unlocks anything = trial or plan already used -> offer Renew, not a new trial
-  const trialUsed = !access || access.tier !== "free" || !!getLicense();
+  const canTrial = useTrialAvailable();
   return (
     <div className={`card paywall ${compact ? "compact" : ""}`}>
       <div className="lock"><Icon name="lock" size={22} /></div>
       <h3>{title ?? featureName(b, feature)}</h3>
       <p className="muted small">
         {cheapest ? `Included in ${cheapest.name} ($${cheapest.price.toFixed(2)} / ${cheapest.days} days)` : "Included in the paid plans"}
-        {b && !trialUsed ? ` · try everything free for ${b.trial_days} days, no payment needed` : ""}
+        {b && canTrial ? ` · try everything free for ${b.trial_days} days, no payment needed` : ""}
       </p>
-      <div className="row" style={{ justifyContent: "center", gap: 10 }}>
-        {b && !trialUsed && (
-          <button className="primary" style={{ width: "auto" }} onClick={async () => setMsg(await startTrial())}>
-            Start {b.trial_days}-day free trial
-          </button>
-        )}
-        <a className={`primary linkbtn ${trialUsed ? "" : "ghost"}`} href="#/pricing">{trialUsed && getLicense() ? "Renew your plan" : "See plans"}</a>
+      <div className="row" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+        <TrialOrPro />
+        {canTrial && <a className="primary linkbtn ghost" href="#/pricing">See plans</a>}
       </div>
-      {msg && <div className="down small" style={{ marginTop: 8 }}>{msg}</div>}
     </div>
   );
 }
@@ -253,7 +271,6 @@ export function PricingPage() {
   if (!b.enabled) {
     return <div className="page"><div className="empty">Everything is free on this server - no plans needed.</div></div>;
   }
-  const trialUsed = access.tier === "free" && !!getLicense();
   return (
     <div className="page pricing">
       <div className="pagehead center">
@@ -272,7 +289,7 @@ export function PricingPage() {
           <div className="pname">Free trial</div>
           <div className="pprice">$0<span> / {b.trial_days} days</span></div>
           <ul>{featureList(b).map((f) => <li key={f.key}>✓ {f.name}</li>)}</ul>
-          {access.tier === "free" && !trialUsed
+          {access.tier === "free" && b.trial_available
             ? <button className="primary" onClick={async () => setMsg(await startTrial())}>Start free trial</button>
             : <button disabled>{access.tier === "trial" ? "Trial active" : "Trial used"}</button>}
         </div>

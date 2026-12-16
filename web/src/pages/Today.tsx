@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import CoinIcon, { FxIcon } from "../components/CoinIcon";
 import { useArena } from "../components/BotArena";
-import { startTrial, useAccess, useCan } from "../components/Billing";
+import { TrialOrPro, useAccess, useCan } from "../components/Billing";
 import { live, useLive } from "../store";
 import { pct, price, qty, usd, plural } from "../format";
 import { DeltaBar } from "../components/SignalTag";
@@ -215,7 +215,7 @@ function TodayLock() {
   return (
     <div className="lockbar">
       <span className="row"><Icon name="lock" /> <span>Today's full ranking of <b>{plural(locked, "more coin")}</b> is in Lite / Pro.</span></span>
-      <span className="row"><button className="small primary" style={{ width: "auto" }} onClick={() => startTrial()}>Free trial</button><a className="small" href="#/pricing">Plans ›</a></span>
+      <span className="row"><TrialOrPro small /><a className="small" href="#/pricing">Plans ›</a></span>
     </div>
   );
 }

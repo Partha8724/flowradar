@@ -333,6 +333,16 @@ class Payments:
             d["f"] = self.plans.get(plan, {}).get("features", ["data"])
         return self.signer.sign("lic", d), d
 
+    def trial_available(self, ip: str, current: str | None) -> bool:
+        """One shared answer for every trial button: no trial once ANY license (trial or paid, even ended) was used
+        in this browser, or two trials came from this network in 30 days."""
+        if not self.enabled or self.trial_days <= 0:
+            return False
+        if self.signer.verify(current, "lic"):
+            return False
+        hits = [t for t in self._trial_ips.get(ip, []) if time.time() - t < 30 * 86400]
+        return len(hits) < 2
+
     def start_trial(self, ip: str, current: str | None) -> tuple[str, dict]:
         if not self.enabled:
             raise ValueError("Payments are off on this server - everything is already open.")
