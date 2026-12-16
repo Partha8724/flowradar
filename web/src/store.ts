@@ -61,6 +61,13 @@ class LiveStore {
   private focusListeners = new Set<FocusListener>();
   private wanted: { scanner?: [Market, WindowKey] | null; focus?: [Market, string] | null; metals?: boolean; today?: Market | null } = {};
   private retry = 1000;
+  /** 1, 2, 4, 8 … 30 s, each with ±30% random jitter so many browsers don't reconnect in the same second */
+  private nextDelay(): number {
+    const d = this.retry * (0.7 + Math.random() * 0.6);
+    this.retry = Math.min(this.retry * 2, 30000);
+    return Math.round(d);
+  }
+  private watchdog: number | undefined;
   // backup mode (polling) for networks/browsers that block WebSockets
   private polling = false;
   private pollTimer: number | undefined;
@@ -125,8 +132,7 @@ class LiveStore {
       this.set({ auth: "ok" });
     } catch {
       this.set({ status: "offline" });
-      this.timer = window.setTimeout(() => this.connect(), this.retry);
-      this.retry = Math.min(this.retry * 2, 15000);
+      this.timer = window.setTimeout(() => this.connect(), this.nextDelay());
       return;
     }
     let ws: WebSocket;
@@ -143,6 +149,13 @@ class LiveStore {
     const guard = window.setTimeout(() => {
       if (!opened && this.ws === ws) this.startPolling();
     }, 8000);
+    window.clearInterval(this.watchdog);
+    this.watchdog = window.setInterval(() => {
+      // the server pushes data every second; silence for 45 s means a dead connection the browser didn't notice
+      if (this.ws === ws && ws.readyState === WebSocket.OPEN && this.state.lastMessageAt && Date.now() - this.state.lastMessageAt > 45000) {
+        ws.close();
+      }
+    }, 15000);
     ws.onopen = () => {
       opened = true;
       window.clearTimeout(guard);
@@ -164,8 +177,7 @@ class LiveStore {
       }
       this.set({ status: "offline" });
       if (this.state.auth === "needed") return;
-      this.timer = window.setTimeout(() => this.connect(), this.retry);
-      this.retry = Math.min(this.retry * 2, 15000);
+      this.timer = window.setTimeout(() => this.connect(), this.nextDelay());
     };
     ws.onmessage = (ev) => this.onMessage(JSON.parse(ev.data));
   }

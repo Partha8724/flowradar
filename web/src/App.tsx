@@ -73,9 +73,9 @@ function useHash(): string {
 function StatusDot() {
   const status = useLive((s) => s.status);
   const via = useLive((s) => s.via);
-  const label = status === "live" ? "Live" : status === "connecting" ? "Connecting" : "Reconnecting";
+  const label = status === "live" ? (via === "backup" ? "Backup" : "Live") : status === "connecting" ? "Connecting" : "Offline";
   return (
-    <span className={`status status-${status}`}
+    <span className={`status status-${status === "live" && via === "backup" ? "backup" : status}`} role="status" aria-live="polite"
       title={via === "backup" ? "Live via backup connection (your network blocks live sockets) - updates every 2 seconds" : "Connection to the FlowRadar server"}>
       <i /> {label}
     </span>
