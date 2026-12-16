@@ -341,17 +341,33 @@ class LiveStore {
   }
 
   private queued = false;
+  private lastFlush = 0;
   private set(p: Partial<State>) {
     this.state = { ...this.state, ...p };
-    // many messages can arrive in the same frame (trades, whales, scanner): repaint once per frame, not once per message
+    // live data arrives many times a second: repaint at most 4 times a second, on an animation frame,
+    // and not at all while the tab is hidden (it catches up the moment you come back)
     if (this.queued) return;
     this.queued = true;
     const flush = () => {
       this.queued = false;
+      this.lastFlush = performance.now();
       this.listeners.forEach((l) => l());
     };
-    if (typeof document !== "undefined" && document.visibilityState === "visible" && typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
-    else setTimeout(flush, 50);
+    const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+    if (hidden) {
+      const onShow = () => {
+        if (document.visibilityState !== "visible") return;
+        document.removeEventListener("visibilitychange", onShow);
+        requestAnimationFrame(flush);
+      };
+      document.addEventListener("visibilitychange", onShow);
+      return;
+    }
+    const wait = Math.max(0, 250 - (performance.now() - this.lastFlush));
+    // status / login changes should feel instant; data ticks wait for the next 250 ms slot
+    const urgent = "status" in p || "auth" in p || "access" in p;
+    if (urgent || wait === 0) requestAnimationFrame(flush);
+    else setTimeout(() => requestAnimationFrame(flush), wait);
   }
 
   subscribe = (l: () => void) => {

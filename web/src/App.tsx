@@ -19,7 +19,8 @@ if (typeof window !== "undefined") {
       () => import("./pages/Bot"), () => import("./pages/Metals"), () => import("./pages/Account")]) load().catch(() => undefined);
   };
   const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: object) => void }).requestIdleCallback;
-  window.addEventListener("load", () => (ric ? ric(warm, { timeout: 4000 }) : setTimeout(warm, 2500)), { once: true });
+  // a few seconds after load, when the browser is idle, so it never competes with the first screen
+  window.addEventListener("load", () => setTimeout(() => (ric ? ric(warm, { timeout: 4000 }) : warm()), 6000), { once: true });
 }
 
 function PageSkeleton() {
