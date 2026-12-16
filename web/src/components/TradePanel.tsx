@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, apiGet, apiPost, getTradeMode, setTradeMode, type AccountKind, type TradeStatus } from "../api";
+import { ApiError, apiGet, apiPost, getTradeMode, realTradingOff, setTradeMode, type AccountKind, type TradeStatus } from "../api";
 import { price, usd, word } from "../format";
 import type { Market, SymbolDetail } from "../types";
 
@@ -34,18 +34,27 @@ export function ModeBanner({ st }: { st: TradeStatus }) {
   );
 }
 
-/** Demo / Real switch (shared with the Trade page). */
-export function MoneySwitch() {
+/** Demo / Real switch (shared with the Trade page). Demo is always selected first; Real is greyed out while the server has it off. */
+export function MoneySwitch({ long = false }: { long?: boolean }) {
   const [m, setM] = useState<AccountKind>(getTradeMode());
+  const [off, setOff] = useState<boolean | null>(null);
   useEffect(() => {
     const on = () => setM(getTradeMode());
     window.addEventListener("fr-account", on);
+    realTradingOff().then((x) => {
+      setOff(x);
+      if (x && getTradeMode() === "live") setTradeMode("demo");
+    });
     return () => window.removeEventListener("fr-account", on);
   }, []);
   return (
-    <div className="seg small moneyseg">
-      <button className={m === "demo" ? "on" : ""} onClick={() => setTradeMode("demo")}>Demo</button>
-      <button className={m === "live" ? "on liveon" : ""} onClick={() => setTradeMode("live")}>Real</button>
+    <div className="moneywrap">
+      <div className={`seg moneyseg ${long ? "" : "small"}`}>
+        <button className={m === "demo" ? "on" : ""} aria-pressed={m === "demo"} onClick={() => setTradeMode("demo")}>{long ? "Demo money" : "Demo"}</button>
+        <button className={m === "live" ? "on liveon" : ""} aria-pressed={m === "live"} disabled={off !== false} title={off ? "Real-money trading is off" : undefined}
+          onClick={() => setTradeMode("live")}>{long ? "Real money" : "Real"}</button>
+      </div>
+      {off && <span className="small muted">Real-money trading is off</span>}
     </div>
   );
 }

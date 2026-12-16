@@ -69,13 +69,24 @@ export function setAccount(t: string, kind: AccountKind = "demo") {
 }
 
 /** Which money the Trade page and coin pages use: demo (default) or real. */
+// Demo money is always the default: the choice only lasts for this tab, and an old saved "real" choice is cleared.
+try {
+  localStorage.removeItem(MODE);
+} catch {
+  /* ignore */
+}
+
 export function getTradeMode(): AccountKind {
-  return ls(MODE) === "live" ? "live" : "demo";
+  try {
+    return sessionStorage.getItem(MODE) === "live" ? "live" : "demo";
+  } catch {
+    return "demo";
+  }
 }
 
 export function setTradeMode(m: AccountKind) {
   try {
-    localStorage.setItem(MODE, m);
+    sessionStorage.setItem(MODE, m);
   } catch {
     /* ignore */
   }
@@ -133,4 +144,11 @@ export interface TradeStatus {
   has_futures_key: boolean;
   symbols: string[];
   account?: { id: string; key: string; label: string; created: number; kind: AccountKind; info?: Record<string, boolean> } | null;
+}
+
+/** Is real-money trading turned off on this server? (null = not known yet). One request per page load. */
+let realOffCache: Promise<boolean> | null = null;
+export function realTradingOff(): Promise<boolean> {
+  realOffCache ??= apiGet<{ real_keys?: string }>("/api/terms").then((j) => j.real_keys === "off").catch(() => true);
+  return realOffCache;
 }

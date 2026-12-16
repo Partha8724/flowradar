@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
-import { ModeBanner, useTradeStatus } from "../components/TradePanel";
+import { ModeBanner, MoneySwitch, useTradeStatus } from "../components/TradePanel";
 import ConnectBinance from "../components/ConnectBinance";
 import ConnectReal from "../components/ConnectReal";
-import { getTradeMode, setTradeMode, type AccountKind } from "../api";
+import { getTradeMode, type AccountKind } from "../api";
 import { price, qty, time, usd, word } from "../format";
 import type { Market } from "../types";
 
@@ -22,12 +22,7 @@ export default function Account() {
     window.addEventListener("fr-account", on);
     return () => window.removeEventListener("fr-account", on);
   }, []);
-  const switcher = (
-    <div className="seg moneyseg">
-      <button className={mode === "demo" ? "on" : ""} onClick={() => setTradeMode("demo")}>Demo money</button>
-      <button className={mode === "live" ? "on liveon" : ""} onClick={() => setTradeMode("live")}>Real money</button>
-    </div>
-  );
+  const switcher = <MoneySwitch long />;
   const [spot, setSpot] = useState<SpotAcc | null>(null);
   const [fut, setFut] = useState<FutAcc | null>(null);
   const [orders, setOrders] = useState<Record<Market, Order[]>>({ spot: [], futures: [] });

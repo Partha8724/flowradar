@@ -1194,3 +1194,5 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .blurbar { height: 22px; border-radius: 8px; background: linear-gradient(90deg, color-mix(in srgb, var(--up) 35%, transparent), color-mix(in srgb, var(--down) 35%, transparent)); }
 .blurcard { position: relative; display: grid; place-items: center; min-height: 300px; padding: 24px; }
 .blurcard .paywall { max-width: 520px; }
+.moneywrap { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.moneyseg button:disabled { opacity: 0.45; cursor: not-allowed; }
