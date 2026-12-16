@@ -63,6 +63,7 @@ import { AdminPage, PlanBadge, PricingPage, useBilling } from "./components/Bill
 import type { Market } from "./types";
 import { SUPPORT_EMAIL, telegramUrl } from "./contact";
 import { Icon } from "./components/Icon";
+import Tour from "./components/Tour";
 
 function useHash(): string {
   const [h, setH] = useState(location.hash || "#/");
@@ -331,6 +332,7 @@ export default function App() {
         ))}
       </nav>
       <Toasts />
+      <Tour />
       <SiteFooter />
     </div>
   );

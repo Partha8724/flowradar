@@ -1196,3 +1196,25 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .blurcard .paywall { max-width: 520px; }
 .moneywrap { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .moneyseg button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* --- first-visit tour --- */
+.tourback { position: fixed; inset: 0; z-index: 90; display: grid; place-items: end center; padding: 16px; background: color-mix(in srgb, var(--ink) 55%, transparent); animation: pagein 0.2s var(--ease); }
+@media (min-width: 640px) { .tourback { place-items: center; } }
+.tour { width: min(440px, 100%); display: grid; gap: 10px; padding: 22px; box-shadow: var(--shadow-2); }
+.tour h2 { margin: 4px 0 0; font-size: 20px; }
+.tour p { margin: 0; color: var(--text-2); line-height: 1.55; }
+.tourico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--hair-2); color: var(--text); }
+.tourdots { display: flex; gap: 6px; margin-top: 4px; }
+.tourdots i { width: 6px; height: 6px; border-radius: 999px; background: var(--hair-2); }
+.tourdots i.on { background: var(--text); width: 18px; }
+.tourbtns { margin-top: 6px; gap: 8px; flex-wrap: wrap; }
+.tourbtns button { width: auto; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+@media (prefers-reduced-motion: reduce) { .tourback { animation: none; } }
+/* small phones: keep the whole top bar on screen */
+@media (max-width: 420px) {
+  .topbar { gap: 8px; }
+  .topbar .brand span { display: none; }
+  .topbar .right { gap: 6px; }
+}
+.tour { position: relative; } .tour .toast-x { position: static; width: auto; }

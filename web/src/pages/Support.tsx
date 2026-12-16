@@ -1,6 +1,7 @@
 import { useBilling } from "../components/Billing";
 import { Icon } from "../components/Icon";
 import { SUPPORT_EMAIL, telegramUrl } from "../contact";
+import { showTour } from "../components/Tour";
 
 /** Customer support: a real person on email and Telegram, any hour, plus answers to the questions people ask most. */
 export default function Support() {
@@ -55,6 +56,7 @@ export default function Support() {
 
       <div className="sectiontitle">
         <h2>Common questions</h2>
+        <p><button className="linkish" onClick={showTour}>Show the tour again</button></p>
       </div>
       <div className="faq">
         <details>
