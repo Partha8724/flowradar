@@ -8,6 +8,8 @@ import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 import { Icon } from "../components/Icon";
 import DataState from "../components/DataState";
+import { MoneyRadar } from "../components/Brand";
+import TrustStrip from "../components/Trust";
 
 type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
 
@@ -104,11 +106,34 @@ export default function Scanner() {
 
   return (
     <div className="page">
-      <div className="pagehead">
-        <div>
-          <h1>Market scanner</h1>
-          <p>Live buying and selling across the top coins, updated every second.</p>
+      <section className="hero">
+        <div className="herotext">
+          <div className="eyebrow"><span className="livedot" aria-hidden /> Live · Binance order flow</div>
+          <h1 className="display">See where the money moves.<span className="dim"> Every trade, every second.</span></h1>
+          <p className="lede">
+            FlowRadar reads every trade and order book on Binance as it happens - whales, big orders, buying and selling pressure -
+            and puts it on one screen.
+          </p>
+          <div className="herocta">
+            <button className="btn-white" onClick={() => document.getElementById("scanner-table")?.scrollIntoView({ behavior: "smooth" })}>Open the live scanner</button>
+            <a className="btn-ghost" href="#/bot/arena">See the AI bots</a>
+          </div>
+          <dl className="heronums">
+            <div><dt>Coins live</dt><dd>{rows.length ? rows.length + locked : "—"}</dd></div>
+            <div><dt>Bought · {win}</dt><dd className="up">{rows.length ? usd(totals.buy) : "—"}</dd></div>
+            <div><dt>Sold · {win}</dt><dd className="down">{rows.length ? usd(totals.sell) : "—"}</dd></div>
+            <div><dt>Whale trades</dt><dd>{rows.length ? totals.whales : "—"}</dd></div>
+          </dl>
         </div>
+        <div className="heroviz">
+          <MoneyRadar rows={rows} market={effMarket} />
+          <div className="vizcap">Live money radar · <span className="up">●</span> buyers lead <span className="down">●</span> sellers lead · closer to the centre = more one-sided</div>
+        </div>
+      </section>
+      <TrustStrip />
+      <div className="sectiontitle" id="scanner-table">
+        <div className="eyebrow">Scanner</div>
+        <h2>Every coin, live</h2>
       </div>
       <div className="stats">
         <div className="card stat">
