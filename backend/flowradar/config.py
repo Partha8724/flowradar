@@ -116,6 +116,7 @@ class Settings:
     backup_gist_id: str = field(default_factory=lambda: _env("BACKUP_GIST_ID", ""))
     keep_awake: bool = field(default_factory=lambda: _env("KEEP_AWAKE", "1") == "1")
     contact_email: str = field(default_factory=lambda: _env("CONTACT_EMAIL", "") or "supportflowrader@gmail.com")
+    support_telegram: str = field(default_factory=lambda: _env("SUPPORT_TELEGRAM", "") or "Flowrader")  # @username or t.me link for the Help page
     owner_totp_secret: str = field(default_factory=lambda: _env("OWNER_TOTP_SECRET", ""))
     session_hours: int = field(default_factory=lambda: _env_int("SESSION_HOURS", 168))
     # 1 = anyone can VIEW FlowRadar without a password; trading still needs APP_PASSWORD

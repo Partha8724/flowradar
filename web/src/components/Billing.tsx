@@ -10,7 +10,7 @@ import { SUPPORT_EMAIL } from "../contact";
 export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
 export interface Network { key: string; name: string; address: string; fee: string }
 export interface Billing {
-  enabled: boolean; trial_days: number; free_coins: string[]; plans: Plan[]; networks: Network[]; contact?: string;
+  enabled: boolean; trial_days: number; free_coins: string[]; plans: Plan[]; networks: Network[]; contact?: string; telegram?: string;
   features?: FeatureInfo[];
   /** the server's one answer to "can this visitor still start a free trial?" */
   trial_available?: boolean;
@@ -254,7 +254,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
                 <div className="tfield"><span>Amount (USDT)</span><div className="row"><code className="big">{inv.amount}</code><Copy text={inv.amount} /></div></div>
                 <div className="tfield"><span>To address</span><div className="row"><code className="addr">{inv.address}</code><Copy text={inv.address} /></div></div>
                 <div className="small muted">Pay within {Math.max(0, Math.floor((inv.expires - Date.now()) / 60000))} minutes. Keep this window open - it checks the blockchain every 15 seconds.</div>
-              <div className="small muted">Paid but nothing happened? Email <a href={`mailto:${contact}`}>{contact}</a> with your transaction link.</div>
+              <div className="small muted">Paid but nothing happened? Email <a href={`mailto:${contact}`}>{contact}</a> with your transaction link, or see <a href="#/help">Help</a>. We answer 24/7.</div>
               </div>
             </div>
             <div className="paystatus"><span className="dotlive on" /> {status || "Waiting for your payment…"}</div>
@@ -337,7 +337,7 @@ export function PricingPage() {
 interface BizSettings {
   enabled: boolean; trc20: string; bep20: string; binance_key: string;
   binance_info: { read_only?: boolean; ip_restricted?: boolean; checked?: number };
-  plans: Record<string, { price: number; days: number }>; trial_days: number; free_coins: string[]; ephemeral_disk: boolean; contact: string;
+  plans: Record<string, { price: number; days: number }>; trial_days: number; free_coins: string[]; ephemeral_disk: boolean; contact: string; telegram: string;
 }
 
 function PaymentSettings({ onSaved }: { onSaved: () => void }) {
@@ -353,7 +353,7 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
     setMsg(null);
     try {
       const j = await apiPost<BizSettings & { ok: boolean; error?: string }>("/api/billing/settings", {
-        enabled: s.enabled, trc20: s.trc20, bep20: s.bep20, plans: s.plans, trial_days: s.trial_days, free_coins: s.free_coins, contact: s.contact, ...extra,
+        enabled: s.enabled, trc20: s.trc20, bep20: s.bep20, plans: s.plans, trial_days: s.trial_days, free_coins: s.free_coins, contact: s.contact, telegram: s.telegram, ...extra,
       });
       if (!j.ok) throw new Error(j.error);
       setS(j);
@@ -422,9 +422,12 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
           <input value={s.free_coins.map((c) => c.replace(/USDT$/, "")).join(", ")} onChange={(e) => setS({ ...s, free_coins: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) })} />
         </label>
       </div>
-      <h4>4. Contact and receipt email (shown on Terms, Pricing, checkout and the footer)</h4>
+      <h4>4. Customer support (email on Terms, Pricing, checkout and the footer; email and Telegram on the Help page)</h4>
       <label className="tfield"><span>Where customers can reach you about payments and refunds</span>
         <input type="email" value={s.contact ?? ""} onChange={(e) => setS({ ...s, contact: e.target.value.trim() })} placeholder={SUPPORT_EMAIL} />
+      </label>
+      <label className="tfield"><span>Support Telegram (shown on the Help page). Your username, like @flowradar_support</span>
+        <input value={s.telegram ? `@${s.telegram.replace(/^@/, "")}` : ""} onChange={(e) => setS({ ...s, telegram: e.target.value.trim() })} placeholder="@yourname" />
       </label>
       {msg && <div className={`small ${msg.ok ? "up" : "down"}`}>{msg.text}</div>}
       <button className="primary" disabled={busy} onClick={() => save(bk && bs ? { binance_key: bk, binance_secret: bs } : {})}>

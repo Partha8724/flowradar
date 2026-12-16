@@ -146,3 +146,24 @@ def test_contact_defaults_to_support_email(monkeypatch):
     assert Config().contact_email == "supportflowrader@gmail.com"
     monkeypatch.setenv("CONTACT_EMAIL", "")  # an empty Render variable still falls back
     assert Config().contact_email == "supportflowrader@gmail.com"
+
+
+def test_support_telegram_setting(tmp_path):
+    import asyncio
+    from cryptography.fernet import Fernet
+    from flowradar.payments import telegram_username
+    assert telegram_username("@flowradar_support") == "flowradar_support"
+    assert telegram_username("https://t.me/FlowRadarHelp") == "FlowRadarHelp"
+    assert telegram_username("t.me/abcd_1/") == "abcd_1"
+    assert telegram_username("not a name!") is None and telegram_username("@ab") is None
+    p = Payments(cfg_on(), data_dir=str(tmp_path), fernet=Fernet(Fernet.generate_key()))
+    assert p.public_state()["telegram"] == "Flowrader"  # the default support Telegram, t.me/Flowrader
+    try:
+        asyncio.run(p.update_settings({"telegram": "https://evil.example/x"}))
+        assert False, "a non-Telegram link must be refused"
+    except ValueError:
+        pass
+    asyncio.run(p.update_settings({"telegram": "@flowradar_support"}))
+    assert p.public_state()["telegram"] == "flowradar_support"
+    asyncio.run(p.update_settings({"telegram": ""}))
+    assert p.public_state()["telegram"] == "Flowrader"  # clearing the owner setting falls back to the default

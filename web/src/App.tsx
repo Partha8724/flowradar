@@ -13,6 +13,7 @@ const Today = lazy(() => import("./pages/Today"));
 const Account = lazy(() => import("./pages/Account"));
 const BotPage = lazy(() => import("./pages/Bot"));
 const Terms = lazy(() => import("./pages/Terms"));
+const Support = lazy(() => import("./pages/Support"));
 
 // once the first screen is up, quietly download the other pages so every tab opens instantly
 if (typeof window !== "undefined") {
@@ -58,7 +59,8 @@ import { getToken } from "./api";
 import { AlertBell, Toasts } from "./components/AlertCenter";
 import { AdminPage, PlanBadge, PricingPage, useBilling } from "./components/Billing";
 import type { Market } from "./types";
-import { SUPPORT_EMAIL } from "./contact";
+import { SUPPORT_EMAIL, telegramUrl } from "./contact";
+import { Icon } from "./components/Icon";
 
 function useHash(): string {
   const [h, setH] = useState(location.hash || "#/");
@@ -149,7 +151,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live order flow scanner", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7",
   admin: "Owner", owner: "Owner",
 };
 
@@ -163,12 +165,16 @@ const DESCRIPTIONS: Record<string, string> = {
   account: "Trade with your own Binance demo account from FlowRadar.",
   pricing: "FlowRadar plans: Free, Lite and Pro, paid in USDT, with a free trial.",
   terms: "FlowRadar terms, payments, refunds and privacy policy.",
+  help: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
+  support: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
   coin: "Live order flow, order-book heatmap, big orders and trades for this coin.",
 };
 
 /** Company-style footer: what FlowRadar is, every page, trust facts, live system status. */
 function SiteFooter() {
-  const contact = useBilling()?.contact || SUPPORT_EMAIL;
+  const fb = useBilling();
+  const contact = fb?.contact || SUPPORT_EMAIL;
+  const tg = fb?.telegram?.replace(/^@/, "") || "";
   const status = useLive((st) => st.status);
   const via = useLive((st) => st.via);
   const ok = status === "live";
@@ -197,9 +203,11 @@ function SiteFooter() {
           <a href="https://github.com/Partha8724/flowradar" target="_blank" rel="noreferrer">Open source code</a>
         </nav>
         <nav aria-label="Contact">
-          <h3>Contact</h3>
+          <h3>Help, 24/7</h3>
+          <a href="#/help">Help center</a>
           <a href={`mailto:${contact}`}>{contact}</a>
-          <span className="footnote">Help, refunds and payment receipts</span>
+          {tg && <a href={telegramUrl(tg)} target="_blank" rel="noreferrer">Telegram @{tg}</a>}
+          <span className="footnote">A real person answers, any hour</span>
         </nav>
       </div>
       <div className="footlegal">
@@ -241,6 +249,9 @@ export default function App() {
     active = "";
   } else if (parts[0] === "terms") {
     page = <Terms />;
+    active = "";
+  } else if (parts[0] === "help" || parts[0] === "support") {
+    page = <Support />;
     active = "";
   } else if (parts[0] === "bot") {
     page = <BotPage />;
@@ -284,6 +295,7 @@ export default function App() {
           {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}
         </nav>
         <div className="right">
+          <a className={`helpbtn ${parts[0] === "help" || parts[0] === "support" ? "on" : ""}`} href="#/help" aria-label="Help, 24/7"><Icon name="help" size={16} /><span>Help</span></a>
           <PlanBadge />
           <AlertBell />
           <StatusDot />

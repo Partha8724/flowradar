@@ -47,6 +47,15 @@ PLAN_ORDER = ["lite", "pro"]
 ALL_FEATURES = list(FEATURES)
 
 
+def telegram_username(v: str | None) -> str | None:
+    """'@name', 'name', 't.me/name' or 'https://t.me/name' -> 'name'; None if it is not a valid Telegram username."""
+    v = (v or "").strip()
+    if not v:
+        return None
+    m = re.fullmatch(r"(?:https?://)?(?:t\.me/|telegram\.me/)?@?([A-Za-z][A-Za-z0-9_]{3,31})/?", v)
+    return m.group(1) if m else None
+
+
 def features_for(plan: str) -> list[str]:
     """Features of a plan = every feature whose minimum plan is this plan or a cheaper one."""
     rank = PLAN_ORDER.index(plan) if plan in PLAN_ORDER else len(PLAN_ORDER)
@@ -160,6 +169,11 @@ class Payments:
         return self.s.get("contact") or getattr(self.cfg, "contact_email", "")
 
     @property
+    def telegram(self) -> str:
+        """The support Telegram username (no @), from the owner page or SUPPORT_TELEGRAM; empty = not set."""
+        return self.s.get("telegram") or telegram_username(getattr(self.cfg, "support_telegram", "")) or ""
+
+    @property
     def trc20(self) -> str:
         return self.s.get("trc20") or self.cfg.usdt_trc20_address
 
@@ -182,7 +196,7 @@ class Payments:
             "enabled": self.enabled, "trc20": self.trc20, "bep20": self.bep20,
             "binance_key": (bk[:4] + "…" + bk[-4:]) if bk else "", "binance_info": self.s.get("binance_info", {}),
             "plans": {k: {"price": v["price"], "days": v["days"]} for k, v in self.plans.items()},
-            "trial_days": self.trial_days, "free_coins": sorted(self.free_coins), "contact": self.contact,
+            "trial_days": self.trial_days, "free_coins": sorted(self.free_coins), "contact": self.contact, "telegram": self.telegram,
             "saved_to_disk": bool(self.path),
             # Render's free plan wipes the disk on every restart: settings typed here must also go into its Environment
             "ephemeral_disk": bool(__import__("os").environ.get("RENDER")),
@@ -222,6 +236,12 @@ class Payments:
             if c and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", c):
                 raise ValueError("The contact must be an email address, like support@yoursite.com.")
             new["contact"] = c
+        if "telegram" in d:
+            raw = str(d["telegram"] or "").strip()
+            u = telegram_username(raw)
+            if raw and not u:
+                raise ValueError("The Telegram must be a username like @flowradar_support or a link like t.me/flowradar_support.")
+            new["telegram"] = u or ""
         if d.get("binance_remove"):
             new.pop("binance_key", None)
             new.pop("binance_secret", None)
@@ -318,6 +338,7 @@ class Payments:
     def public_state(self) -> dict:
         return {
             "enabled": self.enabled, "trial_days": self.trial_days, "free_coins": sorted(self.free_coins), "contact": self.contact,
+            "telegram": self.telegram,
             "plans": [{"key": k, **{x: v[x] for x in ("name", "price", "days", "features", "about")}} for k, v in self.plans.items()],
             "features": [{"key": k, **f} for k, f in FEATURES.items()],
             "networks": self.networks(),

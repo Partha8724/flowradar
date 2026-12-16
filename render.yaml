@@ -55,6 +55,8 @@ services:
         value: "0"
       - key: CONTACT_EMAIL         # contact + receipt email; empty = supportflowrader@gmail.com
         sync: false
+      - key: SUPPORT_TELEGRAM      # support Telegram for the Help page; empty = t.me/Flowrader
+        sync: false
       - key: OWNER_TOTP_SECRET     # optional 2-step owner login: make it on the owner page
         sync: false
       - key: DATABASE_URL          # permanent bot trade history: a free Postgres URL (Neon / Supabase). Empty = SQLite (lost on Render restarts)

@@ -1130,3 +1130,36 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .sitefoot nav a { overflow-wrap: anywhere; }
 .sitefoot .footnote { font-size: 12.5px; color: var(--text-3); }
 @media (max-width: 980px) { .footgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+
+/* --- help: a button in the top bar, and the Help page --- */
+.helpbtn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--hair-2);
+  color: var(--text-2); font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap;
+}
+.helpbtn:hover, .helpbtn.on { color: var(--text); border-color: var(--text-3); }
+@media (max-width: 760px) { .helpbtn { padding: 7px; } .helpbtn span { display: none; } }
+
+.support .pagehead .display { font-size: clamp(40px, 5.4vw, 72px); }
+.contactgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 560px; margin-bottom: 20px; }
+.contactgrid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1000px; }
+.contactcard { display: grid; justify-items: start; gap: 10px; padding: 28px; }
+.contactcard h2 { margin: 6px 0 0; font-size: 15px; font-weight: 600; color: var(--text-2); }
+.contactaddr { margin: 0; font-size: clamp(20px, 2.2vw, 26px); font-weight: 650; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.contactcard .btn-white { margin-top: 8px; }
+.contactcard .small { margin: 0; }
+.contactico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--hair-2); color: var(--text); }
+.safety { display: flex; gap: 12px; align-items: flex-start; max-width: 1000px; padding: 16px 18px; margin-bottom: 40px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--hair)); border-radius: var(--r-lg); color: var(--text-2); }
+.safety .ico { flex: none; color: var(--warn); margin-top: 2px; }
+.safety p { margin: 0; line-height: 1.55; }
+.safety b { color: var(--text); }
+.sendlist { max-width: 760px; margin: 0 0 40px; padding-left: 20px; display: grid; gap: 8px; color: var(--text-2); line-height: 1.55; }
+.sendlist b { color: var(--text); }
+.faq { max-width: 860px; border-top: 1px solid var(--hair); margin-bottom: 56px; }
+.faq details { border-bottom: 1px solid var(--hair); }
+.faq summary { cursor: pointer; list-style: none; padding: 18px 36px 18px 0; position: relative; font-size: 16px; font-weight: 600; color: var(--text); }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ""; position: absolute; right: 6px; top: 50%; width: 9px; height: 9px; border-right: 1.6px solid var(--text-3); border-bottom: 1.6px solid var(--text-3); transform: translateY(-70%) rotate(45deg); transition: transform 0.2s var(--ease); }
+.faq details[open] summary::after { transform: translateY(-30%) rotate(-135deg); }
+.faq p { margin: 0 0 18px; max-width: 70ch; color: var(--text-2); line-height: 1.6; }
+@media (max-width: 760px) { .contactgrid.two { grid-template-columns: minmax(0, 1fr); } .contactcard { padding: 22px; } }
+@media (prefers-reduced-motion: reduce) { .faq summary::after { transition: none; } }
