@@ -73,3 +73,37 @@ def test_arena_history_survives_restart(tmp_path):
     assert row["trades"] == 3 and row["wins"] == 2 and abs(row["pnl_bps"] - 34.0) < 1e-9
     assert int(b.started * 1000) == t0  # "X trades in Y hours" counts from the first saved trade
     assert len(b.history[k]) == 3
+
+
+async def test_real_money_closed_on_the_server(tmp_path):
+    """Without REAL_TRADING_ENABLED=1 every real-money path is refused, whoever calls it."""
+    from test_payments import cfg_on as base
+    c = base()
+    c.app_password = "a-long-owner-password"
+    c.public_view = True
+    c.trading_enabled = True
+    c.trading_mode = "live"
+    c.binance_api_key = c.binance_api_secret = "x" * 64
+    runner, api = await _serve(c, tmp_path)
+    try:
+        async with aiohttp.ClientSession() as s:
+            tok = (await (await s.post(api + "/api/login", json={"password": "a-long-owner-password"})).json())["token"]
+            owner = {"Authorization": f"Bearer {tok}"}
+            for who in ({}, owner):  # visitor and even the logged-in owner
+                assert (await s.post(api + "/api/trade/order", json={"confirm": True}, headers=who)).status in (401, 403)
+                assert (await s.get(api + "/api/trade/account", headers=who)).status in (401, 403)
+            st = await (await s.get(api + "/api/trade/status", headers=owner)).json()
+            assert st["enabled"] is False and "turned off" in st["problem"]
+            r = await s.post(api + "/api/accounts", json={"kind": "live", "api_key": "k" * 64, "api_secret": "s" * 64}, headers=owner)
+            assert r.status == 403
+            assert (await (await s.get(api + "/api/terms")).json())["real_keys"] == "off"
+            # owner pages refuse visitors
+            for path in ("/api/billing/admin", "/api/billing/settings"):
+                assert (await s.get(api + path)).status == 403
+            assert (await s.post(api + "/api/billing/issue", json={"plan": "pro", "days": 30})).status == 403
+            # login is rate-limited: 5 wrong tries -> locked
+            for _ in range(5):
+                await s.post(api + "/api/login", json={"password": "nope"})
+            assert (await s.post(api + "/api/login", json={"password": "a-long-owner-password"})).status == 429
+    finally:
+        await runner.cleanup()

@@ -140,7 +140,7 @@ async def test_server_gates_data_by_plan(tmp_path):
             inv = await (await s.post(api + "/api/billing/invoice", json={"plan": "pro", "network": "trc20"})).json()
             assert inv["ok"] and inv["address"] == ADDR
             # only the owner can hand out licenses
-            assert (await s.post(api + "/api/billing/issue", json={"plan": "pro", "days": 30})).status == 401
+            assert (await s.post(api + "/api/billing/issue", json={"plan": "pro", "days": 30})).status == 403
             tok = (await (await s.post(api + "/api/login", json={"password": "ownerpw"})).json())["token"]
             o = {"Authorization": f"Bearer {tok}"}
             g = await (await s.post(api + "/api/billing/issue", json={"plan": "lite", "days": 7, "note": "UPI"}, headers=o)).json()

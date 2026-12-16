@@ -407,6 +407,7 @@ async def test_real_money_key_from_website(tmp_path):
     cfg.public_view = True
     cfg.spot_trade_rest_live = cfg.futures_trade_rest_live = base  # the fake plays the REAL Binance API here
     cfg.allow_real_keys = "owner"
+    cfg.real_trading_enabled = True  # this test checks the real-money path itself
     cfg.bot_data_dir = str(tmp_path / "bot")
     cfg.web_dist = str(tmp_path)
     runner = web.AppRunner(build_app(cfg))

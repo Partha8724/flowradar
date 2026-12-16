@@ -719,7 +719,10 @@ class FlowRadar:
             return web.json_response({"error": str(e)}, status=400)
 
     async def trade_status(self, request: web.Request) -> web.Response:
-        st = self._trader(request).status()
+        try:
+            st = self._trader(request).status()
+        except web.HTTPForbidden as e:  # real money switched off: say so plainly (no error in the page)
+            return web.json_response({"enabled": False, "mode": "live", "problem": loads(e.text or "{}").get("error", "Not allowed.")})
         acct = self._account(request)
         st["account"] = self.accounts.public(acct[0]) if acct else None
         return web.json_response(st)
@@ -795,7 +798,7 @@ class FlowRadar:
     async def billing_issue(self, request: web.Request) -> web.Response:
         """Owner only: give someone a license (paid by UPI / bank / gift)."""
         if not self._is_owner(request):
-            return web.json_response({"error": "Owner login needed."}, status=401)
+            return web.json_response({"error": "Owner login needed."}, status=403)
         b = await _json(request)
         plan = str(b.get("plan", "pro"))
         if plan not in self.payments.plans and plan != "trial":
@@ -808,7 +811,7 @@ class FlowRadar:
     async def billing_settings(self, request: web.Request) -> web.Response:
         """Owner only: wallet addresses, Binance read-only key, prices, trial - saved on the server."""
         if not self._is_owner(request):
-            return web.json_response({"error": "Owner login needed."}, status=401)
+            return web.json_response({"error": "Owner login needed."}, status=403)
         if request.method == "POST":
             try:
                 view = await self.payments.update_settings(await _json(request))
@@ -820,7 +823,7 @@ class FlowRadar:
 
     async def billing_admin(self, request: web.Request) -> web.Response:
         if not self._is_owner(request):
-            return web.json_response({"error": "Owner login needed."}, status=401)
+            return web.json_response({"error": "Owner login needed."}, status=403)
         return web.json_response({**self.payments.public_state(), "payments": self.payments.paid_log[-200:][::-1],
                                   "secret_set": bool(self.cfg.license_secret),
                                   "online": sum(1 for _ in self.clients),
@@ -831,7 +834,19 @@ class FlowRadar:
     def _account(self, request: web.Request) -> tuple[str, dict] | None:
         return self.accounts.lookup(request.headers.get("X-FR-Account")) if self.cfg.allow_web_keys else None
 
+    def _real_money_guard(self, request: web.Request) -> None:
+        """Real money is refused unless REAL_TRADING_ENABLED=1, whoever calls (checked on the server, not in the page)."""
+        acct = self._account(request)
+        live = (acct is not None and acct[1].get("kind") == "live") or (acct is None and self.cfg.trading_mode == "live")
+        if not live:
+            return
+        if not self.cfg.real_trading_enabled:
+            raise web.HTTPForbidden(text='{"error": "Real-money trading is turned off on this server."}', content_type="application/json")
+        if acct is None and not (self.auth.required and self.auth.check(_token(request))):
+            raise web.HTTPForbidden(text='{"error": "Owner login needed."}', content_type="application/json")
+
     def _trader(self, request: web.Request) -> Trader:
+        self._real_money_guard(request)
         acct = self._account(request)
         if not acct:
             return self.trader
@@ -919,6 +934,8 @@ class FlowRadar:
             return web.json_response({"ok": False, "error": msg}, status=status)
 
         policy = self.cfg.allow_real_keys
+        if not self.cfg.real_trading_enabled:
+            return no("Real-money trading is turned off on this server.", 403)
         if policy not in ("owner", "all"):
             return no("Real-money keys can't be added on this server (ALLOW_REAL_KEYS=off).", 403)
         if policy == "owner" and not (self.auth.required and self.auth.check(_token(request))):
@@ -952,7 +969,7 @@ class FlowRadar:
 
     async def terms_api(self, request: web.Request) -> web.Response:
         c = self.cfg
-        return web.json_response({"version": TERMS_VERSION, "real_keys": c.allow_real_keys,
+        return web.json_response({"version": TERMS_VERSION, "real_keys": c.allow_real_keys if c.real_trading_enabled else "off",
                                   "max_order_usd": c.web_real_max_order_usd, "max_orders_per_day": c.web_real_max_orders_per_day,
                                   "max_leverage": c.web_real_max_leverage, "owner_logged_in": self.auth.required and self.auth.check(_token(request))})
 

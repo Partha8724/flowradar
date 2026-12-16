@@ -139,6 +139,8 @@ class Settings:
     max_web_accounts: int = field(default_factory=lambda: _env_int("MAX_WEB_ACCOUNTS", 50))
     web_max_order_usd: float = field(default_factory=lambda: _env_float("WEB_MAX_ORDER_USD", 1000))
     # real-money keys from the website: owner (only after the owner password login) | all (any visitor) | off
+    # Master switch for REAL money (owner's .env live keys and website-connected real keys). Off unless set to 1.
+    real_trading_enabled: bool = field(default_factory=lambda: _env("REAL_TRADING_ENABLED", "0") == "1")
     allow_real_keys: str = field(default_factory=lambda: _env("ALLOW_REAL_KEYS", "owner").lower())
     web_real_max_order_usd: float = field(default_factory=lambda: _env_float("WEB_REAL_MAX_ORDER_USD", 100))
     web_real_max_orders_per_day: int = field(default_factory=lambda: _env_int("WEB_REAL_MAX_ORDERS_PER_DAY", 50))
