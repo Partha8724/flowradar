@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiGet } from "../api";
 import CoinIcon from "./CoinIcon";
-import { time } from "../format";
+import { time, plural } from "../format";
 import { Icon, Rank } from "./Icon";
 
 export interface BoardRow {
@@ -77,7 +77,7 @@ function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null })
             const [v, cls] = verdict(r);
             return (
               <tr key={r.key} style={{ cursor: "default" }}>
-                <td className="left"><span className="row" style={{ gap: 8 }}><span className="rankcell">{r.rank}</span><span><b>{r.name}</b><span className="mo sub"> {r.trades} trades</span></span>{best === r.key && <span className="pill">Best</span>}</span></td>
+                <td className="left"><span className="row" style={{ gap: 8 }}><span className="rankcell">{r.rank}</span><span><b>{r.name}</b><span className="mo sub"> {plural(r.trades, "trade")}</span></span>{best === r.key && <span className="pill">Best</span>}</span></td>
                 <td className="num hm">{r.trades}</td>
                 <td className="num">
                   <div className="wr"><span className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{pctv(r.win_rate)}</span>
@@ -93,7 +93,7 @@ function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null })
             );
           })}
           <tr className="totalrow" style={{ cursor: "default" }}>
-            <td className="left"><b>All bots</b><span className="mo sub"> {tot.n} trades</span></td>
+            <td className="left"><b>All bots</b><span className="mo sub"> {plural(tot.n, "trade")}</span></td>
             <td className="num hm">{tot.n}</td>
             <td className="num">{tot.n ? pctv(tot.w / tot.n) : "—"}</td>
             <td className="num muted">—</td>
@@ -124,7 +124,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
           <h2>Bot Arena <span className="livebadge">LIVE</span></h2>
           <p className="muted small">
             {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after real fees
-            {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}. {total.toLocaleString()} trades in {hours < 48 ? `${hours.toFixed(1)} hours` : `${(hours / 24).toFixed(0)} days`}.
+            {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}. {plural(total, "trade")} in {hours < 48 ? plural(Math.round(hours * 10) / 10, "hour") : plural(Math.round(hours / 24), "day")}.
           </p>
         </div>
       </div>

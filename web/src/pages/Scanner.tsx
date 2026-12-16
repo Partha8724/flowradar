@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { live, useLive } from "../store";
-import { pct, price, qty, usd } from "../format";
+import { pct, price, qty, usd, plural } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { FlashNum } from "../components/Flash";
 import { startTrial } from "../components/Billing";
@@ -129,7 +129,7 @@ export default function Scanner() {
         <div className="card stat">
           <div className="label">Heavy movers</div>
           <div className="value">{rows.length ? totals.heavy : "—"}</div>
-          <div className="foot2">{totals.whales} whale trades · {rows.length} coins</div>
+          <div className="foot2">{plural(totals.whales, "whale trade")} · {plural(rows.length, "coin")}</div>
         </div>
       </div>
       <div className="toolbar">
@@ -166,7 +166,7 @@ export default function Scanner() {
 
       {locked > 0 && (
         <div className="lockbar">
-          <span className="row"><Icon name="lock" /> <span><b>{locked} more coins</b> with live buying/selling, heatmaps and whales are in Lite / Pro.</span></span>
+          <span className="row"><Icon name="lock" /> <span><b>{plural(locked, "more coin")}</b> with live buying/selling, heatmaps and whales are in Lite / Pro.</span></span>
           <span className="row"><button className="small primary" style={{ width: "auto" }} onClick={() => startTrial()}>Free trial</button><a className="small" href="#/pricing">Plans ›</a></span>
         </div>
       )}

@@ -6,7 +6,7 @@ import BotArena, { useArena } from "../components/BotArena";
 import MasterTraderPanel from "../components/MasterTrader";
 import { getAccount } from "../api";
 import { ApiError } from "../api";
-import { pct, price, time, usd } from "../format";
+import { pct, price, time, usd, plural } from "../format";
 import { useHashTab } from "../hashTab";
 
 const money = (v: number) => (Math.abs(v) < 1000 ? `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toFixed(2)}` : usd(v, true));
@@ -155,12 +155,12 @@ function MyBot() {
         <div className="card stat">
           <div className="label">Demo profit · all time</div>
           <div className={`value ${st.stats.pnl >= 0 ? "up" : "down"}`}>{money(st.stats.pnl)}</div>
-          <div className="foot2">today {money(st.stats.today_pnl)} · {st.stats.today_trades} trades</div>
+          <div className="foot2">today {money(st.stats.today_pnl)} · {plural(st.stats.today_trades, "trade")}</div>
         </div>
         <div className="card stat">
           <div className="label">Win rate</div>
           <div className="value">{winRate === null ? "—" : `${winRate.toFixed(0)}%`}</div>
-          <div className="foot2">{st.stats.wins} wins of {st.stats.trades} trades</div>
+          <div className="foot2">{plural(st.stats.wins, "win")} of {plural(st.stats.trades, "trade")}</div>
         </div>
         <div className="card stat">
           <div className="label" title="How often its up/down guess was right. It is not the trade win rate - trades also need to beat the stop and the fees.">Up/down guess accuracy</div>

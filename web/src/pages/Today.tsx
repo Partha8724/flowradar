@@ -3,7 +3,7 @@ import CoinIcon, { FxIcon } from "../components/CoinIcon";
 import { useArena } from "../components/BotArena";
 import { startTrial, useAccess, useCan } from "../components/Billing";
 import { live, useLive } from "../store";
-import { pct, price, qty, usd } from "../format";
+import { pct, price, qty, usd, plural } from "../format";
 import { DeltaBar } from "../components/SignalTag";
 import FlowMap, { type FlowTile } from "../components/FlowMap";
 import type { Market, MT5View, TodayRow, WindowKey } from "../types";
@@ -201,7 +201,7 @@ function TopBots() {
           <div key={r.key} className="topbot">
             <span className="muted small row"><Rank n={r.rank} /> {r.name}</span>
             <b className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
-            <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}% · {r.trades} trades</span>
+            <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}% · {plural(r.trades, "trade")}</span>
           </div>
         ))}
       </div>
@@ -214,7 +214,7 @@ function TodayLock() {
   if (!locked) return null;
   return (
     <div className="lockbar">
-      <span className="row"><Icon name="lock" /> <span>Today's full ranking of <b>{locked} more coins</b> is in Lite / Pro.</span></span>
+      <span className="row"><Icon name="lock" /> <span>Today's full ranking of <b>{plural(locked, "more coin")}</b> is in Lite / Pro.</span></span>
       <span className="row"><button className="small primary" style={{ width: "auto" }} onClick={() => startTrial()}>Free trial</button><a className="small" href="#/pricing">Plans ›</a></span>
     </div>
   );
