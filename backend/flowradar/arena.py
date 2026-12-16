@@ -738,7 +738,8 @@ class Arena:
         for s in STRATEGIES:
             st = self.stats[s.key]
             n = st.trades
-            pf = st.gross_win / st.gross_loss if st.gross_loss > 0 else (None if st.gross_win == 0 else 99.0)
+            # profit factor = money won / money lost; undefined (None) with no losses yet - never divide by zero
+            pf = st.gross_win / st.gross_loss if st.gross_loss > 0 else None
             rec = st.recent
             # ranking score: average profit per trade, shrunk towards 0 until there are ~30 trades
             score = (st.pnl_bps / n) * (n / (n + 30)) if n else -0.001  # untested bots sit between winners and losers
@@ -749,6 +750,7 @@ class Arena:
                 "recent_win_rate": round(sum(rec) / len(rec), 4) if rec else None,
                 "pnl_bps": round(st.pnl_bps, 1), "avg_bps": round(st.pnl_bps / n, 2) if n else None,
                 "profit_factor": round(pf, 2) if pf is not None else None, "max_dd_bps": round(st.max_dd, 1),
+                "no_losses": n > 0 and st.gross_loss == 0,
                 "learned_from": self.gate_n[s.key], "gate_on": self.gate_n[s.key] >= 30,
                 "shadow": st.shadow, "unfilled": st.unfilled,
                 "open": sum(1 for (k, _), p in self.open.items() if k == s.key and p.taken and not p.pending),

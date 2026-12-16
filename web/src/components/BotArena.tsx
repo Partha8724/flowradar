@@ -7,7 +7,7 @@ import { Icon, Rank } from "./Icon";
 export interface BoardRow {
   key: string; name: string; style: string; about: string; rank: number;
   trades: number; wins: number; win_rate: number | null; accuracy: number | null; recent_win_rate: number | null;
-  pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number;
+  pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number; no_losses?: boolean;
   learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; open: number; curve: [number, number][]; score: number;
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
@@ -26,6 +26,9 @@ export function useArena(): ArenaView | null {
   }, []);
   return a;
 }
+
+/** Profit factor text: a dash with no trades, "No losses yet" when nothing was lost (it would be infinite). */
+export const pfText = (r: BoardRow) => (!r.trades ? "—" : r.profit_factor === null ? "No losses yet" : String(r.profit_factor));
 
 const pctv = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
 const bps = (v: number | null) => (v === null ? "—" : `${v > 0 ? "+" : ""}${(v / 100).toFixed(2)}%`);
@@ -47,7 +50,7 @@ function Curve({ pts }: { pts: [number, number][] }) {
 
 function verdict(r: BoardRow): [string, string] {
   if (r.trades < 10) return ["Testing", "muted"];
-  if ((r.avg_bps ?? 0) > 2 && r.trades >= 30 && (r.profit_factor ?? 0) >= 1.2) return ["Strong", "up"];
+  if ((r.avg_bps ?? 0) > 2 && r.trades >= 30 && (r.profit_factor ?? Infinity) >= 1.2) return ["Strong", "up"];
   if ((r.avg_bps ?? 0) > 0) return ["Profitable", "up"];
   if ((r.avg_bps ?? 0) > -3) return ["Break-even", "muted"];
   return ["Losing", "down"];
@@ -87,7 +90,7 @@ function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null })
                 <td className="num hm">{pctv(r.recent_win_rate)}</td>
                 <td className={`num ${r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : "muted"}`}>{r.trades ? bps(r.pnl_bps) : "—"}</td>
                 <td className={`num hm ${(r.avg_bps ?? 0) > 0 ? "up" : (r.avg_bps ?? 0) < 0 ? "down" : "muted"}`}>{bps(r.avg_bps)}</td>
-                <td className="num hm">{r.profit_factor ?? "—"}</td>
+                <td className="num hm">{pfText(r)}</td>
                 <td className={`left hm ${cls}`}>{v}</td>
               </tr>
             );
@@ -151,7 +154,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 <span>Direction right <b>{pctv(r.accuracy)}</b></span>
                 <span>Last 50 <b>{pctv(r.recent_win_rate)}</b></span>
                 <span>Avg/trade <b className={(r.avg_bps ?? 0) >= 0 ? "up" : "down"}>{bps(r.avg_bps)}</b></span>
-                <span>Profit factor <b>{r.profit_factor ?? "—"}</b></span>
+                <span>Profit factor <b>{pfText(r)}</b></span>
                 <span>Worst drop <b className="down">{r.trades ? bps(-r.max_dd_bps) : "—"}</b></span>
                 <span title="A small neural-network filter learns from every signal it tested, also the ones it skipped">Learned from <b>{r.learned_from}</b> {r.gate_on ? "· AI filter ON" : "· exploring"}</span>
                 {a.maker && <span title="Limit orders the price never came back to: no trade, no fee">Not filled <b>{r.unfilled ?? 0}</b></span>}

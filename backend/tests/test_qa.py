@@ -107,3 +107,16 @@ async def test_real_money_closed_on_the_server(tmp_path):
             assert (await s.post(api + "/api/login", json={"password": "a-long-owner-password"})).status == 429
     finally:
         await runner.cleanup()
+
+
+def test_profit_factor_never_divides_by_zero(tmp_path):
+    from flowradar.arena import STRATEGIES, Arena
+    a = Arena(tmp_path / "arena.json", None, lambda: {}, lambda s: None, lambda f: 1e9, lambda f: 1e9)  # type: ignore[arg-type]
+    k0, k1, k2 = (s.key for s in STRATEGIES[:3])
+    a.stats[k0].add(10.0, True, 1)  # only wins
+    a.stats[k1].add(10.0, True, 1)
+    a.stats[k1].add(-5.0, False, 2)
+    b = {r["key"]: r for r in a.board()}
+    assert b[k0]["profit_factor"] is None and b[k0]["no_losses"] is True
+    assert b[k1]["profit_factor"] == 2.0 and b[k1]["no_losses"] is False
+    assert b[k2]["profit_factor"] is None and b[k2]["no_losses"] is False  # no trades: shown as a dash

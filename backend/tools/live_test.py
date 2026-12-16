@@ -44,13 +44,19 @@ def bps(x: float | None) -> str:
     return "—" if x is None else f"{x:+.1f}"
 
 
+def pf_text(r: dict) -> str:
+    if not r["trades"]:
+        return "—"
+    return "No losses yet" if r["profit_factor"] is None else str(r["profit_factor"])
+
+
 def grade(r: dict) -> str:
     n, avg, wr = r["trades"], r.get("avg_bps"), r.get("win_rate")
     if n < 10:
         return "Not enough trades yet"
     if avg is None:
         return "—"
-    if n >= 30 and avg > 2 and (r.get("profit_factor") or 0) >= 1.2:
+    if n >= 30 and avg > 2 and (r.get("profit_factor") if r.get("profit_factor") is not None else float("inf")) >= 1.2:
         return "Strong"
     if avg > 0:
         return "Profitable (small sample)" if n < 30 else "Profitable"
@@ -135,7 +141,7 @@ def report(res: dict) -> tuple[str, str]:
     L.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|")
     for r in board:
         L.append(f"| {r['rank']} | **{r['name']}** | {r['style']} | {r['trades']} | {pct(r['win_rate'])} | {pct(r['accuracy'])} | "
-                 f"{bps(r['pnl_bps'])} | {bps(r['avg_bps'])} | {r['profit_factor'] if r['profit_factor'] is not None else '—'} | "
+                 f"{bps(r['pnl_bps'])} | {bps(r['avg_bps'])} | {pf_text(r)} | "
                  f"{r['max_dd_bps']:.1f} | {grade(r)} |")
     L.append("")
     tot = sum(r["trades"] for r in board)
@@ -201,7 +207,7 @@ def report(res: dict) -> tuple[str, str]:
     rows = "".join(
         f"<tr><td>{r['rank']}</td><td><b>{html.escape(r['name'])}</b><div class=s>{html.escape(r['style'])}</div></td><td>{r['trades']}</td>"
         f"<td>{pct(r['win_rate'])}</td><td>{pct(r['accuracy'])}</td><td class={'up' if r['pnl_bps'] > 0 else 'down' if r['pnl_bps'] < 0 else ''}>{bps(r['pnl_bps'])}</td>"
-        f"<td>{bps(r['avg_bps'])}</td><td>{r['profit_factor'] if r['profit_factor'] is not None else '—'}</td><td>{r['max_dd_bps']:.1f}</td><td>{grade(r)}</td></tr>"
+        f"<td>{bps(r['avg_bps'])}</td><td>{pf_text(r)}</td><td>{r['max_dd_bps']:.1f}</td><td>{grade(r)}</td></tr>"
         for r in board)
     body = md.split("## Per bot", 1)[1] if "## Per bot" in md else ""
     page = f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>FlowRadar live bot test</title>
