@@ -78,6 +78,10 @@ def _num(v: object, default: int, lo: int, hi: int) -> int:
         return default
 
 
+# Free visitors see Whales and Forex this many minutes late, and only a few rows. The server enforces both.
+FREE_PREVIEW_DELAY_MIN = 15
+FREE_PREVIEW_WHALES = 5
+
 # Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
 RATE_PER_MIN = 300
 STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
@@ -136,6 +140,8 @@ class FlowRadar:
         self.collectors: dict[str, MarketCollector] = {}
         self.clients: "weakref.WeakSet[Client]" = weakref.WeakSet()
         self.whales: deque[dict] = deque(maxlen=500)
+        self.whales_delayed: deque[dict] = deque(maxlen=5000)  # longer memory so a 15-minute-old preview always exists
+        self.fx_snaps: deque[tuple[float, dict]] = deque(maxlen=90)  # (time, {symbol: price}) every 20 s, for the delayed free preview
         self.bigorders: deque[dict] = deque(maxlen=300)
         self.positions: PositionTracker | None = None
         self.auth = Auth(cfg.app_password, cfg.session_hours, cfg.owner_totp_secret)
@@ -307,6 +313,8 @@ class FlowRadar:
                 self._ticks += 1
                 if self._ticks % 5 == 0:
                     await self._broadcast_today()
+                if self._ticks % 20 == 1:
+                    self._snap_forex()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -327,6 +335,7 @@ class FlowRadar:
     # ---------- events ----------
     def _on_whale(self, ev: dict) -> None:
         self.whales.append(ev)
+        self.whales_delayed.append(ev)
         self.alerter.whale(ev)
         msg = dumps({"type": "whale", **ev})
         for cl in list(self.clients):
@@ -692,6 +701,43 @@ class FlowRadar:
             return self._locked("data")
         secs = qint(request, "seconds", 600, 10, self.cfg.heatmap_history_sec)
         return web.json_response({"symbol": sym, "frames": col.books.heatmap(sym, secs)}, dumps=dumps)
+
+    # ---------- free previews (delayed, few rows) ----------
+    def _snap_forex(self, now: float | None = None) -> None:
+        """Remember every forex / metal price now, so free visitors can be shown the price from 15 minutes ago."""
+        try:
+            v = self.metals_view(60)
+        except Exception:
+            return
+        prices: dict = {}
+        for sym, m in (v.get("symbols") or {}).items():
+            if m.get("mid"):
+                prices[sym] = {"symbol": sym, "name": m.get("description") or sym, "category": m.get("category") or "", "price": m["mid"]}
+        for p in v.get("pairs") or []:
+            if p.get("binance_price"):
+                prices.setdefault(p["binance"], {"symbol": p["binance"], "name": f"{p['mt5']} on Binance", "category": "metals", "price": p["binance_price"]})
+        if prices:
+            self.fx_snaps.append((time.time() if now is None else now, prices))
+
+    def whales_preview(self, now: float | None = None) -> dict:
+        """The last FREE_PREVIEW_WHALES whale trades that are at least FREE_PREVIEW_DELAY_MIN minutes old."""
+        cut = ((time.time() if now is None else now) - FREE_PREVIEW_DELAY_MIN * 60) * 1000
+        old = [w for w in self.whales_delayed if w.get("time", 0) <= cut]
+        return {"delay_min": FREE_PREVIEW_DELAY_MIN, "limit": FREE_PREVIEW_WHALES, "items": old[-FREE_PREVIEW_WHALES:][::-1]}
+
+    def forex_preview(self, now: float | None = None) -> dict:
+        """Forex and metal prices as they were FREE_PREVIEW_DELAY_MIN minutes ago (no order flow)."""
+        cut = (time.time() if now is None else now) - FREE_PREVIEW_DELAY_MIN * 60
+        snap = next(((t, p) for t, p in reversed(self.fx_snaps) if t <= cut), None)
+        if snap is None:
+            return {"delay_min": FREE_PREVIEW_DELAY_MIN, "as_of": None, "symbols": []}
+        return {"delay_min": FREE_PREVIEW_DELAY_MIN, "as_of": int(snap[0] * 1000), "symbols": sorted(snap[1].values(), key=lambda x: x["symbol"])}
+
+    async def whales_preview_api(self, request: web.Request) -> web.Response:
+        return web.json_response(self.whales_preview(), dumps=dumps)
+
+    async def forex_preview_api(self, request: web.Request) -> web.Response:
+        return web.json_response(self.forex_preview(), dumps=dumps)
 
     async def whales_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("data"):
@@ -1239,6 +1285,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/symbol/{market}/{symbol}", fr.symbol)
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)
     app.router.add_get("/api/whales", fr.whales_api)
+    app.router.add_get("/api/preview/whales", fr.whales_preview_api)
+    app.router.add_get("/api/preview/forex", fr.forex_preview_api)
     app.router.add_get("/api/metals", fr.metals_api)
     app.router.add_get("/api/today", fr.today_api)
     app.router.add_get("/api/klines/{market}/{symbol}", fr.klines_api)

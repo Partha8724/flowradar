@@ -9,6 +9,7 @@ import { apiGet } from "../api";
 import { useEffect } from "react";
 import { useHashTab } from "../hashTab";
 import DataState from "../components/DataState";
+import { WhalesPreview } from "../components/FreePreview";
 
 /** Empty until the first message from the server arrives; then a plain "nothing yet" text. */
 function EmptyList({ text }: { text: string }) {
@@ -62,7 +63,7 @@ export default function Whales() {
         </div>
       </div>
       {tab === "positions" ? (canPos ? <PositionsList items={positions} /> : <Paywall feature="positions" />)
-        : !canData ? <Paywall feature="data" title="Whale trades & big orders, live" />
+        : !canData ? (tab === "orders" ? <Paywall feature="data" title="Big orders, live" /> : <WhalesPreview />)
         : tab === "orders" ? <OrdersList items={bigorders} /> : <>
       <div className="toolbar">
         <div className="seg">

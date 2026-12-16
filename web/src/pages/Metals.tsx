@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { FxIcon } from "../components/CoinIcon";
-import { Paywall, useAccess, useCan } from "../components/Billing";
+import { useAccess, useCan } from "../components/Billing";
 import { live, useLive } from "../store";
 import { pct, price, usd } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import type { MT5View, MetalsPair, Pressure, WindowKey } from "../types";
 import DataState from "../components/DataState";
 import { tok } from "../theme";
+import { ForexPreview } from "../components/FreePreview";
 
 const NAMES: Record<string, string> = { XAUUSD: "Gold", XAGUSD: "Silver" };
 
@@ -165,7 +166,12 @@ export default function Metals() {
     return () => live.watchMetals(false);
   }, []);
   if (!canFx) {
-    return <div className="page"><div style={{ maxWidth: 640, margin: "30px auto" }}><Paywall feature="forex" title="Gold, silver & forex live from MT5" /></div></div>;
+    return (
+      <div className="page">
+        <div className="pagehead"><div><h1>Forex &amp; gold</h1><p>Gold, silver and forex from MT5, next to the real Binance order flow.</p></div></div>
+        <ForexPreview />
+      </div>
+    );
   }
   const symbols = metals ? Object.values(metals.symbols) : [];
   return (

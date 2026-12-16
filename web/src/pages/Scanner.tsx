@@ -173,16 +173,10 @@ export default function Scanner() {
       </div>
 
       <div className="cards2 depth">
-        <Leaders title={`Heaviest buying (${win})`} rows={topBuy} market={effMarket} side="buy" loaded={loaded} locked={locked} />
-        <Leaders title={`Heaviest selling (${win})`} rows={topSell} market={effMarket} side="sell" loaded={loaded} locked={locked} />
+        <Leaders title={`Heaviest buying (${win})`} rows={topBuy} market={effMarket} side="buy" loaded={loaded} locked={0} />
+        <Leaders title={`Heaviest selling (${win})`} rows={topSell} market={effMarket} side="sell" loaded={loaded} locked={0} />
       </div>
 
-      {locked > 0 && (
-        <div className="lockbar">
-          <span className="row"><Icon name="lock" /> <span><b>{plural(locked, "more coin")}</b> with live buying/selling, heatmaps and whales are in Lite / Pro.</span></span>
-          <span className="row"><TrialOrPro small /><a className="small" href="#/pricing">See plans</a></span>
-        </div>
-      )}
       {rows.length === 0 ? (
         <div className="card">
           <DataState loaded={loaded} empty locked={locked} rows={8} emptyText="No coins are live on this market right now.">{null}</DataState>
@@ -272,6 +266,14 @@ export default function Scanner() {
                   <td><SignalTag s={r.signal} /></td>
                 </tr>
               ))}
+              {locked > 0 && (
+                <tr className="lockrow">
+                  <td colSpan={99} className="left">
+                    <span className="row"><Icon name="lock" /> <span><b>{plural(locked, "more coin")}</b> with live buying and selling, heatmaps and whales are in Lite and Pro.</span>
+                      <TrialOrPro small /><a className="small" href="#/pricing">See plans</a></span>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
           {sorted.length === 0 && <div className="datastate emptymsg muted small" style={{ padding: 14 }}>No coin matches your search or filter.</div>}

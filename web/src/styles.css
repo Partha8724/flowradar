@@ -1177,3 +1177,20 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .status-reconnecting { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--hair)); }
 .status-connecting { color: var(--text-3); }
 .warnline { color: var(--warn); margin-top: 6px; }
+.grid tr.lockrow td { padding: 14px 16px; background: var(--surface-2); color: var(--text-2); position: sticky; left: 0; }
+.grid tr.lockrow .row { gap: 12px; flex-wrap: wrap; }
+
+/* --- free previews: delayed rows, one upgrade button, blurred locked part --- */
+.preview { margin-bottom: 18px; }
+.previewhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; color: var(--text-2); }
+.previewhead .row { gap: 8px; }
+.previewhead b { color: var(--text); }
+.wlist { display: grid; gap: 2px; }
+.wrow { display: grid; grid-template-columns: 90px minmax(0, 1fr) 70px 110px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+.wrow:last-child { border-bottom: 0; }
+@media (max-width: 560px) { .wrow { grid-template-columns: 70px minmax(0, 1fr) 60px auto; } .wrow > :last-child { display: none; } }
+.blurlock { position: relative; min-height: 300px; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--hair); margin-bottom: 40px; }
+.blurbg { position: absolute; inset: 0; padding: 28px; display: grid; gap: 18px; align-content: start; filter: blur(6px); opacity: 0.6; pointer-events: none; }
+.blurbar { height: 22px; border-radius: 8px; background: linear-gradient(90deg, color-mix(in srgb, var(--up) 35%, transparent), color-mix(in srgb, var(--down) 35%, transparent)); }
+.blurcard { position: relative; display: grid; place-items: center; min-height: 300px; padding: 24px; }
+.blurcard .paywall { max-width: 520px; }
