@@ -60,6 +60,50 @@ class Client:
             pass
 
 
+def qint(request: web.Request, name: str, default: int, lo: int, hi: int) -> int:
+    """A whole number from the address (?limit=50), kept between lo and hi; bad input -> 400, never a crash."""
+    raw = request.query.get(name)
+    if raw is None or raw == "":
+        return max(lo, min(default, hi))
+    try:
+        return max(lo, min(int(raw), hi))
+    except ValueError:
+        raise web.HTTPBadRequest(text=f'{{"error": "{name} must be a whole number"}}', content_type="application/json")
+
+
+def _num(v: object, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(int(float(str(v))), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+# Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
+RATE_PER_MIN = 300
+STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
+          "/api/login": 20, "/api/clientlog": 30}
+_hits: dict[str, list[float]] = {}
+
+
+@web.middleware
+async def rate_limit(request: web.Request, handler):  # type: ignore[no-untyped-def]
+    path = request.path
+    if path.startswith("/api/") and request.method != "OPTIONS":
+        ip = client_ip(request)
+        now = time.time()
+        for key, cap in ((ip, RATE_PER_MIN), (f"{ip} {path}", STRICT.get(path, 0))):
+            if not cap:
+                continue
+            q = [t for t in _hits.get(key, []) if now - t < 60]
+            if len(q) >= cap:
+                return web.json_response({"error": "Too many requests - wait a minute."}, status=429, headers={"Retry-After": "60"})
+            q.append(now)
+            _hits[key] = q
+        if len(_hits) > 20000:  # keep memory bounded
+            _hits.clear()
+    return await handler(request)
+
+
 def client_ip(request: web.Request) -> str:
     """The visitor's address. Behind Render's proxy the real one is the LAST X-Forwarded-For entry
     (earlier entries are whatever the visitor typed, so they can't be trusted)."""
@@ -618,7 +662,7 @@ class FlowRadar:
         sort = request.query.get("sort", "score")
         rev = request.query.get("order", "desc") == "desc"
         rows.sort(key=lambda r: (r.get(sort) or 0) if not isinstance(r.get(sort), str) else 0, reverse=rev)
-        limit = int(request.query.get("limit", "200"))
+        limit = qint(request, "limit", 200, 1, 500)
         if not self._access(request).has("data"):
             rows = self._free_rows(rows)
         return web.json_response({"market": m, "window": w, "rows": rows[:limit], "ts": now_ms()}, dumps=dumps)
@@ -643,13 +687,13 @@ class FlowRadar:
             raise web.HTTPNotFound()
         if not self._access(request).has("data") and sym not in self.payments.free_coins:
             return self._locked("data")
-        secs = min(int(request.query.get("seconds", "600")), self.cfg.heatmap_history_sec)
+        secs = qint(request, "seconds", 600, 10, self.cfg.heatmap_history_sec)
         return web.json_response({"symbol": sym, "frames": col.books.heatmap(sym, secs)}, dumps=dumps)
 
     async def whales_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("data"):
             return self._locked("data")
-        limit = int(request.query.get("limit", "100"))
+        limit = qint(request, "limit", 100, 1, 500)
         return web.json_response({"items": list(self.whales)[-limit:]}, dumps=dumps)
 
     async def today_api(self, request: web.Request) -> web.Response:
@@ -663,7 +707,7 @@ class FlowRadar:
         m = request.match_info["market"]
         sym = request.match_info["symbol"].upper()
         interval = request.query.get("interval", "1m")
-        limit = max(10, min(int(request.query.get("limit", "300")), 1000))
+        limit = qint(request, "limit", 300, 10, 1000)
         col = self.collectors.get(m)
         if not col or sym not in col.flows or interval not in INTERVALS:
             raise web.HTTPBadRequest(text="unknown market/symbol or interval")
@@ -684,7 +728,7 @@ class FlowRadar:
     async def positions_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("positions"):
             return self._locked("positions")
-        limit = min(int(request.query.get("limit", 100)), 300)
+        limit = qint(request, "limit", 100, 1, 300)
         items = list(self.positions.events)[-limit:] if self.positions else []
         return web.json_response({"items": items, "available": self.positions is not None,
                                   "error": self.positions.error if self.positions else "Futures are off on this server"}, dumps=dumps)
@@ -692,7 +736,7 @@ class FlowRadar:
     async def bigorders_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("data"):
             return self._locked("data")
-        limit = int(request.query.get("limit", "100"))
+        limit = qint(request, "limit", 100, 1, 500)
         return web.json_response({"items": list(self.bigorders)[-limit:]}, dumps=dumps)
 
     # ---------- login ----------
@@ -812,7 +856,10 @@ class FlowRadar:
         plan = str(b.get("plan", "pro"))
         if plan not in self.payments.plans and plan != "trial":
             return web.json_response({"error": "Unknown plan."}, status=400)
-        days = max(0.04, min(float(b.get("days", 30)), 3660))
+        try:
+            days = max(0.04, min(float(b.get("days", 30)), 3660))
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "days must be a number"}, status=400)
         lic, d = self.payments.issue(plan, days, note=str(b.get("note", "")))
         log.warning("license %s issued by owner: %s for %s days (%s)", d["id"], plan, days, b.get("note", ""))
         return web.json_response({"ok": True, "license": lic, "until": d["exp"] * 1000, "id": d["id"]})
@@ -1071,7 +1118,7 @@ class FlowRadar:
         bad = self._pin_problem(request, b)
         if bad:
             return bad
-        return await self._trade(self._trader(request).set_leverage(str(b.get("symbol", "")).upper(), int(b.get("leverage", 1))))
+        return await self._trade(self._trader(request).set_leverage(str(b.get("symbol", "")).upper(), _num(b.get("leverage", 1), 1, 1, 125)))
 
     async def metals_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("forex"):
@@ -1178,7 +1225,7 @@ FR_KEY: "web.AppKey[FlowRadar]" = web.AppKey("flowradar")
 
 
 def build_app(cfg: Settings = settings) -> web.Application:
-    app = web.Application(middlewares=[cors, require_login])
+    app = web.Application(middlewares=[cors, rate_limit, require_login], client_max_size=256 * 1024)
     fr = FlowRadar(cfg)
     app[FR_KEY] = fr
     app.on_startup.append(fr.startup)

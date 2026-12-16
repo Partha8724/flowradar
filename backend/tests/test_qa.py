@@ -167,3 +167,23 @@ async def test_security_headers_and_cors(tmp_path):
             assert bot.status == 200 and (await bot.json())["need_key"] is True
     finally:
         await runner.cleanup()
+
+
+async def test_input_validation_and_rate_limit(tmp_path):
+    import flowradar.server as srv
+    srv._hits.clear()
+    c = cfg_on()
+    c.public_view = True
+    runner, api = await _serve(c, tmp_path)
+    p = Payments(cfg_on())
+    pro, _ = p.issue("pro", 30)
+    try:
+        async with aiohttp.ClientSession() as s:
+            h = {"X-FR-License": pro}
+            assert (await s.get(api + "/api/whales?limit=abc", headers=h)).status == 400
+            assert (await s.get(api + "/api/whales?limit=999999", headers=h)).status == 200  # clamped, not an error
+            codes = [(await s.post(api + "/api/billing/trial", json={})).status for _ in range(12)]
+            assert codes[-1] == 429  # trials are rate-limited per visitor
+    finally:
+        srv._hits.clear()
+        await runner.cleanup()
