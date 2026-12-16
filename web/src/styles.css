@@ -686,3 +686,10 @@ a.t10row:hover { background: var(--surface-2); opacity: 1; }
 .planbadge { display: inline-flex; align-items: center; gap: 5px; }
 .bell .ico { color: var(--text-2); }
 .bell.on .ico { color: var(--text); }
+
+/* ---------- arena scoreboard ---------- */
+.scoreboard { margin: 4px 0 16px; }
+.scoreboard .wr { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.scoreboard .wr i { width: 54px; height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; display: inline-block; }
+.scoreboard .wr i b { display: block; height: 100%; background: var(--text-2); border-radius: 4px; }
+.scoreboard .totalrow td { border-top: 1px solid var(--hair-2); background: var(--surface-2); }

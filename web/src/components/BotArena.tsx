@@ -45,6 +45,70 @@ function Curve({ pts }: { pts: [number, number][] }) {
   );
 }
 
+function verdict(r: BoardRow): [string, string] {
+  if (r.trades < 10) return ["Testing", "muted"];
+  if ((r.avg_bps ?? 0) > 2 && r.trades >= 30 && (r.profit_factor ?? 0) >= 1.2) return ["Strong", "up"];
+  if ((r.avg_bps ?? 0) > 0) return ["Profitable", "up"];
+  if ((r.avg_bps ?? 0) > -3) return ["Break-even", "muted"];
+  return ["Losing", "down"];
+}
+
+/** One table with every bot's live numbers, updated every 3 seconds. */
+function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null }) {
+  const tot = board.reduce((a, r) => ({ n: a.n + r.trades, w: a.w + r.wins, p: a.p + r.pnl_bps }), { n: 0, w: 0, p: 0 });
+  return (
+    <div className="tablewrap scoreboard">
+      <table className="grid">
+        <thead>
+          <tr>
+            <th className="left">Bot</th>
+            <th title="Closed trades on the live market">Trades</th>
+            <th title="Trades that made money after fees">Win rate</th>
+            <th title="Trades where price moved the way the bot predicted">Accuracy</th>
+            <th title="Win rate of the last 50 trades">Last 50</th>
+            <th title="Total profit after fees, % of each trade added up">Profit</th>
+            <th title="Average profit per trade after fees">Per trade</th>
+            <th title="Money won ÷ money lost. Above 1 = makes money">Profit factor</th>
+            <th className="left">Verdict</th>
+          </tr>
+        </thead>
+        <tbody>
+          {board.map((r) => {
+            const [v, cls] = verdict(r);
+            return (
+              <tr key={r.key} style={{ cursor: "default" }}>
+                <td className="left"><span className="row" style={{ gap: 8 }}><span className="rankcell">{r.rank}</span><b>{r.name}</b>{best === r.key && <span className="pill">Best</span>}</span></td>
+                <td className="num">{r.trades}</td>
+                <td className="num">
+                  <div className="wr"><span className={r.win_rate === null ? "" : r.win_rate >= 0.5 ? "up" : "down"}>{pctv(r.win_rate)}</span>
+                    <i><b style={{ width: `${(r.win_rate ?? 0) * 100}%` }} /></i></div>
+                </td>
+                <td className="num">{pctv(r.accuracy)}</td>
+                <td className="num">{pctv(r.recent_win_rate)}</td>
+                <td className={`num ${r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : "muted"}`}>{r.trades ? bps(r.pnl_bps) : "—"}</td>
+                <td className={`num ${(r.avg_bps ?? 0) > 0 ? "up" : (r.avg_bps ?? 0) < 0 ? "down" : "muted"}`}>{bps(r.avg_bps)}</td>
+                <td className="num">{r.profit_factor ?? "—"}</td>
+                <td className={`left ${cls}`}>{v}</td>
+              </tr>
+            );
+          })}
+          <tr className="totalrow" style={{ cursor: "default" }}>
+            <td className="left"><b>All bots</b></td>
+            <td className="num">{tot.n}</td>
+            <td className="num">{tot.n ? pctv(tot.w / tot.n) : "—"}</td>
+            <td className="num muted">—</td>
+            <td className="num muted">—</td>
+            <td className={`num ${tot.p > 0 ? "up" : tot.p < 0 ? "down" : "muted"}`}>{tot.n ? bps(tot.p) : "—"}</td>
+            <td className="num">{tot.n ? bps(tot.p / tot.n) : "—"}</td>
+            <td className="num muted">—</td>
+            <td className="left muted">Live, updates every 3s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Public leaderboard of all strategy bots (paper trading on live data, after fees). */
 export default function BotArena({ following, onFollow }: { following?: string; onFollow?: (key: string) => void }) {
   const a = useArena();
@@ -64,6 +128,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
           </p>
         </div>
       </div>
+      <Scoreboard board={a.board} best={a.best} />
       <div className="arenagrid">
         {a.board.map((r) => {
           const isBest = a.best === r.key;
