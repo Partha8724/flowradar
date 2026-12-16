@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { avatarColor } from "./Flash";
+import { COIN_ICONS } from "../coinIcons.gen";
 
-// logos that failed to load once are not requested again
+// logos that failed to load once are not requested again (should not happen: we only ask for logos we ship)
 const missing = new Set<string>();
 
 /** Strip Binance unit prefixes: 1000PEPE -> PEPE, 1000000MOG -> MOG, 1MBABYDOGE -> BABYDOGE. */
@@ -12,12 +13,12 @@ export function logoSymbol(base: string): string {
 /** Real coin logo (served by FlowRadar itself), with a lettered badge when a coin has no logo. */
 export default function CoinIcon({ base, size = 28 }: { base: string; size?: number }) {
   const sym = logoSymbol(base);
-  const [failed, setFailed] = useState(missing.has(sym));
+  const [failed, setFailed] = useState(!COIN_ICONS.has(sym) || missing.has(sym));
   const style = { width: size, height: size, fontSize: Math.max(8, size * 0.36) };
   if (failed) {
     return (
       <span className="ava" style={{ ...style, background: avatarColor(sym) }} aria-hidden>
-        {sym.slice(0, 3)}
+        {sym.slice(0, 2)}
       </span>
     );
   }
