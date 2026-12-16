@@ -54,6 +54,7 @@ export function AlertBell() {
               {ORDER_STEPS.map((v) => <option key={v} value={v}>{label(v)}</option>)}
             </select>
           </div>
+          <label className="chk"><input type="checkbox" checked={s.starredOnly} onChange={(e) => updateSettings({ starredOnly: e.target.checked })} /> Only my starred coins</label>
           <label className="chk"><input type="checkbox" checked={s.popularOnly} onChange={(e) => updateSettings({ popularOnly: e.target.checked })} /> Only popular coins (BTC, ETH, XRP, SOL, gold…)</label>
           <div className="field">
             <span>Only these coins (optional)</span>

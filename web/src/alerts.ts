@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { BigOrderEvent, PositionEvent, WhaleEvent } from "./types";
 import { price, qty, usd } from "./format";
+import { isStarred } from "./watchlist";
 
 /** In-browser alerts: toast + sound (+ optional desktop notification) for big trades and big orders. */
 
@@ -14,6 +15,7 @@ export interface AlertSettings {
   minOrderUsd: number;
   popularOnly: boolean;
   watch: string; // comma separated coins, empty = all
+  starredOnly: boolean; // only coins starred in "My coins"
 }
 
 export interface Toast {
@@ -36,6 +38,7 @@ const DEFAULTS: AlertSettings = {
   minOrderUsd: 1_000_000,
   popularOnly: false,
   watch: "",
+  starredOnly: false,
 };
 const POPULAR = new Set(["BTC", "ETH", "XRP", "SOL", "BNB", "DOGE", "ADA", "TRX", "LINK", "AVAX", "SUI", "DOT", "LTC", "BCH", "SHIB", "PEPE", "XLM", "HBAR", "UNI", "XAU", "XAG", "PAXG"]);
 
@@ -109,6 +112,7 @@ function beep(kind: Toast["kind"]) {
 }
 
 function passesCoinFilter(base: string): boolean {
+  if (settings.starredOnly) return isStarred(base);
   const w = settings.watch.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
   if (w.length) return w.includes(base.toUpperCase());
   if (settings.popularOnly) return POPULAR.has(base.toUpperCase());

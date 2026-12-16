@@ -10,6 +10,8 @@ import { Icon } from "../components/Icon";
 import DataState from "../components/DataState";
 import HeroTerminal from "../components/HeroTerminal";
 import TrustStrip from "../components/Trust";
+import Star from "../components/Star";
+import { useWatchlist } from "../watchlist";
 
 type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
 
@@ -43,6 +45,9 @@ export default function Scanner() {
   const [only, setOnly] = useState<Signal | "ALL">("ALL");
   const [popularOnly, setPopularOnly] = useState<boolean>(() => load("fr.popular", false));
   useEffect(() => save("fr.popular", popularOnly), [popularOnly]);
+  const [mineOnly, setMineOnly] = useState<boolean>(() => load("fr.mine", false));
+  useEffect(() => save("fr.mine", mineOnly), [mineOnly]);
+  const stars = useWatchlist();
 
   const effMarket: Market = markets.length && !markets.includes(market) ? markets[0] : market;
 
@@ -76,13 +81,16 @@ export default function Scanner() {
     };
     const f = q.trim().toUpperCase();
     return rows
-      .filter((r) => (!f || r.symbol.includes(f)) && (only === "ALL" || r.signal === only) && (!popularOnly || r.popular))
+      .filter((r) => (!f || r.symbol.includes(f)) && (only === "ALL" || r.signal === only) && (!popularOnly || r.popular) && (!mineOnly || stars.includes(r.base.toUpperCase())))
       .sort((a, b) => {
+        // starred coins always first, then the chosen sort
+        const sa = stars.includes(a.base.toUpperCase()), sb = stars.includes(b.base.toUpperCase());
+        if (sa !== sb) return sa ? -1 : 1;
         const x = key(a), y = key(b);
         const c = typeof x === "string" ? String(x).localeCompare(String(y)) : (x as number) - (y as number);
         return desc ? -c : c;
       });
-  }, [rows, sort, desc, q, only, popularOnly]);
+  }, [rows, sort, desc, q, only, popularOnly, mineOnly, stars]);
 
   const winCollecting = rows.find((r) => r.collecting?.[win])?.collecting?.[win];
   const topBuy = useMemo(() => rows.filter((r) => r.delta_usd > 0).sort((a, b) => b.score - a.score).slice(0, 5), [rows]);
@@ -159,8 +167,9 @@ export default function Scanner() {
           ))}
         </div>
         <div className="seg">
-          <button className={!popularOnly ? "on" : ""} onClick={() => setPopularOnly(false)}>All coins</button>
-          <button className={popularOnly ? "on" : ""} onClick={() => setPopularOnly(true)} title="BTC, ETH, XRP, SOL, gold, silver and other popular coins">Popular</button>
+          <button className={!popularOnly && !mineOnly ? "on" : ""} onClick={() => { setPopularOnly(false); setMineOnly(false); }}>All coins</button>
+          <button className={popularOnly && !mineOnly ? "on" : ""} onClick={() => { setPopularOnly(true); setMineOnly(false); }} title="BTC, ETH, XRP, SOL, gold, silver and other popular coins">Popular</button>
+          <button className={mineOnly ? "on" : ""} onClick={() => { setMineOnly(true); setPopularOnly(false); }} title="Coins you starred. Tap the star on any coin to add it.">My coins{stars.length ? ` (${stars.length})` : ""}</button>
         </div>
         <input className="search" type="search" aria-label="Search coin" placeholder="Search coin…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Filter by signal" value={only} onChange={(e) => setOnly(e.target.value as Signal | "ALL")}>
@@ -209,6 +218,7 @@ export default function Scanner() {
                 <tr key={r.symbol} onClick={() => (location.hash = `#/coin/${effMarket}/${r.symbol}`)}>
                   <td className="left">
                     <div className="coincell">
+                      <Star base={r.base} />
                       <CoinIcon base={r.base} />
                       <div>
                         <b>{r.base}</b>
@@ -266,6 +276,9 @@ export default function Scanner() {
                   <td><SignalTag s={r.signal} /></td>
                 </tr>
               ))}
+              {sorted.length === 0 && mineOnly && (
+                <tr style={{ cursor: "default" }}><td colSpan={99} className="left muted">No starred coins yet. Tap the star next to a coin to add it to My coins.</td></tr>
+              )}
               {locked > 0 && (
                 <tr className="lockrow">
                   <td colSpan={99} className="left">

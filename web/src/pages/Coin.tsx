@@ -10,6 +10,7 @@ import { Paywall, useCan } from "../components/Billing";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { collectingText, pct, price, qty, time, usd } from "../format";
 import { FlashNum } from "../components/Flash";
+import Star from "../components/Star";
 import CoinIcon from "../components/CoinIcon";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
 import DataState from "../components/DataState";
@@ -79,6 +80,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
       <div className="coinhead">
         <a href="#/" className="back">Back to the scanner</a>
         <div className="coincell">
+          <Star base={base} size={20} />
           <CoinIcon base={base} size={40} />
           <h1>
             {base}<span className="muted" style={{ fontWeight: 500 }}>/USDT</span>

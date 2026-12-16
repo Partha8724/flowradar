@@ -1218,3 +1218,8 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
   .topbar .right { gap: 6px; }
 }
 .tour { position: relative; } .tour .toast-x { position: static; width: auto; }
+
+/* --- watchlist star --- */
+.star { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); flex: none; cursor: pointer; }
+.star:hover { color: var(--text); background: var(--surface-2); }
+.star.on { color: var(--warn); }
