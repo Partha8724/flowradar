@@ -8,7 +8,7 @@ import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 import { Icon } from "../components/Icon";
 import DataState from "../components/DataState";
-import { MoneyRadar } from "../components/Brand";
+import HeroTerminal from "../components/HeroTerminal";
 import TrustStrip from "../components/Trust";
 
 type SortKey = "score" | "delta_usd" | "buy_usd" | "sell_usd" | "spike" | "vol24h" | "chg24h" | "whales" | "imbalance" | "symbol" | "d1m" | "d5m" | "d15m" | "d1h";
@@ -106,7 +106,7 @@ export default function Scanner() {
 
   return (
     <div className="page">
-      <section className="hero">
+      <section className="hero hero3d">
         <div className="herotext">
           <h1 className="display">See where the money moves.</h1>
           <p className="lede">Every trade and order book on Binance, live, on one screen.</p>
@@ -115,20 +115,13 @@ export default function Scanner() {
             <a className="btn-ghost" href="#/bot/arena">See the AI bots</a>
           </div>
         </div>
-        <figure className="heroviz">
-          <MoneyRadar rows={rows} market={effMarket} />
-          <figcaption className="vizcap">
-            <span><i className="key key-up" aria-hidden />Buyers lead</span>
-            <span><i className="key key-down" aria-hidden />Sellers lead</span>
-            <span>Nearer the centre means more one-sided</span>
-          </figcaption>
-        </figure>
+        <HeroTerminal rows={rows} market={effMarket} win={win} locked={locked} />
       </section>
-      <div className="sectiontitle" id="scanner-table">
+      <div className="sectiontitle depth" id="scanner-table">
         <h2>Every coin, live</h2>
         <p>Money bought and sold in the window you pick, refreshed every second.</p>
       </div>
-      <div className="stats">
+      <div className="stats depth">
         <div className="card stat">
           <div className="label">Bought ({win})</div>
           <div className="value up">{rows.length ? usd(totals.buy) : "—"}</div>
@@ -177,7 +170,7 @@ export default function Scanner() {
         </select>
       </div>
 
-      <div className="cards2">
+      <div className="cards2 depth">
         <Leaders title={`Heaviest buying (${win})`} rows={topBuy} market={effMarket} side="buy" loaded={loaded} locked={locked} />
         <Leaders title={`Heaviest selling (${win})`} rows={topSell} market={effMarket} side="sell" loaded={loaded} locked={locked} />
       </div>
@@ -193,7 +186,7 @@ export default function Scanner() {
           <DataState loaded={loaded} empty locked={locked} rows={8} emptyText="No coins are live on this market right now.">{null}</DataState>
         </div>
       ) : (
-        <div className="tablewrap">
+        <div className="tablewrap depth">
           <table className="grid">
             <thead>
               <tr>
@@ -284,7 +277,7 @@ export default function Scanner() {
         coin's average for the same length of time over the last 24h. <b>Orders waiting</b> = coins waiting to be bought (green) vs sold (red) in the 20 price levels closest to the price, with their dollar value. <b>Whales</b> = single trades
         above the coin's size threshold.
       </p>
-      <div className="sectiontitle trusttitle">
+      <div className="sectiontitle trusttitle depth">
         <h2>Why traders trust it</h2>
       </div>
       <TrustStrip />
