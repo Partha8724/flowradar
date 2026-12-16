@@ -240,7 +240,9 @@ async def test_web_account_demo_key(tmp_path):
     api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
     try:
         async with aiohttp.ClientSession() as s:
-            assert (await s.get(api + "/api/trade/status")).status == 401  # owner's .env keys: password
+            st0 = await s.get(api + "/api/trade/status")  # visitors: no 401 in the console, just "login needed"
+            assert st0.status == 200 and (await st0.json())["login"] is True
+            assert (await s.get(api + "/api/trade/account")).status == 401  # owner's .env keys: password
             bad = await s.post(api + "/api/accounts", json={"api_key": "x" * 64, "api_secret": "y" * 64})
             assert bad.status == 400 and "DEMO" in (await bad.json())["error"]  # Binance (demo) refused it
             r = await (await s.post(api + "/api/accounts", json={"api_key": KEY, "api_secret": SECRET, "label": "me"})).json()
@@ -256,7 +258,9 @@ async def test_web_account_demo_key(tmp_path):
             assert SECRET not in raw and KEY in raw
             assert (await s.delete(api + "/api/accounts/me", headers=h)).status == 200
             assert (await (await s.get(api + "/api/accounts/me", headers=h)).json())["connected"] is False
-            assert (await s.get(api + "/api/trade/status", headers=h)).status == 401
+            gone = await s.get(api + "/api/trade/status", headers=h)  # the key is gone: back to "owner login needed"
+            assert gone.status == 200 and (await gone.json())["login"] is True
+            assert (await s.get(api + "/api/trade/account", headers=h)).status == 401
     finally:
         await runner.cleanup()
         await runner_x.cleanup()
@@ -280,7 +284,9 @@ async def test_public_view_keeps_live_trading_locked(tmp_path):
             assert (await s.get(api + "/api/whales")).status == 200          # anyone can view
             a = await (await s.get(api + "/api/auth")).json()
             assert a["required"] is False and a["trade_login"] is True and a["public"] is True
-            assert (await s.get(api + "/api/trade/status")).status == 401    # trading locked
+            st0 = await s.get(api + "/api/trade/status")  # visitors: no 401 in the console, just "login needed"
+            assert st0.status == 200 and (await st0.json())["login"] is True
+            assert (await s.get(api + "/api/trade/account")).status == 401  # owner's .env keys: password
             assert (await s.post(api + "/api/trade/order", json={"confirm": True})).status == 401
             async with s.ws_connect(api.replace("http", "ws") + "/ws") as ws:  # live data without login
                 assert json.loads((await ws.receive(timeout=3)).data)["type"] == "hello"
