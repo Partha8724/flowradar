@@ -520,6 +520,9 @@ class Team(Strategy):
         return None
 
 
+# A bot is only ranked or called "best" with at least this many closed trades AND a total result above zero.
+MIN_TRADES_FOR_RANKING = 20
+
 STRATEGIES: list[Strategy] = [AILearner(), WallBounce(), ImbalanceMomentum(), WhaleFollow(), Breakout(), Exhaustion(), TrendRider(), MasterTrader(), Team()]
 
 
@@ -551,6 +554,7 @@ class Arena:
         self.live: dict[str, dict[str, Signal]] = {}  # latest raw signal per strategy per coin
         self.started = time.time()
         self.master: dict[str, dict] = {}  # latest Master Trader checklist per coin
+        self.tracking_since: int | None = None  # ms of the first stored trade (None = no trades yet)
         self._load()
         self._load_db()
 
@@ -572,6 +576,13 @@ class Arena:
                 if k in self.history:
                     self.history[k].extend(v)
             self.started = float(d.get("started", self.started))
+            for raw in d.get("open", []):
+                try:
+                    pos = PaperPos(**raw)
+                except TypeError:
+                    continue
+                if pos.strategy in self.stats:
+                    self.open[(pos.strategy, pos.symbol)] = pos
         except Exception as e:
             log.warning("arena: could not load (%s) - starting fresh", e)
 
@@ -601,6 +612,7 @@ class Arena:
         self.stats, self.history = fresh, hist
         first = min(int(r["opened"] or r["closed"]) for r in rows) / 1000
         self.started = min(self.started, first)
+        self.tracking_since = int(first * 1000)
         log.info("arena: rebuilt %d trades from the database (since %s)", len(rows), time.strftime("%Y-%m-%d %H:%M", time.gmtime(first)))
 
     def flush_db(self) -> None:
@@ -619,6 +631,8 @@ class Arena:
             "stats": {k: asdict(v) for k, v in self.stats.items()},
             "nf": NF, "gates": {k: g.to_dict() for k, g in self.gates.items()},
             "gate_n": self.gate_n, "history": {k: list(v) for k, v in self.history.items()}, "started": self.started,
+            # open paper trades survive a restart or redeploy and are closed by the normal rules afterwards
+            "open": [asdict(p) for p in self.open.values()],
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d))
@@ -725,6 +739,8 @@ class Arena:
                 "closed": int(now * 1000), "net_bps": round(net, 1), "win": win, "reason": reason, "why": pos.reason, "tier": pos.tier,
             }
             self.history[pos.strategy].append(rec)
+            if self.tracking_since is None:
+                self.tracking_since = rec["opened"]
             if self.db is not None:
                 self.db_queue.append({**rec, "bot": pos.strategy, "right": move > 0})
         else:
@@ -757,18 +773,30 @@ class Arena:
                 "curve": st.curve[-120:], "score": round(score, 3),
                 "signals_now": {sym: {"side": g.side, "strength": round(g.strength, 2), "why": g.reason} for sym, g in self.live.get(s.key, {}).items()},
             })
-        # bots that have traded are ranked by results; bots with no trades yet go to the bottom ("not enough data")
-        out.sort(key=lambda r: (r["trades"] > 0, r["score"]), reverse=True)
-        for i, r in enumerate(out):
-            r["rank"] = i + 1
+        # Only bots with MIN_TRADES_FOR_RANKING+ closed trades and a total result above zero get a rank.
+        # Everyone else is "warming up" (too few trades) or "below zero" - never ranked, never "best".
+        for r in out:
+            r["status"] = "warming" if r["trades"] < MIN_TRADES_FOR_RANKING else "ranked" if r["pnl_bps"] > 0 else "below_zero"
+        order = {"ranked": 0, "below_zero": 1, "warming": 2}
+        out.sort(key=lambda r: (order[r["status"]], 0 if r["status"] != "warming" else -r["trades"], -r["score"]))
+        n = 0
+        for r in out:
+            if r["status"] == "ranked":
+                n += 1
+                r["rank"] = n
+            else:
+                r["rank"] = None
         return out
 
-    def best(self, min_trades: int = 30) -> str | None:
-        b = [r for r in self.board() if r["trades"] >= min_trades and (r["avg_bps"] or 0) > 0]
+    def best(self, min_trades: int = MIN_TRADES_FOR_RANKING) -> str | None:
+        """The top-ranked bot, or None. Never a bot under the threshold or with a total result at or below zero."""
+        b = [r for r in self.board() if r["trades"] >= max(min_trades, MIN_TRADES_FOR_RANKING) and r["pnl_bps"] > 0 and (r["avg_bps"] or 0) > 0]
+        b.sort(key=lambda r: r["score"], reverse=True)
         return b[0]["key"] if b else None
 
     def view(self) -> dict:
-        return {"started": int(self.started * 1000), "fee_bps": self.fee_bps, "maker": self.maker, "maker_fee_bps": self.maker_fee_bps,
+        return {"started": int(self.started * 1000), "tracking_since": self.tracking_since, "min_trades": MIN_TRADES_FOR_RANKING,
+                "fee_bps": self.fee_bps, "maker": self.maker, "maker_fee_bps": self.maker_fee_bps,
                 "board": self.board(), "master": self.master,
                 "best": self.best(), "recent": {k: list(v)[-15:][::-1] for k, v in self.history.items()}}
 

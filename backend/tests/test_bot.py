@@ -117,7 +117,8 @@ def test_arena_paper_trades_rank_and_learn(tmp_path):
     ar.step(now + 5, ["BTCUSDT"])
     b = {r["key"]: r for r in ar.board()}
     assert b["whale"]["trades"] == 1 and b["whale"]["win_rate"] == 1.0 and b["whale"]["pnl_bps"] > 0
-    assert b["whale"]["rank"] == 1 and b["whale"]["learned_from"] == 1
+    # one winning trade is not enough to be ranked (MIN_TRADES_FOR_RANKING)
+    assert b["whale"]["rank"] is None and b["whale"]["status"] == "warming" and b["whale"]["learned_from"] == 1
     ar.save()
     ar2 = Arena(tmp_path / "arena.json", brain, lambda: flows, lambda s: None, lambda f: 1.0, lambda f: 1.0)
     assert ar2.stats["whale"].trades == 1

@@ -188,8 +188,8 @@ export default function Today() {
 function TopBots() {
   const a = useArena();
   if (a && !a.available) return null;
-  const top = a ? a.board.filter((r) => r.trades > 0).slice(0, 3) : [];
-  if (a && !top.length) return null;
+  // only bots with 20+ closed trades and a total above zero are ranked - a losing or new bot is never "best"
+  const top = a ? a.board.filter((r) => r.status === "ranked" && r.rank !== null && r.pnl_bps > 0).slice(0, 3) : [];
   if (!a) {
     // same size as the real card, so nothing below jumps when it arrives
     return (
@@ -197,6 +197,17 @@ function TopBots() {
         <div className="row between"><h2 className="row ct" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> Best AI bots right now</h2></div>
         <div className="topbotrow">{[0, 1, 2].map((i) => <div key={i} className="topbot"><div className="skel" style={{ height: 18, width: "60%" }} /><div className="skel" style={{ height: 28, width: "45%" }} /><div className="skel" style={{ height: 18, width: "70%" }} /></div>)}</div>
       </div>
+    );
+  }
+  if (!top.length) {
+    return (
+      <a className="card topbots" href="#/bot/arena">
+        <div className="row between">
+          <h2 className="row ct" style={{ marginBottom: 0 }}><Icon name="trophy" size={15} /> AI bots</h2>
+          <span className="small">Open the Bot Arena</span>
+        </div>
+        <p className="topbotempty">No bot has enough trades to rank yet. A bot needs {a.min_trades ?? 20} closed trades and a total above zero.</p>
+      </a>
     );
   }
   return (
@@ -208,9 +219,9 @@ function TopBots() {
       <div className="topbotrow">
         {top.map((r) => (
           <div key={r.key} className="topbot">
-            <span className="muted small row"><Rank n={r.rank} /> {r.name}</span>
-            <b className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
-            <span className={`small ${r.pnl_bps >= 0 ? "up" : "down"}`}>{r.pnl_bps >= 0 ? "+" : ""}{(r.pnl_bps / 100).toFixed(2)}%, {plural(r.trades, "trade")}</span>
+            <span className="muted small row"><Rank n={r.rank as number} /> {r.name}</span>
+            <b className="up">{r.win_rate === null ? "—" : `${(r.win_rate * 100).toFixed(0)}% wins`}</b>
+            <span className="small up">+{(r.pnl_bps / 100).toFixed(2)}%, {plural(r.trades, "trade")}</span>
           </div>
         ))}
       </div>

@@ -693,7 +693,7 @@ class Runner:
         """The arena strategy this runner copies ("" = its own AI logic)."""
         s = self.settings.strategy
         if s == "best":
-            return self.bot.arena.best() or ""
+            return self.bot.arena.best(min_trades=30) or ""  # copy-best keeps its own, stricter 30-trade rule
         return "" if s == "ai" else s
 
     def _gate(self, k: str, side: str, m: str, now: float) -> str | None:

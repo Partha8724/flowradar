@@ -1163,3 +1163,9 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .faq p { margin: 0 0 18px; max-width: 70ch; color: var(--text-2); line-height: 1.6; }
 @media (max-width: 760px) { .contactgrid.two { grid-template-columns: minmax(0, 1fr); } .contactcard { padding: 22px; } }
 @media (prefers-reduced-motion: reduce) { .faq summary::after { transition: none; } }
+
+/* --- bot ranking: warming-up badge, tracking line, empty best-bots box --- */
+.warmbadge { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--hair-2); color: var(--text-3); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.rankcell .warmbadge { margin-left: 0; }
+.trackline { margin: 6px 0 0; color: var(--text-2); }
+.topbotempty { margin: 14px 0 4px; color: var(--text-2); min-height: 70px; }

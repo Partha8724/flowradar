@@ -6,14 +6,17 @@ import { Icon, Rank } from "./Icon";
 import { tok, tokA } from "../theme";
 
 export interface BoardRow {
-  key: string; name: string; style: string; about: string; rank: number;
+  key: string; name: string; style: string; about: string; rank: number | null;
+  /** ranked = 20+ trades and a total above zero; warming = under 20 trades; below_zero = enough trades, total at or below zero */
+  status?: "ranked" | "warming" | "below_zero";
   trades: number; wins: number; win_rate: number | null; accuracy: number | null; recent_win_rate: number | null;
   pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number; no_losses?: boolean;
   learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; open: number; curve: [number, number][]; score: number;
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
 export interface ArenaView {
-  available: boolean; market: string; started: number; fee_bps: number; maker?: boolean; maker_fee_bps?: number; board: BoardRow[]; best: string | null;
+  available: boolean; market: string; started: number; tracking_since?: number | null; min_trades?: number;
+  database?: { permanent?: boolean }; fee_bps: number; maker?: boolean; maker_fee_bps?: number; board: BoardRow[]; best: string | null;
   recent: Record<string, { symbol: string; side: string; net_bps: number; win: boolean; reason: string; why: string; closed: number }[]>;
 }
 
@@ -49,8 +52,22 @@ function Curve({ pts }: { pts: [number, number][] }) {
   );
 }
 
+/** Bots need this many closed trades before they can be ranked (the server sends the same number). */
+export const MIN_TRADES_FOR_RANKING = 20;
+
+/** "Warming up: 7 of 20 trades" for bots that cannot be ranked yet. */
+export function warmText(r: BoardRow, min = MIN_TRADES_FOR_RANKING): string {
+  return `Warming up: ${Math.min(r.trades, min)} of ${min} trades`;
+}
+
+/** "Tracking since 12 Dec 2026", from the first stored trade. */
+export function sinceText(ms?: number | null): string {
+  if (!ms) return "No trades stored yet";
+  return `Tracking since ${new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+
 function verdict(r: BoardRow): [string, string] {
-  if (r.trades < 10) return ["Testing", "muted"];
+  if (r.status === "warming" || r.trades < MIN_TRADES_FOR_RANKING) return ["Warming up", "muted"];
   if ((r.avg_bps ?? 0) > 2 && r.trades >= 30 && (r.profit_factor ?? Infinity) >= 1.2) return ["Strong", "up"];
   if ((r.avg_bps ?? 0) > 0) return ["Profitable", "up"];
   if ((r.avg_bps ?? 0) > -3) return ["Break-even", "muted"];
@@ -58,7 +75,7 @@ function verdict(r: BoardRow): [string, string] {
 }
 
 /** One table with every bot's live numbers, updated every 3 seconds. */
-function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null }) {
+function Scoreboard({ board, best, min }: { board: BoardRow[]; best: string | null; min: number }) {
   const tot = board.reduce((a, r) => ({ n: a.n + r.trades, w: a.w + r.wins, p: a.p + r.pnl_bps }), { n: 0, w: 0, p: 0 });
   return (
     <div className="tablewrap scoreboard">
@@ -81,7 +98,7 @@ function Scoreboard({ board, best }: { board: BoardRow[]; best: string | null })
             const [v, cls] = verdict(r);
             return (
               <tr key={r.key} style={{ cursor: "default" }}>
-                <td className="left"><span className="row" style={{ gap: 8 }}><span className="rankcell">{r.rank}</span><span><b>{r.name}</b><span className="mo sub"> {plural(r.trades, "trade")}</span></span>{best === r.key && <span className="pill">Best</span>}</span></td>
+                <td className="left"><span className="row" style={{ gap: 8 }}><span className="rankcell">{r.rank ?? "—"}</span><span><b>{r.name}</b><span className="mo sub"> {plural(r.trades, "trade")}</span>{r.status === "warming" && <span className="warmbadge">{warmText(r, min)}</span>}</span>{best === r.key && <span className="pill">Best</span>}</span></td>
                 <td className="num hm">{r.trades}</td>
                 <td className="num">
                   <div className="wr"><span className={r.pnl_bps > 0 ? "up" : r.pnl_bps < 0 ? "down" : ""}>{pctv(r.win_rate)}</span>
@@ -119,8 +136,8 @@ export default function BotArena({ following, onFollow }: { following?: string; 
   const [open, setOpen] = useState<string | null>(null);
   if (!a) return <div className="skel" style={{ height: 320, borderRadius: 20 }} />;
   if (!a.available) return <div className="empty">The bot arena is turned off on this server.</div>;
-  const hours = Math.max(0, (Date.now() - a.started) / 3_600_000);
   const total = a.board.reduce((s, r) => s + r.trades, 0);
+  const min = a.min_trades ?? MIN_TRADES_FOR_RANKING;
   return (
     <section className="arena">
       <div className="arenahead">
@@ -128,11 +145,13 @@ export default function BotArena({ following, onFollow }: { following?: string; 
           <h2>Bot Arena</h2>
           <p className="muted small">
             {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after real fees
-            {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}. {plural(total, "trade")} in {hours < 48 ? plural(Math.round(hours * 10) / 10, "hour") : plural(Math.round(hours / 24), "day")}.
+            {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}.
           </p>
+          <p className="small trackline"><b>{sinceText(a.tracking_since)}</b>{a.tracking_since ? `, ${plural(total, "closed trade")} stored` : ""}. A bot is ranked after {min} trades with a total above zero.
+            {a.database && a.database.permanent === false ? " History on this server restarts when it is updated." : ""}</p>
         </div>
       </div>
-      <Scoreboard board={a.board} best={a.best} />
+      <Scoreboard board={a.board} best={a.best} min={min} />
       <div className="arenagrid">
         {a.board.map((r) => {
           const isBest = a.best === r.key;
@@ -140,7 +159,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
           return (
             <div key={r.key} className={`card botcard ${isBest ? "best" : ""} ${following === r.key ? "mine" : ""}`}>
               <div className="row between">
-                <span className="rankcell">{r.trades > 0 && r.pnl_bps > 0 && r.rank <= 3 ? <Rank n={r.rank} /> : `#${r.rank}`}</span>
+                <span className="rankcell">{r.rank === null ? <span className="warmbadge">{r.status === "below_zero" ? "Not ranked: below zero" : warmText(r, min)}</span> : r.rank <= 3 ? <Rank n={r.rank} /> : `#${r.rank}`}</span>
                 <span className="pill">{r.style}</span>
               </div>
               <h3 className="botname">{r.name}{isBest && <span className="bestpill">Best</span>}</h3>
@@ -196,8 +215,8 @@ export default function BotArena({ following, onFollow }: { following?: string; 
         All suggestions are tested with pretend money. Each bot has its own AI filter (a linear model + neural network team): after 30 results it only takes
         the kind of signals that have been winning, and keeps testing the rest in the background so it keeps learning. Trend and
         breakout bots only trade when the market is trending; the fade bot only when it is choppy. Entries are limit orders at the
-        best price (lower fee) - if the price runs away, there is no trade. Ranking = average
-        profit per trade after fees, adjusted for how many trades it has made. A bot that did well before can still lose - no bot wins
+        best price (lower fee) - if the price runs away, there is no trade. Only bots with {min}+ closed trades and a total above zero are
+        ranked, by average profit per trade after fees, adjusted for how many trades they have made. A bot that did well before can still lose - no bot wins
         every trade.
       </p>
     </section>
