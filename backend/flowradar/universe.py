@@ -184,7 +184,14 @@ async def load_universe(
             known = {t["symbol"] for t in tick}
             wanted = [w for w in wanted if w in known]
             STAGE["spot"] = f"downloading trading rules for {len(wanted)} coins"
-            info = await spot.get("/api/v3/exchangeInfo", {"symbols": json.dumps(wanted, separators=(",", ":"))}, retries=3)
+            try:
+                info = await spot.get("/api/v3/exchangeInfo", {"symbols": json.dumps(wanted, separators=(",", ":"))}, retries=3)
+            except Exception as e:
+                if "400" not in str(e):
+                    raise
+                # one coin in the list was delisted/paused -> Binance refuses the whole list; take the full rule book instead
+                log.info("Spot exchangeInfo refused the coin list (%s) - loading all trading rules", str(e)[:120])
+                info = await spot.get("/api/v3/exchangeInfo", retries=3)
             u.spot = select_top(info, tick, "spot", top_n, popular)
             STAGE["spot"] = f"loaded {len(u.spot)} coins"
             log.info("Spot universe: %d symbols (top: %s)", len(u.spot), ", ".join(list(u.spot)[:8]))
