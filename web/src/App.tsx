@@ -14,6 +14,8 @@ const Account = lazy(() => import("./pages/Account"));
 const BotPage = lazy(() => import("./pages/Bot"));
 const Terms = lazy(() => import("./pages/Terms"));
 const Support = lazy(() => import("./pages/Support"));
+const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
+const RefundsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.RefundsPage })));
 
 // once the first screen is up, quietly download the other pages so every tab opens instantly
 if (typeof window !== "undefined") {
@@ -162,7 +164,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live order flow scanner", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds",
   admin: "Owner", owner: "Owner",
 };
 
@@ -176,6 +178,8 @@ const DESCRIPTIONS: Record<string, string> = {
   account: "Trade with your own Binance demo account from FlowRadar.",
   pricing: "FlowRadar plans: Free, Lite and Pro, paid in USDT, with a free trial.",
   terms: "FlowRadar terms, payments, refunds and privacy policy.",
+  privacy: "What FlowRadar keeps about you, and why.",
+  refunds: "When FlowRadar refunds a payment, and how to ask.",
   help: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
   support: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
   coin: "Live order flow, order-book heatmap, big orders and trades for this coin.",
@@ -204,7 +208,7 @@ function SiteFooter() {
         </nav>
         <nav aria-label="Trust">
           <h3>Trust</h3>
-          <a href="#/terms">Terms</a><a href="#/terms">Privacy</a><a href="#/terms">Refunds</a>
+          <a href="#/terms">Terms</a><a href="#/privacy">Privacy</a><a href="#/refunds">Refunds</a>
           <a href="https://github.com/Partha8724/flowradar" target="_blank" rel="noreferrer">Open source code</a>
         </nav>
         <nav aria-label="Contact">
@@ -254,6 +258,12 @@ export default function App() {
     active = "";
   } else if (parts[0] === "terms") {
     page = <Terms />;
+    active = "";
+  } else if (parts[0] === "privacy") {
+    page = <PrivacyPage />;
+    active = "";
+  } else if (parts[0] === "refunds") {
+    page = <RefundsPage />;
     active = "";
   } else if (parts[0] === "help" || parts[0] === "support") {
     page = <Support />;

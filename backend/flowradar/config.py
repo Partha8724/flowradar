@@ -23,6 +23,9 @@ def _load_dotenv() -> None:
 _load_dotenv()
 
 
+DEFAULT_SUPPORT_EMAIL = "support@flowradar.dpdns.org"
+
+
 def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
@@ -115,7 +118,8 @@ class Settings:
     backup_github_token: str = field(default_factory=lambda: _env("BACKUP_GITHUB_TOKEN", ""))
     backup_gist_id: str = field(default_factory=lambda: _env("BACKUP_GIST_ID", ""))
     keep_awake: bool = field(default_factory=lambda: _env("KEEP_AWAKE", "1") == "1")
-    contact_email: str = field(default_factory=lambda: _env("CONTACT_EMAIL", "") or "supportflowrader@gmail.com")
+    # THE support / receipt email shown everywhere (footer, Pricing, Help, checkout, Terms). One setting: SUPPORT_EMAIL.
+    contact_email: str = field(default_factory=lambda: _env("SUPPORT_EMAIL", "") or DEFAULT_SUPPORT_EMAIL)
     support_telegram: str = field(default_factory=lambda: _env("SUPPORT_TELEGRAM", "") or "Flowrader")  # @username or t.me link for the Help page
     owner_totp_secret: str = field(default_factory=lambda: _env("OWNER_TOTP_SECRET", ""))
     session_hours: int = field(default_factory=lambda: _env_int("SESSION_HOURS", 168))

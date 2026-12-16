@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/coin-icons.mjs && vite",
-    "build": "node scripts/coin-icons.mjs && tsc --noEmit && vite build && node scripts/compress.mjs",
+    "build": "node scripts/coin-icons.mjs && tsc --noEmit && vite build && node scripts/check-build.mjs && node scripts/compress.mjs",
     "preview": "vite preview",
     "icons": "node scripts/coin-icons.mjs",
     "test": "vitest run"

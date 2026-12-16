@@ -53,7 +53,7 @@ services:
         sync: false
       - key: REAL_TRADING_ENABLED  # real money stays OFF on this public server (1 = allow the owner)
         value: "0"
-      - key: CONTACT_EMAIL         # contact + receipt email; empty = supportflowrader@gmail.com
+      - key: SUPPORT_EMAIL         # support + receipt email; empty = support@flowradar.dpdns.org
         sync: false
       - key: SUPPORT_TELEGRAM      # support Telegram for the Help page; empty = t.me/Flowrader
         sync: false

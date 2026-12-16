@@ -142,10 +142,13 @@ async def test_poll_endpoint_and_pages(tmp_path):
 
 def test_contact_defaults_to_support_email(monkeypatch):
     from flowradar.config import Settings as Config
-    monkeypatch.delenv("CONTACT_EMAIL", raising=False)
-    assert Config().contact_email == "supportflowrader@gmail.com"
-    monkeypatch.setenv("CONTACT_EMAIL", "")  # an empty Render variable still falls back
-    assert Config().contact_email == "supportflowrader@gmail.com"
+    monkeypatch.delenv("SUPPORT_EMAIL", raising=False)
+    monkeypatch.setenv("CONTACT_EMAIL", "old@example.com")  # the old variable is no longer read
+    assert Config().contact_email == "support@flowradar.dpdns.org"
+    monkeypatch.setenv("SUPPORT_EMAIL", "")  # an empty Render variable still falls back
+    assert Config().contact_email == "support@flowradar.dpdns.org"
+    monkeypatch.setenv("SUPPORT_EMAIL", "help@flowradar.dpdns.org")
+    assert Config().contact_email == "help@flowradar.dpdns.org"
 
 
 def test_support_telegram_setting(tmp_path):

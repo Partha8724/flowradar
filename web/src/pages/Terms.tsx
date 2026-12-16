@@ -122,13 +122,14 @@ function PlansTerms({ b }: { b: Billing | null }) {
   );
 }
 
-function Privacy({ b }: { b: Billing | null }) {
+export function Privacy({ b }: { b: Billing | null }) {
   return (
     <div className="terms">
       <h4>What we store, and why</h4>
       <ul>
         <li><b>No account, no name, no email needed</b> to use FlowRadar or to buy a plan.</li>
         <li><b>License key</b>: kept in your own browser (local storage) so the site knows your plan.</li>
+        <li><b>Your watchlist and whether you saw the tour</b>: kept only in your own browser.</li>
         <li><b>Binance API keys</b> (only if you connect one): the secret is stored <b>encrypted</b> on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.</li>
         <li><b>IP address</b>: used for a short time, in memory, to stop abuse (too many wrong passwords, too many free trials). It is not sold or shared.</li>
         <li><b>Payments</b> are on a public blockchain; we see the paying address, amount and time, as anyone can.</li>
