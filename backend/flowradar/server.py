@@ -211,7 +211,7 @@ class FlowRadar:
                 symbols_fn=lambda m: self.collectors[m].symbols if m in self.collectors else {},
                 price_fn=lambda m, sym: (self.collectors[m].flows[sym].last_price if m in self.collectors and sym in self.collectors[m].flows else 0.0),
                 walls=lambda sym, bcol=bcol: bcol.walls[sym].counts() if sym in bcol.walls else None,
-                whale_thr=lambda f: f.whale_threshold(self.cfg.whale_fraction, self.cfg.whale_min_usd, self.cfg.whale_max_usd),
+                whale_thr=lambda f, bcol=bcol: bcol.whale_threshold(f),
                 wall_thr=lambda f, bcol=bcol: bcol.wall_threshold(f),
                 market_flows=lambda m: self.collectors[m].flows if m in self.collectors else {},
                 markets=lambda: [m for m in ("futures", "spot") if m in self.collectors and self.collectors[m].symbols],
@@ -260,6 +260,9 @@ class FlowRadar:
                 for m, col in self.collectors.items():
                     if m not in u.errors:
                         await col.set_universe(u.get(m))
+                        if not getattr(col, "_backfill_started", False):
+                            col._backfill_started = True  # once per start-up: fill 15m/1h from Binance klines
+                            asyncio.create_task(col.backfill())
                 if u.errors and not any(u.get(m) for m in self.collectors):
                     raise RuntimeError(" | ".join(u.errors.values()))
                 partial = " | ".join(u.errors.values()) or None
@@ -458,7 +461,7 @@ class FlowRadar:
                 item["binance_flow"] = {
                     k: f.window_stats(k, self.cfg.heavy_delta_ratio, self.cfg.heavy_spike, self.cfg.lean_delta_ratio) for k in ("1m", "5m", "15m", "1h")
                 }
-                item["binance_book"] = f.book
+                item["binance_book"] = f.book_view()
             if mt and mt.get("mid") and item.get("binance_price"):
                 item["basis"] = round(item["binance_price"] - mt["mid"], 4)
                 item["basis_pct"] = round(item["basis"] / mt["mid"] * 100, 4)

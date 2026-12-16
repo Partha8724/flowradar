@@ -85,8 +85,10 @@ export default function Today() {
       return rows.map((r) => ({ key: r.symbol, label: r.base, net: r.net_usd, volume: r.volume_usd, buyPct: r.buy_pct, chg: r.chg_pct, href: `#/coin/${eff}/${r.symbol}` }));
     }
     const sr = scanner && scanner.market === eff && scanner.window === src ? scanner.rows : [];
+    // one price window per screen: this page shows the change Today (UTC) for every coin, whatever the flow window
+    const dayChg = new Map(rows.map((r) => [r.symbol, r.chg_pct]));
     return sr.filter((r) => !popularOnly || r.popular).map((r) => ({
-      key: r.symbol, label: r.base, net: r.delta_usd, volume: r.volume_usd, buyPct: r.buy_pct, chg: r.chg24h, href: `#/coin/${eff}/${r.symbol}`,
+      key: r.symbol, label: r.base, net: r.delta_usd, volume: r.volume_usd, buyPct: r.buy_pct, chg: dayChg.get(r.symbol), href: `#/coin/${eff}/${r.symbol}`,
     }));
   }, [src, rows, scanner, eff, popularOnly]);
 
@@ -137,7 +139,7 @@ export default function Today() {
             ))}
           </div>
         </div>
-        <FlowMap tiles={tiles} />
+        <FlowMap tiles={tiles} chgLabel="Today (UTC)" />
       </section>
 
       <div className="top10grid">
@@ -145,8 +147,8 @@ export default function Today() {
         <Top title="Most selling today" {...st} emptyText="No coin has more selling than buying today." icon="arrowdown" hint="Biggest net money out" rows={by((r) => -r.net_usd, 10, true)} market={eff} value={(r) => usd(r.net_usd, true)} cls={() => "down"} />
         <Top title="Most active traders" {...st} emptyText="No trades counted yet today." icon="flame" hint="Number of trades today" rows={by((r) => r.trades)} market={eff} value={(r) => `${qty(r.trades)} trades`} />
         <Top title="Highest volume" {...st} emptyText="No volume counted yet today." icon="coins" hint="Total money traded today" rows={by((r) => r.volume_usd)} market={eff} value={(r) => usd(r.volume_usd)} />
-        <Top title="Top gainers" {...st} emptyText="No coin is up today." icon="trend" hint={`Price change since ${DAY_START}`} rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)}, ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
-        <Top title="Top losers" {...st} emptyText="No coin is down today." icon="trenddown" hint={`Price change since ${DAY_START}`} rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)}, ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top gainers" {...st} emptyText="No coin is up today." icon="trend" hint={`Price change Today (UTC), since ${DAY_START}`} rows={by((r) => r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)}, ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
+        <Top title="Top losers" {...st} emptyText="No coin is down today." icon="trenddown" hint={`Price change Today (UTC), since ${DAY_START}`} rows={by((r) => -r.chg_pct, 10, true)} market={eff} value={(r) => `${pct(r.chg_pct)}, ${price(r.price)}`} cls={(r) => (r.chg_pct >= 0 ? "up" : "down")} />
       </div>
 
       <h2 className="sectionh">Forex & gold today (MT5)</h2>

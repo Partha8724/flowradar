@@ -29,6 +29,8 @@ interface State {
   waking: boolean;
   /** true once the server told us this visitor's plan (until then `access` is only a placeholder) */
   accessKnown: boolean;
+  /** true once data has arrived at least once: before that a lost connection reads "Connecting", after it "Reconnecting" */
+  everLive: boolean;
 }
 
 type FocusListener = (m: FocusMsg | FocusInitMsg) => void;
@@ -57,7 +59,7 @@ export function apiUrl(path: string): string {
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
   state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, problemSoft: false, lastMessageAt: 0,
-    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false, waking: false };
+    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false, waking: false, everLive: false };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
@@ -359,6 +361,7 @@ class LiveStore {
   private queued = false;
   private lastFlush = 0;
   private set(p: Partial<State>) {
+    if (p.status === "live" && !this.state.everLive) p = { ...p, everLive: true };
     this.state = { ...this.state, ...p };
     // live data arrives many times a second: repaint at most 4 times a second, on an animation frame,
     // and not at all while the tab is hidden (it catches up the moment you come back)

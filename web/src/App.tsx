@@ -75,14 +75,25 @@ function useHash(): string {
   return h;
 }
 
+/** The one place that shows the connection: Live (socket), Live with 2 s updates (backup polling), Connecting, Reconnecting. */
+export function statusLabel(status: string, via: string, everLive: boolean): [string, string, string] {
+  if (status === "live") {
+    return via === "backup"
+      ? ["Live", "2s updates", "Live data by the backup connection (your network blocks live sockets), updated every 2 seconds"]
+      : ["Live", "", "Live data, pushed as it happens"];
+  }
+  return everLive ? ["Reconnecting", "", "No data is arriving right now - reconnecting"] : ["Connecting", "", "Connecting to the FlowRadar server"];
+}
+
 function StatusDot() {
   const status = useLive((s) => s.status);
   const via = useLive((s) => s.via);
-  const label = status === "live" ? (via === "backup" ? "Backup" : "Live") : status === "connecting" ? "Connecting" : "Offline";
+  const everLive = useLive((s) => s.everLive);
+  const [label, note, tip] = statusLabel(status, via, everLive);
+  const cls = status === "live" ? "live" : everLive ? "reconnecting" : "connecting";
   return (
-    <span className={`status status-${status === "live" && via === "backup" ? "backup" : status}`} role="status" aria-live="polite"
-      title={via === "backup" ? "Live via backup connection (your network blocks live sockets) - updates every 2 seconds" : "Connection to the FlowRadar server"}>
-      <i /> {label}
+    <span className={`status status-${cls}`} role="status" aria-live="polite" title={tip}>
+      {label}{note && <small>, {note}</small>}
     </span>
   );
 }
@@ -175,18 +186,12 @@ function SiteFooter() {
   const fb = useBilling();
   const contact = fb?.contact || SUPPORT_EMAIL;
   const tg = fb?.telegram?.replace(/^@/, "") || "";
-  const status = useLive((st) => st.status);
-  const via = useLive((st) => st.via);
-  const ok = status === "live";
   return (
     <footer className="sitefoot">
       <div className="footgrid">
         <div className="footbrand">
           <a className="brand" href="#/"><RadarMark size={28} spin={false} /><span>FlowRadar</span></a>
           <p>Live crypto order flow. See where the money moves - every trade, every second.</p>
-          <span className={`sysstatus ${ok ? "ok" : "bad"}`} role="status">
-            <i aria-hidden /> {ok ? (via === "backup" ? "Live data, backup connection" : "All systems live") : "Reconnecting to live data…"}
-          </span>
         </div>
         <nav aria-label="Product">
           <h3>Product</h3>

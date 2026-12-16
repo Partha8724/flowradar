@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { live, useLive } from "../store";
-import { pct, price, qty, usd, plural } from "../format";
+import { collectingText, pct, price, qty, usd, plural } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { FlashNum } from "../components/Flash";
 import { TrialOrPro } from "../components/Billing";
@@ -84,6 +84,7 @@ export default function Scanner() {
       });
   }, [rows, sort, desc, q, only, popularOnly]);
 
+  const winCollecting = rows.find((r) => r.collecting?.[win])?.collecting?.[win];
   const topBuy = useMemo(() => rows.filter((r) => r.delta_usd > 0).sort((a, b) => b.score - a.score).slice(0, 5), [rows]);
   const topSell = useMemo(() => rows.filter((r) => r.delta_usd < 0).sort((a, b) => a.score - b.score).slice(0, 5), [rows]);
   const totals = useMemo(() => {
@@ -120,6 +121,7 @@ export default function Scanner() {
       <div className="sectiontitle depth" id="scanner-table">
         <h2>Every coin, live</h2>
         <p>Money bought and sold in the window you pick, refreshed every second.</p>
+        {winCollecting && <p className="small warnline">The {win} window is still filling after a server restart: {collectingText(winCollecting).toLowerCase()}.</p>}
       </div>
       <div className="stats depth">
         <div className="card stat">
@@ -192,7 +194,7 @@ export default function Scanner() {
               <tr>
                 {head("symbol", "Coin", "left")}
                 <th>Price</th>
-                {head("chg24h", "24h")}
+                {head("chg24h", "24h %")}
                 {head("d1m", "Net 1m")}
                 {head("d5m", "Net 5m")}
                 {head("d15m", "Net 15m")}
@@ -225,6 +227,10 @@ export default function Scanner() {
                   <td className={`num ${r.chg24h >= 0 ? "up" : "down"}`}>{pct(r.chg24h)}</td>
                   {(["1m", "5m", "15m", "1h"] as WindowKey[]).map((k) => {
                     const t = r.tf?.[k];
+                    const c = r.collecting?.[k];
+                    if (c) {
+                      return <td key={k} className={`num muted small ${k === win ? "selcol" : ""}`} title="The server restarted recently and Binance history was not available, so this window is still filling">{collectingText(c)}</td>;
+                    }
                     return (
                       <td key={k} className={`num ${!t || t.d === 0 ? "muted" : t.d > 0 ? "up" : "down"} ${k === win ? "selcol" : ""}`}
                         title={t ? `${k}: bought ${usd(t.b)} (${qty(t.bq)} ${r.base}), sold ${usd(t.s)} (${qty(t.sq)} ${r.base})` : ""}>
@@ -245,7 +251,7 @@ export default function Scanner() {
                   <td className="num">
                     <span className="up">{r.whale_buys}</span> / <span className="down">{r.whale_sells}</span>
                   </td>
-                  <td className="num" title={r.book?.bid_usd !== undefined ? `Buy orders ${usd(r.book.bid_usd)}, Sell orders ${usd(r.book.ask_usd)}` : ""}>
+                  <td className="num" title={r.book?.bid_usd !== undefined ? `Buy orders ${usd(r.book.bid_usd)}, Sell orders ${usd(r.book.ask_usd)}${r.book.smooth_sec ? `, averaged over the last ${r.book.smooth_sec} s` : ""}` : ""}>
                     {r.book?.bid_qty !== undefined ? (
                       <>
                         <span className="up">{qty(r.book.bid_qty)}</span> / <span className="down">{qty(r.book.ask_qty ?? 0)}</span>

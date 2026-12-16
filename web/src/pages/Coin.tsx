@@ -8,7 +8,7 @@ import TradePanel from "../components/TradePanel";
 import BigTraders from "../components/BigTraders";
 import { Paywall, useCan } from "../components/Billing";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
-import { pct, price, qty, time, usd } from "../format";
+import { collectingText, pct, price, qty, time, usd } from "../format";
 import { FlashNum } from "../components/Flash";
 import CoinIcon from "../components/CoinIcon";
 import type { Level, Market, SymbolDetail, WindowKey } from "../types";
@@ -88,9 +88,10 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
         {d ? (
           <>
             <FlashNum className="bigprice" value={d.price} text={price(d.price)} />
-            <span className={`chgchip ${d.chg24h >= 0 ? "up" : "down"}`}>{pct(d.chg24h)}</span>
+            <span className={`chgchip ${d.chg24h >= 0 ? "up" : "down"}`} title="Rolling 24 hour price change">{pct(d.chg24h)} 24h</span>
             <span className="muted small">24h vol {usd(d.vol24h)}</span>
-            <span className="muted small">Whale ≥ {usd(d.whale_threshold)}</span>
+            <span className="muted small" title="One trade this big or bigger counts as a whale trade">Whale trade ≥ {usd(d.whale_threshold)}</span>
+            <span className="muted small" title="An order resting in the book this big or bigger counts as a big order">Big order ≥ {usd(d.big_order_threshold)}</span>
           </>
         ) : (
           <span className="skel" style={{ width: 220, height: 34 }} />
@@ -103,14 +104,18 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
 
       <div className="wincards">
         {WINDOWS.map((w) => {
-          const s = d?.windows[w];
+          const s0 = d?.windows[w];
+          const coll = d?.collecting?.[w];
+          const s = coll ? undefined : s0;
           return (
             <div className="card win" key={w}>
               <div className="row between">
                 <span className="muted">{w}</span>
                 {s && <SignalTag s={s.signal} />}
               </div>
-              {s ? <FlashNum className={`delta ${s.delta_usd < 0 ? "down" : "up"}`} value={s.delta_usd} text={usd(s.delta_usd, true)} /> : <div className="delta"><span className="skel" style={{ display: "inline-block", width: 110, height: 24 }} /></div>}
+              {s ? <FlashNum className={`delta ${s.delta_usd < 0 ? "down" : "up"}`} value={s.delta_usd} text={usd(s.delta_usd, true)} />
+                : coll ? <div className="delta muted small" title="The server restarted recently; this window is still filling">{collectingText(coll)}</div>
+                : <div className="delta"><span className="skel" style={{ display: "inline-block", width: 110, height: 24 }} /></div>}
               {s && <DeltaBar buyPct={s.buy_pct} />}
               {s && (
                 <div className="qtyrows small">
@@ -136,7 +141,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
               <div>
                 <h3 style={{ marginBottom: 2 }}>Money heatmap</h3>
                 <div className="muted small">
-                  Where money is waiting to buy and sell{d?.book?.partial ? ", top 20 levels each side (light mode)" : ""}
+                  Where money is waiting to buy and sell{d?.book?.partial ? ", top 20 levels each side" : ""}
                 </div>
               </div>
               <div className="row wrap">
@@ -238,7 +243,8 @@ function Ladder({ d, groupMul }: { d: SymbolDetail | null; groupMul: number }) {
 
 function Tape({ model, whale, base, bigOnly }: { model: FocusModel; whale: number; base: string; bigOnly: boolean }) {
   const src = bigOnly ? model.trades.filter((t) => t[4] >= whale * 0.1) : model.trades;
-  const trades = src.slice(-80).reverse();
+  // newest trade always on top: strictly sorted by time (batches can arrive slightly out of order)
+  const trades = src.slice(-160).sort((a, b) => b[0] - a[0]).slice(0, 80);
   return (
     <div className="tape">
       <div className="trow thead muted">

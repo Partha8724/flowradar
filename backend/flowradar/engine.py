@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 WINDOWS: dict[str, int] = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
 HISTORY_SEC = 3600
+BOOK_SMOOTH_SEC = 10  # the buyers-vs-sellers reading of the order book shown to people is averaged over this many seconds
 
 
 @dataclass(slots=True)
@@ -67,13 +68,78 @@ class SymbolFlow:
     today: dict = field(default_factory=dict)  # live from the <symbol>@kline_1d stream
 
     def __post_init__(self) -> None:
+        self.backfill_since: float | None = None  # first minute filled from Binance klines after a restart
+        self.book_hist: deque[tuple[float, float, float]] = deque(maxlen=600)  # (time, bid_usd, ask_usd) for smoothing
         self.windows = {k: _Window(v) for k, v in WINDOWS.items()}
         self.history: deque[Bucket] = deque(maxlen=HISTORY_SEC)
         self.current: Bucket | None = None
         self.recent_trades: deque[tuple] = deque(maxlen=400)  # (time_ms, price, qty, is_buy, usd)
 
+    @property
+    def data_since(self) -> float:
+        """Earliest second the windows hold data for (earlier than the start after a backfill)."""
+        return self.started_at if self.backfill_since is None else min(self.started_at, self.backfill_since)
+
     def whale_threshold(self, fraction: float, lo: float, hi: float) -> float:
         return max(lo, min(hi, self.quote_volume_24h * fraction))
+
+    # ---------- after a restart ----------
+    def backfill(self, minutes: list[dict]) -> int:
+        """Add closed 1-minute candles from before this server started (Binance klines with taker-buy volume),
+        so the 15m and 1h windows are complete right after a restart. Returns how many minutes were added."""
+        start = int(self.started_at)
+        first_live = self.windows["1h"].buckets[0].sec if self.windows["1h"].buckets else start
+        now = int(time.time())
+        rows = sorted((m for m in minutes if m["sec"] + 60 <= min(start, first_live)), key=lambda m: m["sec"])
+        if not rows:
+            return 0
+        added = 0
+        for m in reversed(rows):  # newest first, each pushed to the front so the buckets stay in time order
+            b = Bucket(sec=int(m["sec"]), buy_q=m["buy_q"], sell_q=m["sell_q"], buy_b=m["buy_b"], sell_b=m["sell_b"],
+                       trades=int(m["trades"]), close=m["c"], open=m["o"], high=m["h"], low=m["l"])
+            for w in self.windows.values():
+                if b.sec > now - w.seconds:
+                    w.buckets.appendleft(b)
+                    for f in _FIELDS:
+                        w.tot[f] += getattr(b, f)
+            added += 1
+        self.backfill_since = float(rows[0]["sec"]) if self.backfill_since is None else min(self.backfill_since, rows[0]["sec"])
+        return added
+
+    def covered_sec(self, key: str) -> int:
+        """How many seconds of the window we really have data for (less than the window right after a restart)."""
+        return int(min(WINDOWS[key], max(0.0, time.time() - self.data_since)))
+
+    def coverage(self) -> dict:
+        """Windows that are not complete yet: {"1h": [12, 60]} = 12 of 60 minutes collected."""
+        out = {}
+        for k, sec in WINDOWS.items():
+            c = self.covered_sec(k)
+            if c < sec - 30:
+                out[k] = [c // 60, sec // 60]
+        return out
+
+    # ---------- order book reading for people ----------
+    def set_book(self, book: dict, now: float | None = None) -> None:
+        """Keep the raw book summary (the bots read it) and a short history to smooth what people see."""
+        self.book = book
+        if book and "bid_usd" in book:
+            t = time.time() if now is None else now
+            self.book_hist.append((t, float(book["bid_usd"]), float(book["ask_usd"])))
+
+    def book_view(self, now: float | None = None) -> dict:
+        """The book summary with bid/ask money and buyers-vs-sellers averaged over BOOK_SMOOTH_SEC seconds,
+        so it does not flip from 92% to 32% buyers within seconds."""
+        if not self.book:
+            return {}
+        t = time.time() if now is None else now
+        pts = [(b, a) for (ts, b, a) in self.book_hist if ts >= t - BOOK_SMOOTH_SEC]
+        if not pts:
+            return {**self.book, "smooth_sec": 0}
+        b = sum(x for x, _ in pts) / len(pts)
+        a = sum(y for _, y in pts) / len(pts)
+        return {**self.book, "bid_usd": round(b), "ask_usd": round(a), "imbalance": round((b - a) / (b + a), 3) if (b + a) else 0.0,
+                "imbalance_now": self.book.get("imbalance"), "smooth_sec": BOOK_SMOOTH_SEC}
 
     def _bucket(self, sec: int) -> Bucket:
         cur = self.current
@@ -145,7 +211,7 @@ class SymbolFlow:
         # compare with the average volume for the same length of time over the last 24h
         expected = self.quote_volume_24h * (w.seconds / 86400) if self.quote_volume_24h else 0.0
         # if we have been running for less than the window, scale expectation down
-        covered = min(w.seconds, max(1.0, time.time() - self.started_at))
+        covered = min(w.seconds, max(1.0, time.time() - self.data_since))
         expected *= covered / w.seconds
         spike = total / expected if expected > 0 else 0.0
         sig = classify(ratio, spike, heavy_delta, heavy_spike, lean_delta)

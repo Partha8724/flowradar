@@ -1169,3 +1169,11 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .rankcell .warmbadge { margin-left: 0; }
 .trackline { margin: 6px 0 0; color: var(--text-2); }
 .topbotempty { margin: 14px 0 4px; color: var(--text-2); min-height: 70px; }
+
+/* one connection pill: green Live, yellow Reconnecting, grey Connecting */
+.status { display: inline-flex; align-items: baseline; gap: 0; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--hair-2); font-size: 12.5px; white-space: nowrap; }
+.status small { font-size: 11px; font-weight: 500; opacity: 0.85; }
+.status-live { color: var(--up); border-color: color-mix(in srgb, var(--up) 35%, var(--hair)); }
+.status-reconnecting { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--hair)); }
+.status-connecting { color: var(--text-3); }
+.warnline { color: var(--warn); margin-top: 6px; }

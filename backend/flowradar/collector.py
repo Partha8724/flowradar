@@ -273,7 +273,7 @@ class MarketCollector:
             if price <= 0 or qty <= 0:
                 return
             is_buy = not d["m"]  # m = buyer is maker -> taker was the seller
-            thr = f.whale_threshold(self.cfg.whale_fraction, self.cfg.whale_min_usd, self.cfg.whale_max_usd)
+            thr = self.whale_threshold(f)
             if f.add_trade(int(d["T"]), price, qty, is_buy, thr):
                 self.on_whale({
                     "market": self.market, "symbol": sym, "side": "BUY" if is_buy else "SELL",
@@ -296,10 +296,16 @@ class MarketCollector:
             if bids and asks:
                 fb = [[float(p), float(q)] for p, q in bids]
                 fa = [[float(p), float(q)] for p, q in asks]
-                f.book = book_stats(fb, fa, self.cfg.wall_multiple)
+                f.set_book(book_stats(fb, fa, self.cfg.wall_multiple))
                 self._track_walls(sym, f, fb, fa)
 
+    def whale_threshold(self, f: SymbolFlow) -> float:
+        """THE whale-trade size for a coin: one function, used for whale trades, the coin page, alerts and the bots."""
+        c = self.cfg
+        return f.whale_threshold(c.whale_fraction, c.whale_min_usd, c.whale_max_usd)
+
     def wall_threshold(self, f: SymbolFlow) -> float:
+        """Big resting orders (walls) use their own size - shown as "Big order >= $Y", never as a whale."""
         c = self.cfg
         return max(c.wall_alert_min_usd, min(c.wall_alert_max_usd, f.quote_volume_24h * c.wall_alert_fraction))
 
@@ -312,6 +318,35 @@ class MarketCollector:
             base = self.symbols[sym].base if sym in self.symbols else sym.removesuffix("USDT")
             for ev in events:
                 self.on_bigorder({"market": self.market, "symbol": sym, "base": base, "time": int(time.time() * 1000), **ev})
+
+    # ----- after a restart -----
+    async def backfill(self) -> int:
+        """Fill the 15m / 1h windows from Binance's public 1-minute klines (with taker-buy volume) once at start-up.
+        If Binance's REST API is unreachable from this server, the windows say "Collecting, N of 60 min" instead."""
+        path = "/api/v3/klines" if self.market == "spot" else "/fapi/v1/klines"
+        done = 0
+        for sym in list(self.flows):
+            f = self.flows.get(sym)
+            if f is None:
+                continue
+            try:
+                ks = await self.rest.get(path, {"symbol": sym, "interval": "1m", "limit": 61})
+            except Exception as e:
+                log.warning("[%s] backfill unavailable (%s) - windows will fill from live trades", self.market, e)
+                return done
+            mins = []
+            for k in ks or []:
+                try:
+                    q, bq, v, bv = float(k[7]), float(k[10]), float(k[5]), float(k[9])
+                    mins.append({"sec": int(k[0]) // 1000, "o": float(k[1]), "h": float(k[2]), "l": float(k[3]), "c": float(k[4]),
+                                 "buy_q": bq, "sell_q": max(q - bq, 0.0), "buy_b": bv, "sell_b": max(v - bv, 0.0), "trades": int(k[8])})
+                except (IndexError, TypeError, ValueError):
+                    continue
+            if f.backfill(mins):
+                done += 1
+            await asyncio.sleep(0.05)  # gentle on Binance's rate limit
+        log.info("[%s] backfilled the 15m/1h windows for %d coins from Binance klines", self.market, done)
+        return done
 
     # ----- periodic -----
     def tick(self) -> None:
@@ -333,10 +368,11 @@ class MarketCollector:
                 "price": f.last_price,
                 "chg24h": f.change_24h_pct(),
                 "vol24h": round(f.quote_volume_24h),
-                "book": f.book,
+                "book": f.book_view(),
                 "has_full_book": sym in self.books.books,
                 "popular": bool(info and info.extra),
                 "tf": f.flows_compact(),
+                "collecting": f.coverage(),
                 "pos": self.pos_compact(sym) if self.pos_compact else None,
                 **w,
             })
@@ -355,8 +391,9 @@ class MarketCollector:
             "vol24h": round(f.quote_volume_24h),
             "cvd": round(f.cvd),
             "windows": {k: f.window_stats(k, cfg.heavy_delta_ratio, cfg.heavy_spike, cfg.lean_delta_ratio) for k in WINDOWS},
-            "whale_threshold": round(f.whale_threshold(cfg.whale_fraction, cfg.whale_min_usd, cfg.whale_max_usd)),
-            "book_summary": f.book,
+            "collecting": f.coverage(),
+            "whale_threshold": round(self.whale_threshold(f)),
+            "book_summary": f.book_view(),
             "tick_size": self.symbols[sym].tick_size if sym in self.symbols else 0,
             "big_orders": self.walls[sym].counts() if sym in self.walls else None,
             "big_order_threshold": round(self.wall_threshold(f)),

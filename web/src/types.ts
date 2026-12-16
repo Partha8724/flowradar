@@ -18,6 +18,8 @@ export interface BookSummary {
   bid_qty?: number;
   ask_qty?: number;
   imbalance?: number;
+  /** imbalance and bid/ask money are averaged over this many seconds (0 = not smoothed yet) */
+  smooth_sec?: number;
   bid_wall?: Wall;
   ask_wall?: Wall;
 }
@@ -52,6 +54,7 @@ export interface ScannerRow extends WindowStats {
   has_full_book: boolean;
   popular: boolean;
   tf: Record<WindowKey, { b: number; s: number; d: number; bq: number; sq: number }>;
+  collecting?: Partial<Record<WindowKey, [number, number]>>;
   pos?: { s?: PositionState; oi?: number; oi5?: number; tl?: number } | null;
 }
 
@@ -111,6 +114,8 @@ export interface SymbolDetail {
   vol24h: number;
   cvd: number;
   windows: Record<WindowKey, WindowStats>;
+  /** windows that are not complete yet after a restart: {"1h": [12, 60]} = 12 of 60 minutes collected */
+  collecting?: Partial<Record<WindowKey, [number, number]>>;
   whale_threshold: number;
   book_summary: BookSummary;
   tick_size: number;

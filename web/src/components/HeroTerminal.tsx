@@ -77,7 +77,6 @@ export default function HeroTerminal({ rows, market, win, locked = 0 }: { rows: 
             ))}
           </div>
           <span className="termmeta">{market === "futures" ? "Futures" : "Spot"}, 1m candles</span>
-          <span className="termlive">Live</span>
         </div>
 
         <div className="termbody">
@@ -85,7 +84,7 @@ export default function HeroTerminal({ rows, market, win, locked = 0 }: { rows: 
             <div className="termquote">
               <span className="termsym">{row ? <CoinIcon base={row.base} size={22} /> : null}<span>{symbol.replace("USDT", "")}<span className="muted">/USDT</span></span></span>
               <span className="termprice">{row ? price(row.price) : "—"}</span>
-              {row && <span className={row.chg24h >= 0 ? "up" : "down"}>{pct(row.chg24h)} today</span>}
+              {row && <span className={row.chg24h >= 0 ? "up" : "down"}>{pct(row.chg24h)} 24h</span>}
             </div>
             <MiniCandles market={market} symbol={symbol} last={row?.price} />
           </div>

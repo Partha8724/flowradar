@@ -46,3 +46,8 @@ export function word(v: string | undefined | null): string {
   if (!v) return "";
   return v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
 }
+
+/** "Collecting, 12 of 60 min" for a window the server does not have full data for yet. */
+export function collectingText(c?: [number, number]): string {
+  return c ? `Collecting, ${c[0]} of ${c[1]} min` : "";
+}
