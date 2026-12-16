@@ -71,7 +71,9 @@ export default function Account() {
         <div className="pagehead">
           <div>
             <h1>Trade</h1>
-            <p>Trade with the money in your real Binance account. Every order needs Confirm + your PIN.</p>
+            <p>{st === "login" || !st.enabled
+              ? "Real money is only for the owner of this site. You can trade with Binance demo money for free."
+              : "Trade with the money in your real Binance account. Every order needs Confirm + your PIN."}</p>
           </div>
           {switcher}
         </div>
