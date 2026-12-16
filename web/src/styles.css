@@ -1236,3 +1236,7 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .appsha { display: grid; gap: 6px; width: 100%; }
 .appsha code { overflow-wrap: anywhere; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
 @media (max-width: 560px) { .appfacts { grid-template-columns: minmax(0, 1fr); } }
+/* footer: six columns with Learn */
+.footgrid { grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr); }
+@media (max-width: 1100px) { .footgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .footgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

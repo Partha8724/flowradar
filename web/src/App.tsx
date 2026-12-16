@@ -214,6 +214,11 @@ function SiteFooter() {
           <a href="#/terms">Terms</a><a href="#/privacy">Privacy</a><a href="#/refunds">Refunds</a>
           <a href="https://github.com/Partha8724/flowradar" target="_blank" rel="noreferrer">Open source code</a>
         </nav>
+        <nav aria-label="Learn">
+          <h3>Learn</h3>
+          <a href="/crypto-order-flow">Crypto order flow</a><a href="/whale-alerts">Whale alerts</a><a href="/order-book-heatmap">Order book heatmap</a>
+          <a href="/bitcoin-buy-sell-pressure">BTC buy and sell pressure</a><a href="/ai-trading-bots">AI trading bots</a><a href="/gold-order-flow">Gold order flow</a>
+        </nav>
         <nav aria-label="Contact">
           <h3>Help, 24/7</h3>
           <a href="#/help">Help center</a>
@@ -305,7 +310,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <a className="brand" href="#/">
+        <a className="brand" href="#/" aria-label="FlowRadar home">
           <RadarMark size={26} />
           <span>FlowRadar</span>
         </a>

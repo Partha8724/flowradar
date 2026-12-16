@@ -1393,6 +1393,13 @@ def build_app(cfg: Settings = settings) -> web.Application:
             candidate = (dist / rel).resolve()
             if rel and candidate.is_file() and dist.resolve() in candidate.parents:
                 return web.FileResponse(candidate)
+            guide = (dist / rel.strip("/") / "index.html").resolve() if rel.strip("/") else None
+            if guide is not None and guide.is_file() and dist.resolve() in guide.parents:
+                # a plain topic page made at build time (scripts/seo-pages.mjs): no scripts, fast, crawlable
+                return web.Response(text=guide.read_text(), content_type="text/html", headers={
+                    "Cache-Control": "public, max-age=3600",
+                    "Content-Security-Policy": "default-src 'self'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+                                               "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"})
             if rel.startswith(("coins/", "flags/", "assets/")) or "." in rel.rsplit("/", 1)[-1]:
                 raise web.HTTPNotFound()  # a missing file must fail, not return the page
             if rel not in ("", "index.html"):
