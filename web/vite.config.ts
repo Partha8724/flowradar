@@ -28,14 +28,17 @@ function preloads(): Plugin {
         const b = ctx.bundle ?? {};
         const map: Record<string, string> = {};
         let font = "";
+        let display = "";
         for (const [file, out] of Object.entries(b)) {
           if (/inter-latin-wght-normal.*\.woff2$/.test(file)) font = file;
+          if (/instrument-serif-latin-400-normal.*\.woff2$/.test(file)) display = file;
           const id = (out as { facadeModuleId?: string | null }).facadeModuleId ?? "";
           const m = /pages\/(\w+)\.tsx$/.exec(id);
           if (m) for (const r of ROUTES[m[1].toLowerCase()] ?? []) map[r] = "/" + file;
         }
         const tags = [];
         if (font) tags.push(`<link rel="preload" href="/${font}" as="font" type="font/woff2" crossorigin>`);
+        if (display) tags.push(`<link rel="preload" href="/${display}" as="font" type="font/woff2" crossorigin>`);
         tags.push(`<script>(function(){var m=${JSON.stringify(map)};var k=location.hash.replace(/^#\\/?/,"").split("/")[0];if(m[k]){var l=document.createElement("link");l.rel="modulepreload";l.href=m[k];document.head.appendChild(l)}})()</script>`);
         return html.replace("</title>", "</title>\n    " + tags.join("\n    "));
       },

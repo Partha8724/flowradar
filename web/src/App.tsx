@@ -177,7 +177,7 @@ function SiteFooter() {
           <a className="brand" href="#/"><RadarMark size={28} spin={false} /><span>FlowRadar</span></a>
           <p>Live crypto order flow. See where the money moves - every trade, every second.</p>
           <span className={`sysstatus ${ok ? "ok" : "bad"}`} role="status">
-            <i aria-hidden /> {ok ? (via === "backup" ? "Live data · backup connection" : "All systems live") : "Reconnecting to live data…"}
+            <i aria-hidden /> {ok ? (via === "backup" ? "Live data, backup connection" : "All systems live") : "Reconnecting to live data…"}
           </span>
         </div>
         <nav aria-label="Product">
@@ -197,7 +197,8 @@ function SiteFooter() {
       </div>
       <div className="footlegal">
         <span>Data from Binance public market feeds and your MT5 broker. Order flow shows what traders did, not what they will do - not financial advice.</span>
-        <span>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a> · Version {__BUILD__}</span>
+        <span>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a></span>
+        <span>Version {__BUILD__}</span>
       </div>
     </footer>
   );
@@ -209,7 +210,7 @@ function NotFound() {
       <div className="empty" style={{ maxWidth: 520, margin: "40px auto" }}>
         <h2 style={{ marginBottom: 8 }}>Page not found</h2>
         <p className="muted">This address doesn't exist on FlowRadar.</p>
-        <p><a href="#/">Go to the scanner</a> · <a href="#/today">Today</a> · <a href="#/bot/arena">AI bots</a></p>
+        <p className="row" style={{ justifyContent: "center", gap: 18 }}><a href="#/">Go to the scanner</a><a href="#/today">Today</a><a href="#/bot/arena">AI bots</a></p>
       </div>
     </div>
   );
@@ -257,7 +258,7 @@ export default function App() {
   }
   const title = parts[0] === "coin" && parts[2] ? `${parts[2].toUpperCase().replace(/USDT$/, "")} order flow & heatmap` : TITLES[parts[0]] ?? "Page not found";
   useEffect(() => {
-    document.title = `${title} · FlowRadar`;
+    document.title = `${title} | FlowRadar`;
     const d = DESCRIPTIONS[parts[0]] ?? DESCRIPTIONS[""];
     document.querySelector('meta[name="description"]')?.setAttribute("content", d);
   }, [title]); // eslint-disable-line react-hooks/exhaustive-deps
