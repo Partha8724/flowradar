@@ -11,7 +11,7 @@ interface Signal { time: number; kind: "BUY" | "SELL"; reason: string; price: nu
 interface Status { in_trade: boolean; last_close: number | null; last_time: number | null; entry_time?: number; entry_price?: number; profit?: number;
   take_profit?: number; stop_loss?: number; locked?: boolean; lock_pct?: number; stop_level?: number; channel_exit?: number | null; latest_signal: Signal | null }
 interface Strat { key: string; name: string; group: string; tf: "1d" | "4h"; type: string; type_name: string; params: Record<string, number>; stats: Stats | null; status: Status | null }
-interface View { symbol: string; loading?: boolean; error: string; updated: number; data: Record<string, { candles: number; from: number | null; to: number | null }>; strategies: Strat[] }
+interface View { symbol: string; loading?: boolean; error: string; source?: string; updated: number; data: Record<string, { candles: number; from: number | null; to: number | null }>; strategies: Strat[] }
 interface Trade { entry_time: number; entry_price: number; exit_time: number; exit_price: number; profit: number; reason: string }
 interface Detail extends Strat { loading?: boolean; ranges: Record<string, [number, number]>; defaults: Record<string, number>; equity: [number, number][]; hold: [number, number][]; trades: Trade[]; error: string }
 
@@ -160,7 +160,7 @@ function Compare({ symbol }: { symbol: string }) {
       {d?.loading && !d.error && <p className="small warnline">Downloading {base(symbol)} price history since 2017 and running the backtests. This takes a few seconds the first time.</p>}
       {d?.error && <p className="small warnline">{d.error}</p>}
       {d && (
-        d.data["1d"] && <p className="small muted">{symbol} from Binance. Daily: {d.data["1d"].candles} candles from {day(d.data["1d"].from)}; 4-hour: {d.data["4h"]?.candles ?? 0} candles. Costs in every backtest: 0.1% fee + 0.05% slippage on each buy and sell. Coins with a short history have fewer (or no) trades: the 200-candle averages need 200 candles first.</p>
+        d.data["1d"] && <p className="small muted">{symbol} price history{d.source && d.source !== "binance" ? `: newest candles from ${({ okx: "OKX", gate: "Gate.io", coinbase: "Coinbase (USD)" } as Record<string, string>)[d.source] ?? d.source} (a backup: Binance is not reachable from this server right now)` : " from Binance"}. Daily: {d.data["1d"].candles} candles from {day(d.data["1d"].from)}; 4-hour: {d.data["4h"]?.candles ?? 0} candles. Costs in every backtest: 0.1% fee + 0.05% slippage on each buy and sell. Coins with a short history have fewer (or no) trades: the 200-candle averages need 200 candles first.</p>
       )}
       <div className="tablewrap">
         <table className="grid stratgrid">

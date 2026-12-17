@@ -148,7 +148,9 @@ function SignalCard({ s, hours }: { s: Sig; hours: number }) {
         <ul>{s.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
       </div>
       <div className="sigflow small">
-        <span>Whales today: <b className="up">{s.flow.whale_buys} buys ({usd(s.flow.whale_buy_usd)})</b>, <b className="down">{s.flow.whale_sells} sells ({usd(s.flow.whale_sell_usd)})</b></span>
+        {s.flow.whale_buys + s.flow.whale_sells > 0
+          ? <span>Whales today: <b className="up">{s.flow.whale_buys} buys ({usd(s.flow.whale_buy_usd)})</b>, <b className="down">{s.flow.whale_sells} sells ({usd(s.flow.whale_sell_usd)})</b></span>
+          : <span className="muted">No whale trades on {base(s.symbol)} today so far.</span>}
         {s.flow.hour_bought !== undefined && <span>Last hour: bought {usd(s.flow.hour_bought)}, sold {usd(s.flow.hour_sold ?? 0)}</span>}
       </div>
       <div className="sigrate small">

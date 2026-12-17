@@ -272,6 +272,7 @@ class Coin:
         self.error = ""
         self.lock = asyncio.Lock()
         self.info: dict[str, dict] = {}
+        self.source = ""  # where the newest candles came from: binance / okx / gate / coinbase
 
 
 class StrategyHub:
@@ -359,6 +360,7 @@ class StrategyHub:
             cs = c.candles[tf]
             new = await self._fetch(c.symbol, tf, cs[-1][0] + 1 if cs else HISTORY_START_MS)
             if new:
+                c.source = self.feed.last_source
                 have = {x[0] for x in cs}
                 cs.extend(x for x in new if x[0] not in have)
                 cs.sort(key=lambda x: x[0])
@@ -433,7 +435,7 @@ class StrategyHub:
 
     def view(self, symbol: str) -> dict:
         c = self.coins.get(symbol) or Coin(symbol)
-        return {"symbol": symbol, "loading": not c.updated, "data": c.info, "error": c.error, "updated": c.updated,
+        return {"symbol": symbol, "loading": not c.updated, "data": c.info, "error": c.error, "updated": c.updated, "source": c.source,
                 "costs": {"fee": FEE, "slippage": SLIP}, "strategies": [self._base(c, k) for k in self.strats]}
 
     def detail(self, symbol: str, k: str) -> dict:
