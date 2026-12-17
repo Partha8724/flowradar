@@ -28,6 +28,7 @@
     "cryptocurrency-icons": "^0.18.1",
     "flag-icons": "^7.8.0",
     "jsdom": "^25.0.1",
+    "jsonld": "^8.3.3",
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "vitest": "^2.1.9"

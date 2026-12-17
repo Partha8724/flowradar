@@ -17,6 +17,7 @@ const Support = lazy(() => import("./pages/Support"));
 const Strategies = lazy(() => import("./pages/Strategies"));
 const Signals = lazy(() => import("./pages/Signals"));
 import AppBanner from "./components/AppBanner";
+import SeoHome from "./components/SeoHome";
 const AppDownload = lazy(() => import("./pages/AppDownload"));
 const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
 const RefundsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.RefundsPage })));
@@ -170,13 +171,13 @@ function LogoutButton() {
 }
 
 const TITLES: Record<string, string> = {
-  "": "Live order flow scanner", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
+  "": "Live Crypto Order Flow and Whale Alerts", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
   metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signals: "Live signals", strategies: "Strategies on every coin",
   admin: "Owner", owner: "Owner",
 };
 
 const DESCRIPTIONS: Record<string, string> = {
-  "": "Live crypto order flow scanner: real-time buying and selling pressure, whale trades and order-book walls for the top Binance coins.",
+  "": "Live crypto order flow for every Binance coin: buy and sell pressure, whale alerts, order book heatmaps and bots tested in public. BTC and ETH free.",
   today: "Today's crypto money flow: the coins with the most buying, selling, volume and price change since the daily open.",
   whales: "Live whale trades and big orders on Binance: large trades, orders placed and pulled, and big-trader longs and shorts.",
   forex: "Gold, silver and forex live from MT5 next to real exchange order flow for gold.",
@@ -213,18 +214,19 @@ function SiteFooter() {
         </nav>
         <nav aria-label="Plans">
           <h3>Plans</h3>
-          <a href="#/pricing">Pricing</a><a href="#/pricing">Free trial</a>
+          <a href="/pricing">Pricing</a><a href="#/pricing">Free trial</a>
           <a href="#/app">Android app</a>
         </nav>
         <nav aria-label="Trust">
           <h3>Trust</h3>
-          <a href="#/terms">Terms</a><a href="#/privacy">Privacy</a><a href="#/refunds">Refunds</a>
+          <a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="#/refunds">Refunds</a>
           <a href="https://github.com/Partha8724/flowradar" target="_blank" rel="noreferrer">Open source code</a>
         </nav>
         <nav aria-label="Learn">
           <h3>Learn</h3>
           <a href="/crypto-order-flow">Crypto order flow</a><a href="/whale-alerts">Whale alerts</a><a href="/order-book-heatmap">Order book heatmap</a>
           <a href="/bitcoin-buy-sell-pressure">BTC buy and sell pressure</a><a href="/ai-trading-bots">AI trading bots</a><a href="/gold-order-flow">Gold order flow</a>
+          <a href="/learn">Guides</a><a href="/whales">Latest whale trades</a>
         </nav>
         <nav aria-label="Contact">
           <h3>Help, 24/7</h3>
@@ -308,7 +310,7 @@ export default function App() {
     page = <Metals />;
     active = "metals";
   } else if ((parts[0] === "" || parts[0] === "scanner") && ["/", "/index.html"].includes(location.pathname)) {
-    page = <Scanner />;
+    page = <><Scanner /><SeoHome /></>;
   } else {
     page = <NotFound />;
     active = "";

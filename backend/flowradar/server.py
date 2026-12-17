@@ -5,6 +5,7 @@ import asyncio
 import base64
 import dataclasses
 import hashlib
+import json
 import os
 import re
 import hmac
@@ -1361,6 +1362,7 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
         resp = await handler(request)
     security_headers(request, resp)
     if request.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "private, no-store"  # answers can depend on who asks: never cached
         origin = _allowed_origin(request)
         if origin:  # only our own sites may read API answers from a browser (others: the browser blocks it)
             resp.headers["Access-Control-Allow-Origin"] = origin
@@ -1372,10 +1374,15 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
     elif request.path.startswith("/assets/"):
         # file names contain a content hash -> safe to cache for a year
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.path.startswith(("/shots/",)) or request.path in ("/og.png", "/favicon.ico", "/favicon-32.png", "/icon.svg",
+                                                                  "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"):
+        resp.headers["Cache-Control"] = "public, max-age=86400" if resp.status == 200 else "no-cache"
     elif request.path.startswith(("/coins/", "/flags/")):
         # coin logos and flags: cache for a week, they almost never change
         resp.headers["Cache-Control"] = "public, max-age=604800" if resp.status == 200 else "public, max-age=3600"
-    elif request.path != "/ws" and not request.path.startswith("/ingest/"):
+    elif request.path == "/ws" or request.path.startswith("/ingest/"):
+        resp.headers["Cache-Control"] = "private, no-store"
+    elif "Cache-Control" not in resp.headers:
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -1405,6 +1412,70 @@ async def require_login(request: web.Request, handler):  # type: ignore[no-untyp
 
 
 FR_KEY: "web.AppKey[FlowRadar]" = web.AppKey("flowradar")
+
+# Public pages (home shell, topic pages, guides, pricing, about...), robots.txt and sitemap.xml: short browser cache,
+# longer shared cache, so Cloudflare can serve them while the server wakes up. Nothing here depends on who asks.
+PUBLIC_CACHE = "public, max-age=300, s-maxage=3600"
+SITE_URL = "https://flowradar.dpdns.org"
+
+
+def _h(v: object) -> str:
+    return (str(v).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _fmt_usd(v: float) -> str:
+    v = float(v)
+    for unit, n in (("B", 1e9), ("M", 1e6), ("K", 1e3)):
+        if abs(v) >= n:
+            return f"${v / n:.2f}{unit}"
+    return f"${v:,.0f}"
+
+
+def app_ld(state: dict) -> dict:
+    """WebApplication with offers that match the live plans (the free plan at price 0)."""
+    offers = [{"@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD",
+               "description": "Bitcoin and Ethereum order flow, heatmaps and whale trades, live, no account"}]
+    for p in state.get("plans", []):
+        offers.append({"@type": "Offer", "name": p["name"], "price": f"{float(p['price']):.2f}", "priceCurrency": "USDT",
+                       "description": f"{p['about']} ({p['days']} days, no auto-renewal)"})
+    return {"@context": "https://schema.org", "@type": "WebApplication", "name": "FlowRadar", "url": SITE_URL + "/",
+            "applicationCategory": "FinanceApplication", "operatingSystem": "Web",
+            "description": "Live crypto order flow: buy and sell pressure, whale trades, order book heatmaps and AI trading bots tested with paper money.",
+            "offers": offers}
+
+
+def plans_html(state: dict) -> str:
+    """The plan cards on /pricing, from the live plans (the same numbers the checkout uses)."""
+    names = {f["key"]: f["name"] for f in state.get("features", [])}
+    cards = ['<div class="plan"><h2>Free</h2><p class="price">0</p><p>No account, no email.</p><ul>'
+             '<li>Bitcoin and Ethereum live: order flow, heatmaps, whale trades</li>'
+             '<li>Delayed preview of whale trades and forex prices</li><li>Bot Arena and guides</li></ul></div>']
+    for p in state.get("plans", []):
+        feats = "".join(f"<li>{_h(names.get(k, k))}</li>" for k in p.get("features", []))
+        cards.append(f'<div class="plan"><h2>{_h(p["name"])}</h2><p class="price">{float(p["price"]):.2f} USDT</p>'
+                     f'<p>For {int(p["days"])} days. Never renews by itself.</p><ul>{feats}</ul></div>')
+    trial = state.get("trial_days")
+    note = (f'<p>Try every paid feature free for {trial:g} days, no payment needed.</p>' if trial else "")
+    return f'<div class="plans">{"".join(cards)}</div>{note}'
+
+
+def whales_html(preview: dict, now: float | None = None) -> str:
+    """The delayed whale trades on /whales (the same free preview the app shows)."""
+    items = preview.get("items") or []
+    if not items:
+        return ('<p><strong>No whale trades older than 15 minutes yet.</strong> They appear here once the server has been '
+                'running for a little while. The live feed shows them the moment they print.</p>')
+    rows = []
+    for w in items:
+        t = time.strftime("%H:%M:%S", time.gmtime(w["time"] / 1000))
+        buy = w.get("side") == "BUY"
+        rows.append(f'<tr><td>{t}</td><td>{_h(str(w["symbol"]).removesuffix("USDT"))}</td><td>{_h(w.get("market", "").title())}</td>'
+                    f'<td class="{"buy" if buy else "sell"}">{"Market buy" if buy else "Market sell"}</td>'
+                    f'<td>{_fmt_usd(w["usd"])}</td><td>{w["price"]:g}</td></tr>')
+    stamp = time.strftime("%d %b %Y, %H:%M UTC", time.gmtime(time.time() if now is None else now))
+    return ('<table><caption class="sr">Latest whale trades</caption><thead><tr><th>Time (UTC)</th><th>Coin</th><th>Market</th>'
+            '<th>Side</th><th>Size</th><th>Price</th></tr></thead><tbody>' + "".join(rows) + '</tbody></table>'
+            f'<p class="byline">Trades at least {preview.get("delay_min", 15)} minutes old, as of {stamp}.</p>')
 
 
 def build_app(cfg: Settings = settings) -> web.Application:
@@ -1492,27 +1563,45 @@ def build_app(cfg: Settings = settings) -> web.Application:
             # link previews (WhatsApp, X) need full addresses: fill in this site's own address
             proto = request.headers.get("X-Forwarded-Proto", request.scheme)
             origin = f"{proto}://{request.host}"
-            key = f"{origin}|{index.stat().st_mtime_ns}"  # a rebuilt web app is picked up without a restart
+            state = fr.payments.public_state()
+            app_json = json.dumps(app_ld(state)).replace("<", "\\u003c")
+            key = f"{origin}|{index.stat().st_mtime_ns}|{hash(app_json)}"  # a rebuilt web app or new prices: re-read
             if key not in page_cache:
                 page_cache.clear()
-                page_cache[key] = index.read_text().replace("__ORIGIN__", origin)
+                page_cache[key] = index.read_text().replace("__ORIGIN__", origin).replace("__APP_LD__", app_json)
             resp = web.Response(text=page_cache[key], content_type="text/html", status=status,
-                                headers={"Cache-Control": "no-cache", "Content-Security-Policy": csp_for(page_cache[key], request)})
+                                headers={"Cache-Control": PUBLIC_CACHE if status == 200 else "no-cache",
+                                         "Content-Security-Policy": csp_for(page_cache[key], request)})
             resp.enable_compression()
             return resp
 
         async def spa(request: web.Request) -> web.StreamResponse:
             rel = request.match_info.get("tail", "")
+            if rel.endswith("/"):  # one address per page: no trailing slash
+                target = "/" + rel.rstrip("/")
+                raise web.HTTPMovedPermanently(target + (f"?{request.query_string}" if request.query_string else ""))
             candidate = (dist / rel).resolve()
             if rel and candidate.is_file() and dist.resolve() in candidate.parents:
+                if rel in ("robots.txt", "sitemap.xml"):
+                    return web.Response(body=candidate.read_bytes(), headers={"Cache-Control": PUBLIC_CACHE},
+                                        content_type="text/plain" if rel == "robots.txt" else "application/xml", charset="utf-8")
                 return web.FileResponse(candidate)
-            guide = (dist / rel.strip("/") / "index.html").resolve() if rel.strip("/") else None
+            guide = (dist / rel / "index.html").resolve() if rel else None
             if guide is not None and guide.is_file() and dist.resolve() in guide.parents:
-                # a plain topic page made at build time (scripts/seo-pages.mjs): no scripts, fast, crawlable
-                return web.Response(text=guide.read_text(), content_type="text/html", headers={
-                    "Cache-Control": "public, max-age=3600",
+                # a plain page made at build time (scripts/seo-pages.mjs): no scripts, fast, crawlable
+                html = guide.read_text()
+                if "<!--PLANS-->" in html or "__APP_LD__" in html:
+                    state = fr.payments.public_state()
+                    html = html.replace("<!--PLANS-->", plans_html(state)).replace(
+                        "__APP_LD__", json.dumps(app_ld(state)).replace("<", "\\u003c"))
+                if "<!--WHALES-->" in html:
+                    html = html.replace("<!--WHALES-->", whales_html(fr.whales_preview()))
+                resp = web.Response(text=html, content_type="text/html", headers={
+                    "Cache-Control": PUBLIC_CACHE,
                     "Content-Security-Policy": "default-src 'self'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
                                                "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"})
+                resp.enable_compression()
+                return resp
             if rel.startswith(("coins/", "flags/", "assets/")) or "." in rel.rsplit("/", 1)[-1]:
                 raise web.HTTPNotFound()  # a missing file must fail, not return the page
             if rel not in ("", "index.html"):

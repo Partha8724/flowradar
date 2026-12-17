@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-17: search engines and live signals
+
+1. **Live signals** (`#/signals`): breakouts, breakdowns, zone bounces and rejections, and fair value gap retests on the
+   top coins, each with entry, stop-loss, two targets, reasons and the measured win rate of the same setup (target 1
+   before the stop within 48 hours, stop first if both in one candle). Spot big movers with each coin's own history.
+   Copy button; nothing trades by itself. Android app banner on phone browsers (hidden inside the app).
+2. **Crawlable pages.** Pages are written in `web/seo/*.md` and built by `scripts/seo-pages.mjs` into plain HTML that
+   needs no JavaScript: 6 topic pages (700-1,000 words, screenshot, FAQ), `/learn` with 6 guides (1,000-1,500 words,
+   author and "Last updated"), `/pricing`, `/about`, `/terms`, `/privacy`, `/whales`. The home page HTML carries
+   ~630 words the app shows below the scanner. The build fails on long or duplicate titles and descriptions, short
+   pages, missing images and broken links.
+3. **Live numbers only.** `/pricing` plan cards and the WebApplication offers are filled in by the server from the
+   live plans; `/whales` shows the same delayed free preview as the app.
+4. **Structured data.** Organization, WebSite and WebApplication on home; BreadcrumbList on every subpage; FAQPage
+   from the questions shown on the page; Article on guides. Checked by a JSON-LD processor in `seo.test.mjs`.
+5. **Crawl and cache.** Trailing slashes 301 to one address. Public pages, robots.txt and sitemap.xml send
+   `public, max-age=300, s-maxage=3600`; `/api/`, `/ws` and `/ingest/` send `private, no-store`. sitemap.xml is
+   `application/xml` with each page's own "updated" date. Screenshots in 640/960/1280 widths. A tab left open
+   across a deploy reloads once instead of failing to load new files.
+
 ## 2026-12-16: trust and clarity pass
 
 1. **Bot history and an honest "best bot".** Open paper trades are saved and restored; closed trades stay append-only.
