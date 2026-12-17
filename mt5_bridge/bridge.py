@@ -37,8 +37,14 @@ def load_env() -> None:
 
 
 load_env()
+# One or more FlowRadar servers, comma separated (e.g. your PC and your website). Each gets prices and candles.
 SERVER_URL = os.environ.get("SERVER_URL", "ws://127.0.0.1:8080/ingest/mt5")
+SERVERS = [u.strip() for u in SERVER_URL.split(",") if u.strip()]
 TOKEN = os.environ.get("BRIDGE_TOKEN", "")
+# Optional: a different password per server, in the same order as SERVER_URL (empty = BRIDGE_TOKEN)
+TOKENS = [t.strip() for t in os.environ.get("BRIDGE_TOKENS", "").split(",")]
+# Only ONE server may send orders, so a trade is never doubled: its number in the SERVER_URL list (1 = first)
+TRADE_FROM = int(os.environ.get("MT5_TRADE_FROM", "1"))
 DEFAULT_SYMBOLS = (
     "XAUUSD,XAGUSD,"  # gold, silver
     "EURUSD,GBPUSD,USDJPY,USDCHF,AUDUSD,USDCAD,NZDUSD,"  # majors
@@ -107,11 +113,13 @@ def symbol_info_items(mapping: dict[str, str]) -> list[dict]:
     return items
 
 
-def account_view() -> dict:
+def account_view(may_trade: bool = True) -> dict:
     a = mt5.account_info()
     if a is None:
         return {}
     ok, why = trading_allowed(MT5_TRADING, a.trade_mode)
+    if ok and not may_trade:
+        ok, why = False, f"Another FlowRadar server trades this account (MT5_TRADE_FROM={TRADE_FROM} in mt5_bridge/.env)."
     poss = [p for p in (mt5.positions_get() or []) if p.magic == MAGIC]
     return {"login": a.login, "server": a.server, "company": a.company, "mode": account_mode_name(a.trade_mode),
             "currency": a.currency, "balance": a.balance, "equity": a.equity, "margin_free": a.margin_free, "leverage": a.leverage,
@@ -211,7 +219,7 @@ def close_position(pos):  # type: ignore[no-untyped-def]
                            "type_filling": filling_for(info)})
 
 
-async def listen(ws, mapping: dict[str, str]) -> None:  # type: ignore[no-untyped-def]
+async def listen(ws, mapping: dict[str, str], may_trade: bool) -> None:  # type: ignore[no-untyped-def]
     """Commands from FlowRadar (orders, stop moves, closes). Each one gets a result back."""
     async for raw in ws:
         try:
@@ -220,10 +228,14 @@ async def listen(ws, mapping: dict[str, str]) -> None:  # type: ignore[no-untype
             continue
         if cmd.get("type") != "command":
             continue
-        res = run_command(cmd, mapping)
+        if may_trade:
+            res = run_command(cmd, mapping)
+        else:
+            res = {"type": "result", "id": cmd.get("id"), "ok": False,
+                   "error": f"This server may not trade: MT5_TRADE_FROM={TRADE_FROM} in mt5_bridge/.env picks the server that trades."}
         log.info("command %s %s -> %s", cmd.get("cmd"), cmd.get("symbol", cmd.get("ticket", "")), "ok" if res.get("ok") else res.get("error"))
         await ws.send(json.dumps(res))
-        await ws.send(json.dumps({"type": "account", **account_view()}))
+        await ws.send(json.dumps({"type": "account", **account_view(may_trade)}))
 
 
 async def run() -> None:
@@ -247,25 +259,32 @@ async def run() -> None:
         has_book[canon] = bool(mt5.market_book_add(broker))
         log.info("%s market depth: %s", broker, "available" if has_book[canon] else "not provided by broker")
 
+    await asyncio.gather(*(serve(i + 1, u, mapping, has_book) for i, u in enumerate(SERVERS)))
+
+
+async def serve(n: int, server: str, mapping: dict[str, str], has_book: dict[str, bool]) -> None:
+    """Stream to one FlowRadar server, reconnecting forever. Only server number MT5_TRADE_FROM may trade."""
+    may_trade = n == TRADE_FROM
+    token = TOKENS[n - 1] if len(TOKENS) >= n and TOKENS[n - 1] else TOKEN
     last_msc = {c: int((datetime.now(timezone.utc) - timedelta(seconds=5)).timestamp() * 1000) for c in mapping}
     acc = mt5.account_info()
     from urllib.parse import quote
-    url = SERVER_URL + ("&" if "?" in SERVER_URL else "?") + "token=" + quote(TOKEN, safe="")
+    url = server + ("&" if "?" in server else "?") + "token=" + quote(token, safe="")
     backoff = 1
     while True:
         try:
             async with websockets.connect(url, ping_interval=20, max_size=2**22) as ws:
-                log.info("Connected to FlowRadar at %s", SERVER_URL)
+                log.info("Connected to FlowRadar at %s%s", server, " (this server may trade)" if may_trade else " (prices only)")
                 backoff = 1
                 await ws.send(json.dumps({
                     "type": "hello", "broker": acc.company if acc else "", "server": acc.server if acc else "",
                     "terminal": "MT5", "symbols": mapping,
                 }))
-                await ws.send(json.dumps({"type": "account", **account_view()}))
+                await ws.send(json.dumps({"type": "account", **account_view(may_trade)}))
                 for canon, broker in mapping.items():  # history for the strategy bots
                     await ws.send(json.dumps({"type": "rates", "symbol": canon, "tf": "1h", "bars": closed_rates(broker, RATES_BARS)}))
                 last_bar = {c: (closed_rates(b, 1) or [[0]])[-1][0] for c, b in mapping.items()}
-                listener = asyncio.create_task(listen(ws, mapping))
+                listener = asyncio.create_task(listen(ws, mapping, may_trade))
                 last_book = 0.0
                 last_info = 0.0
                 last_acc = time.time()
@@ -274,7 +293,7 @@ async def run() -> None:
                         listener.result()  # re-raise a lost connection
                     if time.time() - last_acc >= 10:
                         last_acc = time.time()
-                        await ws.send(json.dumps({"type": "account", **account_view()}))
+                        await ws.send(json.dumps({"type": "account", **account_view(may_trade)}))
                         for canon, broker in mapping.items():  # a new hourly candle closed?
                             bars = closed_rates(broker, 3)
                             if bars and bars[-1][0] > last_bar.get(canon, 0):
@@ -315,8 +334,8 @@ async def run() -> None:
                                 asks.sort(key=lambda x: x[0])
                                 await ws.send(json.dumps({"type": "book", "symbol": canon, "bids": bids, "asks": asks}))
                     await asyncio.sleep(POLL_MS / 1000)
-        except (OSError, websockets.WebSocketException) as e:
-            log.warning("Server connection lost (%s); retrying in %ss", e, backoff)
+        except Exception as e:  # one server failing (wrong password, website asleep) never stops the others
+            log.warning("Connection to %s lost (%s); retrying in %ss", server, e, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 60)
             if mt5.terminal_info() is None:
