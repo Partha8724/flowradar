@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from "react";
+import type { IChartApi } from "lightweight-charts";
+import { apiGet } from "../api";
+import CoinIcon from "../components/CoinIcon";
+import Star from "../components/Star";
+import { price, usd } from "../format";
+import { tok, tokA } from "../theme";
+
+interface Rate { wins: number; losses: number; rate: number | null }
+interface Sig {
+  symbol: string; side: "LONG" | "SHORT"; kind: string; setup: string; time: number; entry: number; sl: number; tp1: number; tp2: number; rr1: number;
+  status: string; price: number; move: number; reasons: string[]; winrate: { coin: Rate | null; all: Rate }; spot_ok: boolean;
+  flow: { whale_buys: number; whale_sells: number; whale_buy_usd: number; whale_sell_usd: number; hour_bought?: number; hour_sold?: number };
+}
+interface View { updated: number; error: string; lookahead_h: number; coins: number; signals: Sig[]; setups: Record<string, { name: string } & Rate> }
+interface Mover { symbol: string; price: number; chg_1d: number; chg_7d: number; vol_x: number; breakout: boolean; near_high: number; history: { n: number; hit20: number; hit50: number } }
+interface Movers { rows: Mover[]; pooled: { n: number; hit20: number; hit50: number }; rule: string; error: string }
+interface CoinData { candles: number[][]; vwap: number | null; resistance: number[]; support: number[]; zones: { kind: string; lo: number; hi: number }[]; gaps: { kind: string; lo: number; hi: number }[] }
+
+const base = (s: string) => s.replace(/USDT$/, "");
+const pc = (x: number, d = 1) => `${x > 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
+const ago = (ms: number) => {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+};
+const rateText = (r: Rate | null, who: string) => (!r || r.rate === null ? `${who}: not enough past cases yet` : `${who}: won ${r.wins} of ${r.wins + r.losses} (${Math.round(r.rate * 100)}%)`);
+
+export default function Signals() {
+  const [v, setV] = useState<View | null | "error">(null);
+  const [m, setM] = useState<Movers | null>(null);
+  const [side, setSide] = useState<"all" | "LONG" | "SHORT">("all");
+  const [activeOnly, setActiveOnly] = useState(true);
+  useEffect(() => {
+    const load = () => {
+      apiGet<View>("/api/signals").then(setV).catch(() => setV((x) => (x && x !== "error" ? x : "error")));
+      apiGet<Movers>("/api/signals/movers").then(setM).catch(() => undefined);
+    };
+    load();
+    const iv = window.setInterval(load, 30_000);
+    return () => window.clearInterval(iv);
+  }, []);
+  const d = v && v !== "error" ? v : null;
+  const list = (d?.signals ?? []).filter((s) => (side === "all" || s.side === side) && (!activeOnly || s.status === "Active"));
+  return (
+    <div className="page signals">
+      <div className="pagehead">
+        <div>
+          <h1>Live signals</h1>
+          <p>Trade ideas from support and resistance, demand and supply zones, fair value gaps and real buying and selling, on the top {d?.coins || 30} coins. Every signal shows why, its stop and targets, and how often the same setup won before.</p>
+        </div>
+      </div>
+      {v === "error" && <p className="muted">Signals could not load. Try again in a minute.</p>}
+      {d?.error && <p className="small warnline">{d.error}</p>}
+      <div className="toolbar">
+        <div className="seg">
+          {(["all", "LONG", "SHORT"] as const).map((k) => <button key={k} className={side === k ? "on" : ""} onClick={() => setSide(k)}>{k === "all" ? "All" : k === "LONG" ? "Buy (spot and futures)" : "Sell (futures only)"}</button>)}
+        </div>
+        <label className="chk small"><input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active only</label>
+        <span className="small muted">{d ? `Checked every hour on closed candles. Updated ${d.updated ? ago(d.updated) : "soon"}.` : ""}</span>
+      </div>
+
+      <div className="sigs">
+        {!d && v !== "error" && Array.from({ length: 4 }, (_, i) => <div key={i} className="card skel" style={{ height: 260 }} />)}
+        {d && list.length === 0 && (
+          <div className="card sigempty">
+            <b>No {activeOnly ? "active " : ""}signal right now.</b>
+            <p className="muted">Signals only appear when a level breaks with strong buying or selling, or price bounces from a zone. Quiet hours have none, and that is on purpose. {activeOnly ? "Untick “Active only” to see the last 24 hours." : ""}</p>
+          </div>
+        )}
+        {list.map((s) => <SignalCard key={`${s.symbol}-${s.time}-${s.kind}`} s={s} hours={d?.lookahead_h ?? 48} />)}
+      </div>
+
+      <p className="small muted">Prefer it automatic? The <a href="#/bot">AI bots</a> trade on their own (demo money first). Signals here are for you to decide: nothing trades by itself.</p>
+
+      {d && (
+        <>
+          <h2 className="sectionh">How each setup did before (all top coins)</h2>
+          <div className="tablewrap">
+            <table className="grid">
+              <thead><tr><th className="left">Setup</th><th>Won</th><th>Lost</th><th>Win rate</th></tr></thead>
+              <tbody>{Object.entries(d.setups).map(([k, x]) => (
+                <tr key={k} style={{ cursor: "default" }}><td className="left">{x.name}</td><td className="num up">{x.wins}</td><td className="num down">{x.losses}</td>
+                  <td className="num"><b>{x.rate === null ? "—" : `${Math.round(x.rate * 100)}%`}</b></td></tr>))}</tbody>
+            </table>
+          </div>
+          <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Measured on the last ~3 weeks of hourly candles of every top coin.</p>
+        </>
+      )}
+
+      <h2 className="sectionh">Big movers for spot</h2>
+      {m?.error && <p className="small warnline">{m.error}</p>}
+      <p className="small muted">{m?.rule} History: across all these coins it happened {m?.pooled.n ?? "—"} times in the last year; {m && m.pooled.n ? `${Math.round((m.pooled.hit20 / m.pooled.n) * 100)}%` : "—"} of those reached +20% within 30 days and {m && m.pooled.n ? `${Math.round((m.pooled.hit50 / m.pooled.n) * 100)}%` : "—"} reached +50%. The rest did not.</p>
+      <div className="tablewrap">
+        <table className="grid">
+          <thead><tr><th className="left">Coin</th><th>Price</th><th>24h</th><th>7 days</th><th>Volume vs normal</th><th className="left">Now</th><th className="left">This coin before (30-day breakouts)</th></tr></thead>
+          <tbody>
+            {!m && <tr><td colSpan={7}><div className="skel" style={{ height: 120 }} /></td></tr>}
+            {m?.rows.map((r) => (
+              <tr key={r.symbol} onClick={() => (location.hash = `#/coin/spot/${r.symbol}`)}>
+                <td className="left"><span className="row" style={{ gap: 8 }}><Star base={base(r.symbol)} /><CoinIcon base={base(r.symbol)} size={18} /><b>{base(r.symbol)}</b></span></td>
+                <td className="num">{price(r.price)}</td>
+                <td className={`num ${r.chg_1d >= 0 ? "up" : "down"}`}>{pc(r.chg_1d)}</td>
+                <td className={`num ${r.chg_7d >= 0 ? "up" : "down"}`}>{pc(r.chg_7d)}</td>
+                <td className="num">{r.vol_x.toFixed(1)}x</td>
+                <td className="left small">{r.breakout ? <b className="up">30-day breakout on big volume</b> : r.near_high > -0.03 ? "Close to its 30-day high" : <span className="muted">No breakout</span>}</td>
+                <td className="left small muted">{r.history.n ? `${r.history.n} times: ${r.history.hit20} reached +20%, ${r.history.hit50} reached +50% within 30 days` : "No past case in the last year"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted disclaimer">Signals and figures come from past and live market data. They are not financial advice and nothing is guaranteed: setups that won before can lose next time. Never risk money you cannot lose.</p>
+    </div>
+  );
+}
+
+function SignalCard({ s, hours }: { s: Sig; hours: number }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const long = s.side === "LONG";
+  const pct = (x: number) => pc((x / s.entry - 1) * (long ? 1 : -1), 2);
+  const text = `${base(s.symbol)}/USDT ${long ? "BUY" : "SELL (futures)"} - ${s.setup}\nEntry ${price(s.entry)}\nStop-loss ${price(s.sl)}\nTarget 1 ${price(s.tp1)}\nTarget 2 ${price(s.tp2)}\nWhy: ${s.reasons.join("; ")}\nFlowRadar signal, not financial advice.`;
+  const copy = () => { navigator.clipboard?.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); };
+  const statusCls = s.status === "Active" ? "status-live" : s.status === "TP1 reached" ? "status-live" : s.status === "Stopped out" ? "status-reconnecting" : "status-connecting";
+  return (
+    <article className={`card sig ${long ? "siglong" : "sigshort"}`}>
+      <header className="sighead">
+        <span className="row" style={{ gap: 8 }}><CoinIcon base={base(s.symbol)} size={22} /><b className="sigcoin">{base(s.symbol)}</b>
+          <span className={`badge ${long ? "upbadge" : "downbadge"}`}>{long ? "BUY" : "SELL"}</span>{!s.spot_ok && <span className="badge">Futures only</span>}</span>
+        <span className={`status ${statusCls}`}>{s.status}</span>
+      </header>
+      <div className="sigsetup"><b>{s.setup}</b> <span className="muted small">{ago(s.time)}</span></div>
+      <dl className="siglv">
+        <div><dt>Entry</dt><dd>{price(s.entry)}</dd></div>
+        <div><dt>Stop-loss</dt><dd className="down">{price(s.sl)} <small>{pct(s.sl)}</small></dd></div>
+        <div><dt>Target 1</dt><dd className="up">{price(s.tp1)} <small>{pct(s.tp1)}</small></dd></div>
+        <div><dt>Target 2</dt><dd className="up">{price(s.tp2)} <small>{pct(s.tp2)}</small></dd></div>
+      </dl>
+      <div className="small sigmeta">Reward to risk {s.rr1}:1 to target 1. Now {price(s.price)} ({pc(s.move, 2)} since the signal).</div>
+      <div className="sigwhy">
+        <div className="label">Why this trade</div>
+        <ul>{s.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+      </div>
+      <div className="sigflow small">
+        <span>Whales today: <b className="up">{s.flow.whale_buys} buys ({usd(s.flow.whale_buy_usd)})</b>, <b className="down">{s.flow.whale_sells} sells ({usd(s.flow.whale_sell_usd)})</b></span>
+        {s.flow.hour_bought !== undefined && <span>Last hour: bought {usd(s.flow.hour_bought)}, sold {usd(s.flow.hour_sold ?? 0)}</span>}
+      </div>
+      <div className="sigrate small">
+        <div className="label">How often this setup won before</div>
+        <div>{rateText(s.winrate.coin, base(s.symbol))}</div>
+        <div className="muted">{rateText(s.winrate.all, "All top coins")}</div>
+        <div className="muted">Win = target 1 before the stop within {hours} hours.</div>
+      </div>
+      <div className="row sigbtns">
+        <button onClick={copy}>{copied ? "Copied" : "Copy trade"}</button>
+        <button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Hide chart" : "Chart and levels"}</button>
+        <a className="small" href={`#/coin/spot/${s.symbol}`}>Open {base(s.symbol)}</a>
+      </div>
+      {open && <SigChart s={s} />}
+    </article>
+  );
+}
+
+function SigChart({ s }: { s: Sig }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [d, setD] = useState<CoinData | null | "error">(null);
+  useEffect(() => { apiGet<CoinData>(`/api/signals/coin/${s.symbol}`).then(setD).catch(() => setD("error")); }, [s.symbol]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !d || d === "error") return;
+    let chart: IChartApi | null = null, gone = false;
+    import("lightweight-charts").then((lc) => {
+      if (gone) return;
+      chart = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), attributionLogo: false },
+        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair") },
+        timeScale: { borderColor: tok("hair"), timeVisible: true }, localization: { priceFormatter: (p: number) => price(p) } });
+      const c = chart.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+      c.setData(d.candles.map((x) => ({ time: (x[0] / 1000) as never, open: x[1], high: x[2], low: x[3], close: x[4] })));
+      const line = (p: number, color: string, title: string, style = 0) => c.createPriceLine({ price: p, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title });
+      line(s.entry, tok("text-2"), "Entry");
+      line(s.sl, tok("down"), "Stop");
+      line(s.tp1, tok("up"), "TP1");
+      line(s.tp2, tok("up"), "TP2", 2);
+      d.resistance.forEach((r) => line(r, tokA("down", 0.6), "Resistance", 1));
+      d.support.forEach((r) => line(r, tokA("up", 0.6), "Support", 1));
+      if (d.vwap) line(d.vwap, tok("accent"), "Fair value (VWAP)", 3);
+      d.zones.forEach((z) => { const col = z.kind === "DZ" ? tokA("up", 0.45) : tokA("down", 0.45); line(z.lo, col, z.kind === "DZ" ? "Demand" : "Supply", 2); line(z.hi, col, "", 2); });
+      d.gaps.forEach((g) => { const col = tokA("warn", 0.5); line(g.lo, col, g.kind === "BFVG" ? "Gap" : "Gap", 3); line(g.hi, col, "", 3); });
+      chart.timeScale().fitContent();
+    });
+    return () => { gone = true; chart?.remove(); };
+  }, [d, s]);
+  if (d === "error") return <p className="small muted">The chart could not load.</p>;
+  return <div className="sigchart"><div ref={box} className="sigplot" /><p className="small muted">Hourly candles. Green and red dotted lines: support and resistance. Dashed: demand and supply zones. Yellow: fair value gaps. Blue: today's fair value (VWAP).</p></div>;
+}

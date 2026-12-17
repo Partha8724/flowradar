@@ -1,0 +1,447 @@
+"""Live trade signals from price structure + order flow, with an honest, measured win rate.
+
+On CLOSED 1-hour candles of the top coins:
+- Support / resistance: confirmed swing highs and lows (3 candles each side), merged when close together.
+- Demand / supply zones: the last quiet candle before a strong move (>= 2 ATR within 3 candles), until broken.
+- Fair value gaps: 3-candle gaps (low of candle i above the high of candle i-2, and the reverse), until filled.
+- Fair value today: VWAP since 00:00 UTC.
+- Order flow: share of the candle's volume bought by takers (Binance taker-buy volume), plus live whales.
+
+Setups (checked on the candle that just closed):
+  LONG  - Resistance breakout: closes above a resistance on >= 1.5x volume with >= 55% taker buying
+  LONG  - Demand / support bounce: dips into a demand zone (or onto support) and closes back above it, buyers lead
+  LONG  - Bullish gap retest: dips into a recent unfilled bullish fair value gap (>= 0.5 ATR) and closes above its
+          middle with buyers in control
+  Buys only above the 50-hour average, sells only below it; at most one signal per side every 6 hours per coin.
+  SHORT - the mirror images (futures only)
+Stop-loss beyond the level, TP1 at the next level (at least 1.5x the risk), TP2 at 3x the risk.
+
+Win rate: the SAME rules are replayed over the coin's past candles (walk-forward, closed candles only). A signal
+wins when TP1 is reached before the stop within 48 hours (stop first if both happen in one candle). Shown as
+"won X of N" for the coin, and for all top coins together. Nothing is promised; it is what happened before.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+
+log = logging.getLogger("signals")
+H = 3_600_000
+D = 86_400_000
+LOOKAHEAD = 48  # hours a signal has to reach TP1
+TOP_COINS = 30
+MOVER_COINS = 50
+
+
+# ---------------------------------------------------------------- structure
+def atr_list(h, l, c, n=14):
+    out, prev = [], None
+    for i in range(len(c)):
+        tr = h[i] - l[i] if i == 0 else max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
+        prev = tr if prev is None else (prev * (n - 1) + tr) / n
+        out.append(prev)
+    return out
+
+
+@dataclass
+class Struct:
+    kind: str  # "R" resistance, "S" support, "DZ" demand zone, "SZ" supply zone, "BFVG", "SFVG"
+    lo: float
+    hi: float
+    born: int  # index of the candle where it becomes known (no look-ahead)
+    dead: int  # first index where it is broken / filled (len = still alive)
+    touches: int = 1
+
+
+def structures(h, l, o, c, a) -> list[Struct]:
+    n = len(c)
+    out: list[Struct] = []
+    k = 3
+    # swing highs / lows, known 3 candles later
+    for i in range(k, n - k):
+        if h[i] == max(h[i - k:i + k + 1]):
+            out.append(Struct("R", h[i], h[i], i + k, n))
+        if l[i] == min(l[i - k:i + k + 1]):
+            out.append(Struct("S", l[i], l[i], i + k, n))
+    # demand / supply zones: quiet base candle, then >= 2 ATR move within 3 candles
+    for j in range(1, n - 3):
+        up = max(c[j + 1:j + 4]) - h[j]
+        dn = l[j] - min(c[j + 1:j + 4])
+        if up >= 2 * a[j] and abs(c[j] - o[j]) <= 0.6 * (h[j] - l[j] + 1e-12):
+            z = Struct("DZ", l[j], max(o[j], c[j]), j + 3, n)
+            for t in range(j + 4, n):
+                if c[t] < z.lo:
+                    z.dead = t
+                    break
+            out.append(z)
+        if dn >= 2 * a[j] and abs(c[j] - o[j]) <= 0.6 * (h[j] - l[j] + 1e-12):
+            z = Struct("SZ", min(o[j], c[j]), h[j], j + 3, n)
+            for t in range(j + 4, n):
+                if c[t] > z.hi:
+                    z.dead = t
+                    break
+            out.append(z)
+    # fair value gaps
+    for i in range(2, n):
+        if l[i] > h[i - 2] and l[i] - h[i - 2] >= 0.3 * a[i]:
+            g = Struct("BFVG", h[i - 2], l[i], i, n)
+            for t in range(i + 1, n):
+                if l[t] <= g.lo:
+                    g.dead = t
+                    break
+            out.append(g)
+        if h[i] < l[i - 2] and l[i - 2] - h[i] >= 0.3 * a[i]:
+            g = Struct("SFVG", h[i], l[i - 2], i, n)
+            for t in range(i + 1, n):
+                if h[t] >= g.hi:
+                    g.dead = t
+                    break
+            out.append(g)
+    return out
+
+
+def levels_at(st: list[Struct], t: int, atr: float, window: int = 240) -> tuple[list[float], list[float]]:
+    """Resistance and support prices known at candle t (swings from the last `window` candles), merged."""
+    def merge(xs: list[float]) -> list[tuple[float, int]]:
+        xs = sorted(xs)
+        out: list[list[float]] = []
+        for x in xs:
+            if out and x - out[-1][0] <= 0.35 * atr:
+                out[-1][0] = (out[-1][0] * out[-1][1] + x) / (out[-1][1] + 1)
+                out[-1][1] += 1
+            else:
+                out.append([x, 1])
+        return [(v, int(k)) for v, k in out]
+    rs = [s.lo for s in st if s.kind == "R" and t - window <= s.born <= t]
+    ss = [s.lo for s in st if s.kind == "S" and t - window <= s.born <= t]
+    return [v for v, _ in merge(rs)], [v for v, _ in merge(ss)]
+
+
+# ---------------------------------------------------------------- setups
+@dataclass
+class Setup:
+    t: int
+    side: str
+    kind: str
+    entry: float
+    sl: float
+    tp1: float
+    tp2: float
+    reasons: list[str] = field(default_factory=list)
+
+
+SETUP_NAMES = {"breakout": "Resistance breakout", "bounce": "Demand zone bounce", "fvg": "Bullish gap retest",
+               "breakdown": "Support breakdown", "reject": "Supply zone rejection", "sfvg": "Bearish gap retest"}
+
+
+def ema_list(xs: list[float], n: int) -> list[float]:
+    k, out = 2 / (n + 1), []
+    for x in xs:
+        out.append(x if not out else out[-1] + k * (x - out[-1]))
+    return out
+
+
+def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema: list[float] | None = None) -> list[Setup]:
+    """Setups on candle t, using only candles 0..t. Buys only above the 50-hour average, sells only below it."""
+    if t < 60:
+        return []
+    trend = ema[t] if ema else None
+    o, h, l, c = cs[t][1], cs[t][2], cs[t][3], cs[t][4]
+    qv = cs[t][5] if len(cs[t]) > 5 else 0.0
+    tb = cs[t][6] if len(cs[t]) > 6 else qv / 2
+    buy = tb / qv if qv else 0.5
+    avg_qv = sum(x[5] for x in cs[t - 20:t]) / 20 if len(cs[t - 20]) > 5 else 0.0
+    vol_x = qv / avg_qv if avg_qv else 1.0
+    at = a[t]
+    if at <= 0:
+        return []
+    res, sup = levels_at(st, t - 1, at)
+    out: list[Setup] = []
+
+    def targets(side: str, entry: float, sl: float) -> tuple[float, float] | None:
+        r = abs(entry - sl)
+        if r <= 0 or r > 4 * at:
+            return None
+        if side == "LONG":
+            nxt = [x for x in res if x >= entry + 1.5 * r]
+            tp1 = min(nxt) if nxt else entry + 1.5 * r
+            return tp1, max(entry + 3 * r, tp1 + r)  # TP2 always beyond TP1
+        nxt = [x for x in sup if x <= entry - 1.5 * r]
+        tp1 = max(nxt) if nxt else entry - 1.5 * r
+        return tp1, min(entry - 3 * r, tp1 - r)
+
+    pc = cs[t - 1][4]
+    # breakout / breakdown
+    up_ok = trend is None or c > trend
+    dn_ok = trend is None or c < trend
+    broke = [x for x in res if pc <= x < c]
+    if broke and vol_x >= 1.5 and buy >= 0.55 and up_ok:
+        lvl = max(broke)
+        sl = min(lvl - 0.5 * at, l)
+        tp = targets("LONG", c, sl)
+        if tp:
+            out.append(Setup(t, "LONG", "breakout", c, sl, *tp, [f"Closed above resistance {lvl:.6g}", f"Volume {vol_x:.1f}x normal",
+                                                                    f"Takers bought {buy * 100:.0f}% of the candle"]))
+    lost = [x for x in sup if c < x <= pc]
+    if lost and vol_x >= 1.5 and buy <= 0.45 and dn_ok:
+        lvl = min(lost)
+        sl = max(lvl + 0.5 * at, h)
+        tp = targets("SHORT", c, sl)
+        if tp:
+            out.append(Setup(t, "SHORT", "breakdown", c, sl, *tp, [f"Closed below support {lvl:.6g}", f"Volume {vol_x:.1f}x normal",
+                                                                     f"Takers sold {(1 - buy) * 100:.0f}% of the candle"]))
+    live = [s for s in st if s.born <= t - 1 and s.dead >= t and t - s.born <= 240]
+    # demand zone / support bounce
+    for z in [s for s in live if s.kind == "DZ"]:
+        if up_ok and l <= z.hi and l >= z.lo - 0.5 * at and c > z.hi and buy >= 0.52:
+            sl = z.lo - 0.3 * at
+            tp = targets("LONG", c, sl)
+            if tp:
+                out.append(Setup(t, "LONG", "bounce", c, sl, *tp, [f"Touched demand zone {z.lo:.6g}-{z.hi:.6g} and closed above it",
+                                                                     f"Buyers took {buy * 100:.0f}% of the candle"]))
+                break
+    for z in [s for s in live if s.kind == "SZ"]:
+        if dn_ok and h >= z.lo and h <= z.hi + 0.5 * at and c < z.lo and buy <= 0.48:
+            sl = z.hi + 0.3 * at
+            tp = targets("SHORT", c, sl)
+            if tp:
+                out.append(Setup(t, "SHORT", "reject", c, sl, *tp, [f"Touched supply zone {z.lo:.6g}-{z.hi:.6g} and closed below it",
+                                                                      f"Sellers took {(1 - buy) * 100:.0f}% of the candle"]))
+                break
+    # fair value gap retests
+    gaps = [s for s in live if t - s.born <= 48 and s.hi - s.lo >= 0.5 * at]  # recent gaps left by a real move
+    for g in [s for s in gaps if s.kind == "BFVG"]:
+        mid = (g.lo + g.hi) / 2
+        if up_ok and g.lo - 0.1 * at < l <= g.hi and c > mid and c > o and buy >= 0.55:
+            sl = g.lo - 0.3 * at
+            tp = targets("LONG", c, sl)
+            if tp:
+                out.append(Setup(t, "LONG", "fvg", c, sl, *tp, [f"Retested the fair value gap {g.lo:.6g}-{g.hi:.6g}", "Closed above its middle"]))
+                break
+    for g in [s for s in gaps if s.kind == "SFVG"]:
+        mid = (g.lo + g.hi) / 2
+        if dn_ok and g.lo <= h < g.hi + 0.1 * at and c < mid and c < o and buy <= 0.45:
+            sl = g.hi + 0.3 * at
+            tp = targets("SHORT", c, sl)
+            if tp:
+                out.append(Setup(t, "SHORT", "sfvg", c, sl, *tp, [f"Retested the bearish gap {g.lo:.6g}-{g.hi:.6g}", "Closed below its middle"]))
+                break
+    return out
+
+
+def resolve(cs: list[list[float]], s: Setup, horizon: int = LOOKAHEAD) -> str:
+    """'win' (TP1 before SL), 'loss' (SL first; both in one candle = loss), 'open' (not decided yet) or 'expired'."""
+    end = min(len(cs), s.t + 1 + horizon)
+    for k in range(s.t + 1, end):
+        hi, lo = cs[k][2], cs[k][3]
+        hit_sl = lo <= s.sl if s.side == "LONG" else hi >= s.sl
+        hit_tp = hi >= s.tp1 if s.side == "LONG" else lo <= s.tp1
+        if hit_sl:
+            return "loss"
+        if hit_tp:
+            return "win"
+    return "open" if end == len(cs) and end < s.t + 1 + horizon else "expired"
+
+
+def history(cs: list[list[float]]) -> tuple[list[Struct], list[float], list[tuple[Setup, str]]]:
+    h, l, o, c = [x[2] for x in cs], [x[3] for x in cs], [x[1] for x in cs], [x[4] for x in cs]
+    a = atr_list(h, l, c)
+    st = structures(h, l, o, c, a)
+    ema = ema_list(c, 50)
+    done: list[tuple[Setup, str]] = []
+    last_side: dict[str, int] = {}
+    for t in range(60, len(cs)):
+        for s in detect(cs, st, a, t, ema):
+            if t - last_side.get(s.side, -99) < 6:  # one signal per side every 6 hours per coin
+                continue
+            last_side[s.side] = t
+            done.append((s, resolve(cs, s)))
+    return st, a, done
+
+
+def vwap_today(cs: list[list[float]]) -> float | None:
+    day0 = int(time.time() * 1000) // D * D
+    num = den = 0.0
+    for x in cs:
+        if x[0] >= day0 and len(x) > 5:
+            tp = (x[2] + x[3] + x[4]) / 3
+            num += tp * x[5]
+            den += x[5]
+    return num / den if den else None
+
+
+# ---------------------------------------------------------------- spot movers (daily)
+def mover_stats(ds: list[list[float]]) -> dict:
+    """Past 30-day breakouts on >= 2x volume: how often did price reach +20% (and +50%) within 30 days?"""
+    out = {"n": 0, "hit20": 0, "hit50": 0, "gains": []}
+    for t in range(31, len(ds) - 30):
+        hh = max(x[2] for x in ds[t - 30:t])
+        avg = sum(x[5] for x in ds[t - 20:t]) / 20
+        if ds[t][4] > hh and avg and ds[t][5] >= 2 * avg:
+            entry = ds[t][4]
+            best = max(x[2] for x in ds[t + 1:t + 31]) / entry - 1
+            out["n"] += 1
+            out["hit20"] += best >= 0.20
+            out["hit50"] += best >= 0.50
+            out["gains"].append(best)
+    return out
+
+
+# ---------------------------------------------------------------- service
+class SignalEngine:
+    def __init__(self, rest, symbols_fn, flow_fn=None, whales_fn=None) -> None:  # type: ignore[no-untyped-def]
+        self.rest = rest
+        self.symbols_fn = symbols_fn
+        self.flow_fn = flow_fn or (lambda sym: None)
+        self.whales_fn = whales_fn or (lambda: [])
+        self.h1: dict[str, list[list[float]]] = {}
+        self.d1: dict[str, list[list[float]]] = {}
+        self.hist: dict[str, list[tuple[Setup, str]]] = {}
+        self.struct: dict[str, tuple[list[Struct], list[float]]] = {}
+        self.d1_day: dict[str, int] = {}
+        self.error = ""
+        self.updated = 0
+
+    def top(self, n: int) -> list[str]:
+        syms = self.symbols_fn() or {}
+        ranked = sorted((s for s in syms if s.endswith("USDT")), key=lambda s: -float(getattr(syms[s], "quote_volume_24h", 0) or 0))
+        return ranked[:n]
+
+    async def _klines(self, sym: str, interval: str, limit: int) -> list[list[float]]:
+        rows = await self.rest.get("/api/v3/klines", {"symbol": sym, "interval": interval, "limit": limit}, retries=2)
+        step = H if interval == "1h" else D
+        now = time.time() * 1000
+        return [[int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[7]), float(r[10])]
+                for r in rows if int(r[0]) + step <= now]  # closed candles only: [t, o, h, l, c, quote vol, taker buy quote]
+
+    async def refresh_coin(self, sym: str) -> None:
+        cs = self.h1.get(sym)
+        last_closed = int(time.time() * 1000) // H * H - H
+        if cs and cs[-1][0] >= last_closed:
+            return
+        new = await self._klines(sym, "1h", 3 if cs else 500)
+        if cs:
+            have = {x[0] for x in cs}
+            cs.extend(x for x in new if x[0] not in have)
+            del cs[:-500]
+        else:
+            self.h1[sym] = cs = new
+        st, a, done = history(cs)
+        self.struct[sym] = (st, a)
+        self.hist[sym] = done
+
+    async def refresh_daily(self, sym: str) -> None:
+        today = int(time.time() * 1000) // D
+        if self.d1_day.get(sym) == today:
+            return
+        self.d1[sym] = await self._klines(sym, "1d", 400)
+        self.d1_day[sym] = today
+
+    async def loop(self) -> None:
+        await asyncio.sleep(20)
+        while True:
+            try:
+                for sym in self.top(TOP_COINS):
+                    if getattr(self.rest, "busy_for", lambda: 0)() > 0 and not getattr(self.rest, "mirror", None):
+                        break
+                    await self.refresh_coin(sym)
+                    await asyncio.sleep(1)
+                for sym in self.top(MOVER_COINS):
+                    await self.refresh_daily(sym)
+                    await asyncio.sleep(0 if self.d1_day.get(sym) else 1)
+                self.error = ""
+                self.updated = int(time.time() * 1000)
+            except Exception as e:
+                self.error = f"Price history is not reachable right now ({str(e)[:120]}). Signals update when it is back."
+                log.warning("signals: %s", e)
+            await asyncio.sleep(60)
+
+    # ---------------------------------------------------------------- views
+    def _rate(self, kind: str, sym: str | None) -> dict:
+        def count(rows):
+            w = sum(1 for s, r in rows if s.kind == kind and r == "win")
+            lo = sum(1 for s, r in rows if s.kind == kind and r == "loss")
+            return {"wins": w, "losses": lo, "rate": round(w / (w + lo), 3) if w + lo else None}
+        allrows = [x for v in self.hist.values() for x in v]
+        return {"coin": count(self.hist.get(sym, [])) if sym else None, "all": count(allrows)}
+
+    def _flow(self, sym: str) -> dict:
+        f = self.flow_fn(sym)
+        day0 = int(time.time() * 1000) // D * D
+        wh = [w for w in self.whales_fn() if w.get("symbol") == sym and w.get("time", 0) >= day0]
+        out = {"whale_buys": sum(1 for w in wh if w.get("side") == "BUY"), "whale_sells": sum(1 for w in wh if w.get("side") == "SELL"),
+               "whale_buy_usd": round(sum(w.get("usd", 0) for w in wh if w.get("side") == "BUY")),
+               "whale_sell_usd": round(sum(w.get("usd", 0) for w in wh if w.get("side") == "SELL"))}
+        try:
+            tf = f.flows_compact() if f is not None else {}
+            if "1h" in tf:
+                out.update(hour_bought=round(tf["1h"]["b"]), hour_sold=round(tf["1h"]["s"]))
+        except Exception:
+            pass
+        return out
+
+    def view(self) -> dict:
+        sigs = []
+        now_t = int(time.time() * 1000)
+        for sym, rows in self.hist.items():
+            cs = self.h1.get(sym) or []
+            for s, r in rows:
+                if now_t - cs[s.t][0] > 24 * H:  # signals of the last 24 hours, live or decided
+                    continue
+                last = cs[-1][4]
+                st = "Active" if r == "open" else {"win": "TP1 reached", "loss": "Stopped out", "expired": "Expired"}[r]
+                rate = self._rate(s.kind, sym)
+                vw = vwap_today(cs)
+                reasons = list(s.reasons)
+                if vw:
+                    reasons.append(f"Price {'above' if s.entry >= vw else 'below'} today's fair value (VWAP {vw:.6g})")
+                sigs.append({"symbol": sym, "side": s.side, "kind": s.kind, "setup": SETUP_NAMES[s.kind], "time": cs[s.t][0] + H,
+                             "entry": s.entry, "sl": s.sl, "tp1": s.tp1, "tp2": s.tp2, "rr1": round(abs(s.tp1 - s.entry) / abs(s.entry - s.sl), 2),
+                             "status": st, "price": last, "move": round((last / s.entry - 1) * (1 if s.side == "LONG" else -1), 4),
+                             "reasons": reasons, "winrate": rate, "spot_ok": s.side == "LONG", "flow": self._flow(sym)})
+        sigs.sort(key=lambda x: (x["status"] != "Active", -x["time"]))
+        return {"updated": self.updated, "error": self.error, "lookahead_h": LOOKAHEAD, "coins": len(self.h1), "signals": sigs,
+                "setups": {k: {"name": v, **self._rate(k, None)["all"]} for k, v in SETUP_NAMES.items()}}
+
+    def coin(self, sym: str) -> dict | None:
+        cs = self.h1.get(sym)
+        if not cs:
+            return None
+        st, a = self.struct.get(sym, ([], []))
+        t = len(cs) - 1
+        res, sup = levels_at(st, t, a[t] if a else 0.0)
+        price = cs[-1][4]
+        alive = [s for s in st if s.dead >= len(cs) and t - s.born <= 240]
+        return {"symbol": sym, "candles": cs[-200:], "price": price, "vwap": vwap_today(cs),
+                "resistance": sorted([x for x in res if x > price])[:4], "support": sorted([x for x in sup if x < price], reverse=True)[:4],
+                "zones": [{"kind": s.kind, "lo": s.lo, "hi": s.hi} for s in alive if s.kind in ("DZ", "SZ")][-6:],
+                "gaps": [{"kind": s.kind, "lo": s.lo, "hi": s.hi} for s in alive if s.kind in ("BFVG", "SFVG")][-6:], "flow": self._flow(sym)}
+
+    def movers(self) -> dict:
+        rows = []
+        pooled = {"n": 0, "hit20": 0, "hit50": 0}
+        per = {}
+        for sym, ds in self.d1.items():
+            m = mover_stats(ds)
+            per[sym] = m
+            for k in pooled:
+                pooled[k] += m[k]
+        for sym, ds in self.d1.items():
+            if len(ds) < 40:
+                continue
+            c = ds[-1][4]
+            ch1 = c / ds[-2][4] - 1
+            ch7 = c / ds[-8][4] - 1
+            hh = max(x[2] for x in ds[-31:-1])
+            avg = sum(x[5] for x in ds[-21:-1]) / 20
+            vol_x = ds[-1][5] / avg if avg else 0.0
+            breakout = c > hh and vol_x >= 2
+            m = per[sym]
+            rows.append({"symbol": sym, "price": c, "chg_1d": round(ch1, 4), "chg_7d": round(ch7, 4), "vol_x": round(vol_x, 2),
+                         "breakout": breakout, "near_high": round(c / hh - 1, 4),
+                         "history": {"n": m["n"], "hit20": m["hit20"], "hit50": m["hit50"]}})
+        rows.sort(key=lambda r: (not r["breakout"], -(r["chg_7d"] + r["vol_x"] * 0.02)))
+        return {"updated": self.updated, "error": self.error, "rows": rows[:40], "pooled": pooled,
+                "rule": "A close above the highest high of the last 30 days on at least 2x the normal daily volume."}

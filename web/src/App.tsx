@@ -15,6 +15,8 @@ const BotPage = lazy(() => import("./pages/Bot"));
 const Terms = lazy(() => import("./pages/Terms"));
 const Support = lazy(() => import("./pages/Support"));
 const Strategies = lazy(() => import("./pages/Strategies"));
+const Signals = lazy(() => import("./pages/Signals"));
+import AppBanner from "./components/AppBanner";
 const AppDownload = lazy(() => import("./pages/AppDownload"));
 const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
 const RefundsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.RefundsPage })));
@@ -45,6 +47,7 @@ function PageSkeleton() {
 const ICONS: Record<string, JSX.Element> = {
   today: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" /><circle cx="12" cy="12" r="4" /></svg>,
   scanner: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 18V10M9 18V6M14 18v-5M19 18V8" /></svg>,
+  signals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12h3l3-7 4 14 3-7h5" /></svg>,
   whales: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 13c2-4 6-6 10-6 4 0 7 2 8 5-2 3-5 5-9 5-3 0-5-1-6-2l-3 2 1-4Z" /><circle cx="16" cy="11" r=".8" fill="currentColor" /></svg>,
   metals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M3 17h18l-3-6H6l-3 6ZM7 11l2-4h6l2 4" /></svg>,
   bot: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5" /></svg>,
@@ -53,6 +56,7 @@ const ICONS: Record<string, JSX.Element> = {
 const NAV: [string, string, string][] = [
   ["today", "#/today", "Today"],
   ["scanner", "#/", "Scanner"],
+  ["signals", "#/signals", "Signals"],
   ["whales", "#/whales", "Whales"],
   ["metals", "#/forex", "Forex"],
   ["bot", "#/bot", "AI Bot"],
@@ -167,7 +171,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live order flow scanner", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", strategies: "Strategies on every coin",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signals: "Live signals", strategies: "Strategies on every coin",
   admin: "Owner", owner: "Owner",
 };
 
@@ -182,6 +186,7 @@ const DESCRIPTIONS: Record<string, string> = {
   pricing: "FlowRadar plans: Free, Lite and Pro, paid in USDT, with a free trial.",
   terms: "FlowRadar terms, payments, refunds and privacy policy.",
   privacy: "What FlowRadar keeps about you, and why.",
+  signals: "Live crypto trade signals with entry, stop-loss and targets, the reasons, and how often each setup won before.",
   strategies: "Ten rule-based crypto strategies on every coin: live status, backtests since 2017, equity curves and trade lists.",
   app: "Download the FlowRadar Android app, with its version, size and SHA-256 checksum.",
   refunds: "When FlowRadar refunds a payment, and how to ask.",
@@ -204,7 +209,7 @@ function SiteFooter() {
         </div>
         <nav aria-label="Product">
           <h3>Product</h3>
-          <a href="#/">Scanner</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/account">Trade</a>
+          <a href="#/">Scanner</a><a href="#/signals">Live signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/account">Trade</a>
         </nav>
         <nav aria-label="Plans">
           <h3>Plans</h3>
@@ -269,6 +274,9 @@ export default function App() {
   } else if (parts[0] === "terms") {
     page = <Terms />;
     active = "";
+  } else if (parts[0] === "signals") {
+    page = <Signals />;
+    active = "signals";
   } else if (parts[0] === "strategies") {
     page = <Strategies parts={parts.slice(1)} />;
     active = "strategies";
@@ -320,7 +328,7 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
-          {[...NAV.slice(0, 5), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ...NAV.slice(5)].map(([k, href, label]) => (
+          {[...NAV.slice(0, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
             <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
           ))}
           {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}
@@ -347,6 +355,7 @@ export default function App() {
         ))}
       </nav>
       <Toasts />
+      <AppBanner />
       <Tour />
       <SiteFooter />
     </div>

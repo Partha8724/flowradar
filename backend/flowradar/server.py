@@ -30,6 +30,7 @@ from .positions import PositionTracker
 from .accounts import AccountStore
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
+from .signals import SignalEngine
 from .mt5desk import MT5Desk
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
@@ -195,6 +196,9 @@ class FlowRadar:
             fut.on_liquidation = self.positions.on_liquidation
             fut.pos_compact = self.positions.compact
         self.klines = KlineCache(self.rest)
+        self.signals = SignalEngine(self.rest["spot"], lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
+                                    flow_fn=lambda sym: self.collectors["spot"].flows.get(sym) if "spot" in self.collectors else None,
+                                    whales_fn=lambda: list(self.whales_delayed)) if "spot" in self.rest else None
         self.btc = StrategyHub(self.rest["spot"], Path(self.cfg.bot_data_dir).parent,
                                symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {}) if "spot" in self.rest else None
         self.trader = Trader(
@@ -245,7 +249,7 @@ class FlowRadar:
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
-        ] + ([asyncio.create_task(self.btc.loop())] if self.btc else [])
+        ] + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else [])
 
     async def cleanup(self, app: web.Application) -> None:
         for t in self._tasks:
@@ -945,6 +949,24 @@ class FlowRadar:
             return web.json_response({"ok": False, "paid": False, "retry": True, "error": f"Could not reach the blockchain right now ({e}). Trying again…"})
         return web.json_response({"ok": True, **res})
 
+    # ---------- live signals ----------
+    async def signals_api(self, request: web.Request) -> web.Response:
+        if not self.signals:
+            return web.json_response({"error": "Spot market is off on this server."}, status=503)
+        return web.json_response(self.signals.view(), dumps=dumps)
+
+    async def signals_movers_api(self, request: web.Request) -> web.Response:
+        if not self.signals:
+            return web.json_response({"error": "Spot market is off on this server."}, status=503)
+        return web.json_response(self.signals.movers(), dumps=dumps)
+
+    async def signals_coin_api(self, request: web.Request) -> web.Response:
+        sym = request.match_info["symbol"].upper()
+        d = self.signals.coin(sym) if self.signals else None
+        if d is None:
+            return web.json_response({"error": "No signal data for this coin yet."}, status=404)
+        return web.json_response(d, dumps=dumps)
+
     # ---------- strategies on any coin ----------
     def _strat_symbol(self, request: web.Request) -> str | None:
         sym = str(request.query.get("symbol") or "BTCUSDT").upper()
@@ -1437,6 +1459,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/btc", fr.btc_api)  # older address: same as /api/strats?symbol=BTCUSDT
     app.router.add_get("/api/btc/{key}", fr.btc_detail_api)
     app.router.add_post("/api/btc/{key}/params", fr.btc_params_api)
+    app.router.add_get("/api/signals", fr.signals_api)
+    app.router.add_get("/api/signals/movers", fr.signals_movers_api)
+    app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
     app.router.add_get("/api/strats", fr.btc_api)
     app.router.add_get("/api/strats/board", fr.strats_board_api)
     app.router.add_get("/api/strats/coins", fr.strats_coins_api)
