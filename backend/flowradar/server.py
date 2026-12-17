@@ -29,6 +29,7 @@ from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
 from .accounts import AccountStore
 from .bot import Bot, Runner, demo_trader
+from .btc_strats import BTCStrategies
 from .mt5desk import MT5Desk
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
@@ -194,6 +195,7 @@ class FlowRadar:
             fut.on_liquidation = self.positions.on_liquidation
             fut.pos_compact = self.positions.compact
         self.klines = KlineCache(self.rest)
+        self.btc = BTCStrategies(self.rest["spot"], Path(self.cfg.bot_data_dir).parent) if "spot" in self.rest else None
         self.trader = Trader(
             self.session, self.cfg,
             lambda m: self.collectors[m].symbols if m in self.collectors else {},
@@ -242,7 +244,7 @@ class FlowRadar:
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
-        ]
+        ] + ([asyncio.create_task(self.btc.loop())] if self.btc else [])
 
     async def cleanup(self, app: web.Application) -> None:
         for t in self._tasks:
@@ -942,6 +944,32 @@ class FlowRadar:
             return web.json_response({"ok": False, "paid": False, "retry": True, "error": f"Could not reach the blockchain right now ({e}). Trying again…"})
         return web.json_response({"ok": True, **res})
 
+    # ---------- BTC strategies ----------
+    async def btc_api(self, request: web.Request) -> web.Response:
+        if not self.btc:
+            return web.json_response({"error": "Spot market is off on this server."}, status=503)
+        return web.json_response(self.btc.view(), dumps=dumps)
+
+    async def btc_detail_api(self, request: web.Request) -> web.Response:
+        k = request.match_info["key"]
+        if not self.btc or k not in self.btc.strats:
+            return web.json_response({"error": "Unknown strategy."}, status=404)
+        return web.json_response(self.btc.detail(k), dumps=dumps)
+
+    async def btc_params_api(self, request: web.Request) -> web.Response:
+        """Owner only: change a strategy's settings ({"params": {...}}) or reset them ({"reset": true})."""
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=403)
+        k = request.match_info["key"]
+        if not self.btc or k not in self.btc.strats:
+            return web.json_response({"error": "Unknown strategy."}, status=404)
+        b = await _json(request)
+        try:
+            p = self.btc.set_params(k, None if b.get("reset") else dict(b.get("params") or {}))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({"ok": True, "params": p})
+
     # ---------- MT5 strategy bots ----------
     async def mt5_desk_api(self, request: web.Request) -> web.Response:
         """Bots and their paper results for everyone; the account, positions and log for the owner only."""
@@ -1385,6 +1413,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/clientlog", fr.client_log)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)
     app.router.add_get("/api/mt5/desk", fr.mt5_desk_api)
+    app.router.add_get("/api/btc", fr.btc_api)
+    app.router.add_get("/api/btc/{key}", fr.btc_detail_api)
+    app.router.add_post("/api/btc/{key}/params", fr.btc_params_api)
     app.router.add_post("/api/mt5/stop", fr.mt5_stop_api)
     app.router.add_post("/api/mt5/start", fr.mt5_start_api)
 

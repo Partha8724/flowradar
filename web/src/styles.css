@@ -1249,3 +1249,24 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .badge { display: inline-block; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--hair-2); font-size: 11px; font-weight: 600; color: var(--text-2); }
 .warnbadge { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--hair)); }
 .mt5log ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+
+/* --- BTC strategies --- */
+.stratgrid tr.grouprow td { background: var(--surface-2); color: var(--text-2); font-size: 12.5px; padding-top: 10px; padding-bottom: 10px; }
+.stratgrid tr.holdrow td { border-top: 1px solid var(--hair-2); }
+.stratgrid a { text-decoration: none; color: var(--text); }
+.stratcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.stratcards .card { display: grid; gap: 10px; padding: 18px; }
+.stratnow { font-size: 17px; }
+.stratlv { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
+.stratlv dt { font-size: 12px; color: var(--text-3); }
+.stratlv dd { margin: 4px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stratlv input { width: 110px; }
+.stratstats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin: 0 0 8px; }
+.stratstats > div { padding: 14px 16px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--surface); }
+.stratstats dt { font-size: 12px; color: var(--text-3); }
+.stratstats dd { margin: 6px 0 0; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.eqchart { padding: 14px; }
+.eqplot { height: 340px; }
+.stratset { display: grid; gap: 14px; padding: 18px; }
+.disclaimer { margin-top: 18px; }
+@media (max-width: 980px) { .stratstats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stratcards { grid-template-columns: minmax(0, 1fr); } .eqplot { height: 260px; } }
