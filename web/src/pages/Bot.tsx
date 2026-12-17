@@ -482,6 +482,7 @@ export default function BotPage() {
           <button className={tab === "master" ? "on" : ""} onClick={() => setTab("master")}>Master Trader</button>
           <button className={tab === "arena" ? "on" : ""} onClick={() => setTab("arena")}>Bot Arena</button>
           <button className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>My bot</button>
+          <button onClick={() => (location.hash = "#/strategies")}>Strategies</button>
         </div>
         {note && <div className="softbanner" style={{ margin: "12px 0 0" }}>{note}</div>}
       </div>

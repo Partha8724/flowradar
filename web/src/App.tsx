@@ -340,7 +340,7 @@ export default function App() {
       </main>
       <nav className="tabbar">
         {NAV.map(([k, href, label]) => (
-          <a key={k} className={active === k ? "on" : ""} href={href}>
+          <a key={k} className={active === k || (k === "bot" && active === "strategies") ? "on" : ""} href={href}>
             {ICONS[k]}
             <span>{label}</span>
           </a>

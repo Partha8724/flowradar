@@ -87,6 +87,7 @@ function Board() {
           <p>Ten rule-based strategies, long only, on closed daily and 4-hour candles. The board shows the top coins right now; pick any other coin below.</p>
         </div>
       </div>
+      <p className="small"><a href="#/bot/arena">AI bots tested live</a></p>
       <CoinPicker />
       {b === "error" && <p className="muted">Could not load the board. Try again in a minute.</p>}
       {d?.error && <p className="small warnline">{d.error}</p>}
