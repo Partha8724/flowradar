@@ -29,6 +29,7 @@ from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
 from .accounts import AccountStore
 from .bot import Bot, Runner, demo_trader
+from .mt5desk import MT5Desk
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
@@ -151,6 +152,8 @@ class FlowRadar:
         self.today: dict[str, TodayPoller] = {}
         self._ticks = 0
         self.metals = MetalsState()
+        self.mt5desk = MT5Desk(Path(cfg.bot_data_dir).parent / "mt5desk.json", allow_real=cfg.mt5_allow_real, risk_per_trade=cfg.mt5_risk_per_trade,
+                               commission_bps=cfg.mt5_commission_bps, point_fn=lambda sym: self.metals.get(sym).point)
         self.started = time.time()
         self.universe_error: str | None = None
         self.soft_problem: str | None = None
@@ -638,15 +641,22 @@ class FlowRadar:
         ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4 << 20)
         await ws.prepare(request)
         self.metals.bridge_connected = True
+        self.mt5desk.attach(ws)
         log.info("MT5 bridge connected from %s", request.remote)
         try:
             async for msg in ws:
                 if msg.type == aiohttp.WSMsgType.TEXT:
                     try:
-                        self.metals.handle(loads(msg.data))
+                        m = loads(msg.data)
+                        if m.get("type") in ("rates", "account", "result"):
+                            for job in self.mt5desk.handle(m):  # orders run in the background: the stream keeps flowing
+                                asyncio.create_task(job)
+                        else:
+                            self.metals.handle(m)
                     except Exception:
                         log.exception("bad MT5 message")
         finally:
+            self.mt5desk.detach()
             self.metals.bridge_connected = False
             log.info("MT5 bridge disconnected")
         return ws
@@ -931,6 +941,24 @@ class FlowRadar:
             log.warning("payment check failed: %s", e)
             return web.json_response({"ok": False, "paid": False, "retry": True, "error": f"Could not reach the blockchain right now ({e}). Trying again…"})
         return web.json_response({"ok": True, **res})
+
+    # ---------- MT5 strategy bots ----------
+    async def mt5_desk_api(self, request: web.Request) -> web.Response:
+        """Bots and their paper results for everyone; the account, positions and log for the owner only."""
+        return web.json_response(self.mt5desk.view(owner=self._is_owner(request)), dumps=dumps)
+
+    async def mt5_stop_api(self, request: web.Request) -> web.Response:
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=403)
+        res = await self.mt5desk.stop_all(request.remote or "owner")
+        log.warning("MT5 bots stopped by the owner (%s)", request.remote)
+        return web.json_response({"ok": bool(res.get("ok")), "closed": res.get("closed", 0), "error": res.get("error")})
+
+    async def mt5_start_api(self, request: web.Request) -> web.Response:
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=403)
+        self.mt5desk.start(request.remote or "owner")
+        return web.json_response({"ok": True})
 
     async def billing_issue(self, request: web.Request) -> web.Response:
         """Owner only: give someone a license (paid by UPI / bank / gift)."""
@@ -1356,6 +1384,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/poll", fr.poll_api)
     app.router.add_post("/api/clientlog", fr.client_log)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)
+    app.router.add_get("/api/mt5/desk", fr.mt5_desk_api)
+    app.router.add_post("/api/mt5/stop", fr.mt5_stop_api)
+    app.router.add_post("/api/mt5/start", fr.mt5_start_api)
 
     dist = Path(cfg.web_dist)
     if (dist / "index.html").is_file():

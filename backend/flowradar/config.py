@@ -205,6 +205,11 @@ class Settings:
 
     # --- MT5 bridge ---
     mt5_token: str = field(default_factory=lambda: _env("MT5_BRIDGE_TOKEN", ""))
+    # MT5 strategy bots: orders only reach MT5 when the bridge allows it (MT5_TRADING=demo on a DEMO account).
+    # A real account also needs MT5_ALLOW_REAL=1 here (off by default; FlowRadar never sets it).
+    mt5_allow_real: bool = field(default_factory=lambda: _env("MT5_ALLOW_REAL", "0") == "1")
+    mt5_risk_per_trade: float = field(default_factory=lambda: max(0.0005, min(0.02, float(_env("MT5_RISK_PER_TRADE", "0.005")))))
+    mt5_commission_bps: float = field(default_factory=lambda: float(_env("MT5_COMMISSION_BPS", "0")))
     # MT5 symbol -> Binance futures symbol used for the basis comparison
     mt5_pairs: dict[str, str] = field(default_factory=lambda: {
         k: v for k, v in (p.split(":") for p in _env_list("MT5_PAIRS", "XAUUSD:XAUUSDT,XAGUSD:XAGUSDT"))

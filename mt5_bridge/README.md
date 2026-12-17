@@ -39,6 +39,30 @@ Binance gold/silver order flow and the price difference between them (basis).
 
 To run it automatically at start-up, create a Windows Task Scheduler task that runs `python bridge.py` in this folder.
 
+## Let FlowRadar's bots trade your MT5 DEMO account (optional)
+
+Off by default. Three strategy bots (Trend Follower, Range Breakout, Range Reversion) run on the hourly candles of
+your MT5 symbols. With trading on, their decisions go to MT5 as real orders on your **demo** account.
+
+1. In MT5, open a **demo** account (File > Open an Account) and log in to it.
+2. In `mt5_bridge/.env` set `MT5_TRADING=demo`, then restart the bridge.
+3. Open the Forex page on FlowRadar while logged in as the owner: "Strategy bots on MT5" shows the account,
+   open positions, every order and a **Stop and close all** button.
+
+Safety rules, checked on your PC before every order:
+
+| Rule | Setting |
+|---|---|
+| Trades only a DEMO account | `MT5_TRADING=demo` |
+| Real account: only if YOU set it on the PC **and** on the server | `MT5_TRADING=real` here + `MT5_ALLOW_REAL=1` in the server `.env` |
+| Every order has a stop-loss | always |
+| Risk per trade (share of equity) | `MT5_RISK_PER_TRADE=0.005` (0.5%) in the server `.env` |
+| Biggest order | `MT5_MAX_LOTS=0.10` |
+| Orders per day | `MT5_MAX_ORDERS_DAY=20` |
+| Only FlowRadar's own positions are changed or closed | magic number `MT5_MAGIC=880017` |
+
+Swap and commission are not in the paper results unless you set `MT5_COMMISSION_BPS` in the server `.env`.
+
 ## Troubleshooting
 
 - `MT5 initialize failed` — the terminal is closed, not logged in, or Python is 32-bit. Use 64-bit Python and an open terminal.

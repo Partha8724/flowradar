@@ -21,6 +21,8 @@ from pathlib import Path
 import MetaTrader5 as mt5  # Windows-only package from MetaQuotes
 import websockets
 
+from orders import account_mode_name, lots_for_risk, trading_allowed, valid_stops
+
 log = logging.getLogger("mt5-bridge")
 
 
@@ -50,6 +52,12 @@ MT5_LOGIN = os.environ.get("MT5_LOGIN")
 MT5_PASSWORD = os.environ.get("MT5_PASSWORD")
 MT5_SERVER = os.environ.get("MT5_SERVER")
 POLL_MS = int(os.environ.get("POLL_MS", "100"))
+# ---- trading by FlowRadar's bots (OFF unless you change it) ----
+MT5_TRADING = os.environ.get("MT5_TRADING", "off")  # off | demo | real
+MT5_MAX_LOTS = float(os.environ.get("MT5_MAX_LOTS", "0.10"))
+MT5_MAX_ORDERS_DAY = int(os.environ.get("MT5_MAX_ORDERS_DAY", "20"))
+MAGIC = int(os.environ.get("MT5_MAGIC", "880017"))  # marks FlowRadar's own positions
+RATES_BARS = 400  # closed hourly candles sent at start-up
 BOOK_EVERY_MS = int(os.environ.get("BOOK_EVERY_MS", "500"))
 
 
@@ -99,6 +107,125 @@ def symbol_info_items(mapping: dict[str, str]) -> list[dict]:
     return items
 
 
+def account_view() -> dict:
+    a = mt5.account_info()
+    if a is None:
+        return {}
+    ok, why = trading_allowed(MT5_TRADING, a.trade_mode)
+    poss = [p for p in (mt5.positions_get() or []) if p.magic == MAGIC]
+    return {"login": a.login, "server": a.server, "company": a.company, "mode": account_mode_name(a.trade_mode),
+            "currency": a.currency, "balance": a.balance, "equity": a.equity, "margin_free": a.margin_free, "leverage": a.leverage,
+            "trade_allowed": bool(a.trade_allowed) and ok, "trading": MT5_TRADING, "why": why,
+            "positions": [{"ticket": p.ticket, "symbol": p.symbol, "side": "BUY" if p.type == 0 else "SELL", "volume": p.volume,
+                           "open": p.price_open, "sl": p.sl, "tp": p.tp, "profit": p.profit, "comment": p.comment, "time": p.time} for p in poss]}
+
+
+def closed_rates(broker: str, n: int) -> list[list[float]]:
+    """The last n CLOSED hourly candles (position 1 skips the candle still forming)."""
+    r = mt5.copy_rates_from_pos(broker, mt5.TIMEFRAME_H1, 1, n)
+    if r is None:
+        return []
+    return [[int(x["time"]) * 1000, float(x["open"]), float(x["high"]), float(x["low"]), float(x["close"]), float(x["tick_volume"]), float(x["spread"])] for x in r]
+
+
+ORDERS_TODAY = {"day": "", "n": 0}
+
+
+def filling_for(info) -> int:  # type: ignore[no-untyped-def]
+    fm = int(getattr(info, "filling_mode", 0))
+    if fm & 1:
+        return mt5.ORDER_FILLING_FOK
+    if fm & 2:
+        return mt5.ORDER_FILLING_IOC
+    return mt5.ORDER_FILLING_RETURN
+
+
+def run_command(cmd: dict, mapping: dict[str, str]) -> dict:
+    """Execute one command from FlowRadar. Every safety rule is checked here, on your PC."""
+    out = {"type": "result", "id": cmd.get("id"), "ok": False}
+    a = mt5.account_info()
+    if a is None:
+        return {**out, "error": "MT5 is not connected."}
+    allowed, why = trading_allowed(MT5_TRADING, a.trade_mode)
+    if not allowed and cmd.get("cmd") != "close_all":
+        return {**out, "error": why}
+    kind = cmd.get("cmd")
+    if kind == "order":
+        day = time.strftime("%Y-%m-%d")
+        if ORDERS_TODAY["day"] != day:
+            ORDERS_TODAY.update(day=day, n=0)
+        if ORDERS_TODAY["n"] >= MT5_MAX_ORDERS_DAY:
+            return {**out, "error": f"Daily cap of {MT5_MAX_ORDERS_DAY} orders reached (MT5_MAX_ORDERS_DAY)."}
+        broker = mapping.get(str(cmd.get("symbol")))
+        info = mt5.symbol_info(broker) if broker else None
+        tick = mt5.symbol_info_tick(broker) if broker else None
+        if not info or not tick:
+            return {**out, "error": f"{cmd.get('symbol')} is not available on this account."}
+        side = cmd.get("side")
+        price = tick.ask if side == "BUY" else tick.bid
+        sl, tp = float(cmd.get("sl") or 0), float(cmd.get("tp") or 0) or None
+        bad = valid_stops(side, price, sl, tp)
+        if bad:
+            return {**out, "error": bad}
+        lots = lots_for_risk(float(cmd.get("risk_money") or 0), price, sl, info.trade_tick_size, info.trade_tick_value,
+                             info.volume_min, info.volume_max, info.volume_step, MT5_MAX_LOTS)
+        if lots <= 0:
+            return {**out, "error": "The smallest lot would risk too much for this stop - order skipped."}
+        req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": broker, "volume": lots, "type": mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL,
+               "price": price, "sl": round(sl, info.digits), "deviation": 20, "magic": MAGIC, "comment": str(cmd.get("comment", "FlowRadar"))[:30],
+               "type_time": mt5.ORDER_TIME_GTC, "type_filling": filling_for(info)}
+        if tp:
+            req["tp"] = round(tp, info.digits)
+        r = mt5.order_send(req)
+        if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
+            return {**out, "error": f"MT5 refused the order: {getattr(r, 'comment', mt5.last_error())} ({getattr(r, 'retcode', '?')})"}
+        ORDERS_TODAY["n"] += 1
+        return {**out, "ok": True, "ticket": r.order, "price": r.price, "volume": r.volume}
+    if kind in ("modify", "close"):
+        pos = next((p for p in (mt5.positions_get(ticket=int(cmd.get("ticket") or 0)) or []) if p.magic == MAGIC), None)
+        if pos is None:
+            return {**out, "error": "No FlowRadar position with that ticket (it may have hit its stop or target)."}
+        if kind == "modify":
+            r = mt5.order_send({"action": mt5.TRADE_ACTION_SLTP, "position": pos.ticket, "symbol": pos.symbol,
+                                "sl": float(cmd.get("sl") or pos.sl), "tp": float(cmd.get("tp") or pos.tp), "magic": MAGIC})
+        else:
+            r = close_position(pos)
+        ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+        return {**out, "ok": ok, "ticket": pos.ticket, "error": "" if ok else f"MT5: {getattr(r, 'comment', mt5.last_error())}"}
+    if kind == "close_all":
+        n = 0
+        for pos in [p for p in (mt5.positions_get() or []) if p.magic == MAGIC]:
+            r = close_position(pos)
+            n += int(r is not None and r.retcode == mt5.TRADE_RETCODE_DONE)
+        return {**out, "ok": True, "closed": n}
+    return {**out, "error": f"Unknown command {kind}"}
+
+
+def close_position(pos):  # type: ignore[no-untyped-def]
+    tick = mt5.symbol_info_tick(pos.symbol)
+    info = mt5.symbol_info(pos.symbol)
+    sell = pos.type == 0
+    return mt5.order_send({"action": mt5.TRADE_ACTION_DEAL, "position": pos.ticket, "symbol": pos.symbol, "volume": pos.volume,
+                           "type": mt5.ORDER_TYPE_SELL if sell else mt5.ORDER_TYPE_BUY, "price": tick.bid if sell else tick.ask,
+                           "deviation": 20, "magic": MAGIC, "comment": "FlowRadar close", "type_time": mt5.ORDER_TIME_GTC,
+                           "type_filling": filling_for(info)})
+
+
+async def listen(ws, mapping: dict[str, str]) -> None:  # type: ignore[no-untyped-def]
+    """Commands from FlowRadar (orders, stop moves, closes). Each one gets a result back."""
+    async for raw in ws:
+        try:
+            cmd = json.loads(raw)
+        except ValueError:
+            continue
+        if cmd.get("type") != "command":
+            continue
+        res = run_command(cmd, mapping)
+        log.info("command %s %s -> %s", cmd.get("cmd"), cmd.get("symbol", cmd.get("ticket", "")), "ok" if res.get("ok") else res.get("error"))
+        await ws.send(json.dumps(res))
+        await ws.send(json.dumps({"type": "account", **account_view()}))
+
+
 async def run() -> None:
     init_mt5()
     mapping: dict[str, str] = {}
@@ -134,9 +261,25 @@ async def run() -> None:
                     "type": "hello", "broker": acc.company if acc else "", "server": acc.server if acc else "",
                     "terminal": "MT5", "symbols": mapping,
                 }))
+                await ws.send(json.dumps({"type": "account", **account_view()}))
+                for canon, broker in mapping.items():  # history for the strategy bots
+                    await ws.send(json.dumps({"type": "rates", "symbol": canon, "tf": "1h", "bars": closed_rates(broker, RATES_BARS)}))
+                last_bar = {c: (closed_rates(b, 1) or [[0]])[-1][0] for c, b in mapping.items()}
+                listener = asyncio.create_task(listen(ws, mapping))
                 last_book = 0.0
                 last_info = 0.0
+                last_acc = time.time()
                 while True:
+                    if listener.done():
+                        listener.result()  # re-raise a lost connection
+                    if time.time() - last_acc >= 10:
+                        last_acc = time.time()
+                        await ws.send(json.dumps({"type": "account", **account_view()}))
+                        for canon, broker in mapping.items():  # a new hourly candle closed?
+                            bars = closed_rates(broker, 3)
+                            if bars and bars[-1][0] > last_bar.get(canon, 0):
+                                last_bar[canon] = bars[-1][0]
+                                await ws.send(json.dumps({"type": "rates", "symbol": canon, "tf": "1h", "bars": bars}))
                     if time.time() - last_info >= INFO_EVERY_SEC:
                         last_info = time.time()
                         await ws.send(json.dumps({"type": "info", "items": symbol_info_items(mapping)}))

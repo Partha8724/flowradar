@@ -8,6 +8,7 @@ import type { MT5View, MetalsPair, Pressure, WindowKey } from "../types";
 import DataState from "../components/DataState";
 import { tok } from "../theme";
 import { ForexPreview } from "../components/FreePreview";
+import MT5Bots from "../components/MT5Bots";
 
 const NAMES: Record<string, string> = { XAUUSD: "Gold", XAGUSD: "Silver" };
 
@@ -197,6 +198,7 @@ export default function Metals() {
           <h2 className="sectionh">Gold & Silver — broker price vs real exchange order flow</h2>
           {metals.pairs.length ? metals.pairs.map((p) => <PairCard key={p.mt5} pair={p} mt={metals.symbols[p.mt5]} owner={owner} />)
             : <div className="empty">Gold and silver data is offline right now.</div>}
+          <MT5Bots owner={owner} />
         </>
       )}
       <p className="muted small explain">
