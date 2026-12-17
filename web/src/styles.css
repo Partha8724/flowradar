@@ -319,12 +319,13 @@ table.grid.mini td, table.grid.mini th { padding: 7px 8px; font-size: 12px; }
 .catrow td { background: color-mix(in srgb, var(--paper) 2%, transparent); color: var(--text-3); font-size: 11px; letter-spacing: 0; text-align: left !important; cursor: default; font-weight: 600; }
 
 /* value change flash */
-.flash-up { animation: flashup 0.9s var(--ease); }
-.flash-down { animation: flashdown 0.9s var(--ease); }
+/* stepped, not smooth: a colour fade repaints dozens of times per change; steps repaint a few times (live data flashes a lot) */
+.flash-up { animation: flashup 0.9s steps(3, end); }
+.flash-down { animation: flashdown 0.9s steps(3, end); }
 @keyframes flashup { 0% { background: color-mix(in srgb, var(--up) 16%, transparent); } 100% { background: transparent; } }
 @keyframes flashdown { 0% { background: color-mix(in srgb, var(--down) 16%, transparent); } 100% { background: transparent; } }
-.tflash-up { animation: tup 0.6s ease-out; }
-.tflash-down { animation: tdown 0.6s ease-out; }
+.tflash-up { animation: tup 0.6s steps(1, end); }
+.tflash-down { animation: tdown 0.6s steps(1, end); }
 @keyframes tup { 0% { color: var(--tone-6ee7b0); } }
 @keyframes tdown { 0% { color: var(--tone-ff8f9c); } }
 
@@ -863,8 +864,9 @@ button.primary.buybtn, button.primary.sellbtn { border-radius: 999px; }
 
 /* --- brand mark --- */
 .brand { gap: 10px; font-size: 16px; font-weight: 700; letter-spacing: -0.025em; }
-.radarmark { display: block; flex: none; }
-.radarmark.spin .beam { transform-box: view-box; transform-origin: 32px 32px; animation: sweep 4s linear infinite; }
+.radarmark { display: block; flex: none; position: relative; }
+.radarmark > svg { position: absolute; inset: 0; display: block; }
+.radarmark.spin .beam { transform-origin: 50% 50%; will-change: transform; animation: sweep 4s linear infinite; }
 @keyframes sweep { to { transform: rotate(360deg); } }
 
 /* --- home hero with the live money radar --- */
@@ -1108,7 +1110,8 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 }
 
 /* sections rise and lay flat as they scroll into view (browsers with scroll timelines; everyone else sees them flat) */
-@media (prefers-reduced-motion: no-preference) {
+/* desktop with a mouse only: on phones these scroll effects cost more than they add */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) and (min-width: 900px) {
   @supports (animation-timeline: view()) {
     .depth {
       transform-origin: 50% 100%;

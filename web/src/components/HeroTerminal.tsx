@@ -167,7 +167,8 @@ function MiniCandles({ market, symbol, last }: { market: Market; symbol: string;
           const d: Candle[] = j.candles.map(([t, o, h, l, cl, v, b]) => ({ t, o, h, l, c: cl, v, b }));
           c.setData(d.map((x) => ({ time: x.t as UTCTimestamp, open: x.o, high: x.h, low: x.l, close: x.c })));
           total.setData(d.map((x) => ({ time: x.t as UTCTimestamp, value: x.v })));
-          bought.setData(d.map((x) => ({ time: x.t as UTCTimestamp, value: x.b })));
+          bought.setData(d.map((x) => ({ time: x.t as UTCTimestamp, value: Math.max(x.b, 0) }))); // -1 = split unknown (backup history)
+          total.applyOptions({ color: d.some((x) => x.b < 0) ? tokA("text", 0.22) : tokA("down", 0.42) });
           if (series.current) series.current.tail = d[d.length - 1] ?? null;
           chart?.timeScale().fitContent();
           setState(d.length ? "ok" : "error");
@@ -187,14 +188,25 @@ function MiniCandles({ market, symbol, last }: { market: Market; symbol: string;
     };
   }, [market, symbol]);
 
-  // move the newest candle with the live price between minute refreshes
+  // move the newest candle with the live price between minute refreshes; redraw at most once a second
+  // (prices arrive several times a second, and each chart redraw costs the phone's main thread)
+  const lastDraw = useRef(0);
+  const pending = useRef<number | null>(null);
   useEffect(() => {
     const s = series.current;
     if (!s?.tail || !last) return;
     const t = s.tail;
     t.c = last; t.h = Math.max(t.h, last); t.l = Math.min(t.l, last);
-    s.c.update({ time: t.t as UTCTimestamp, open: t.o, high: t.h, low: t.l, close: t.c });
+    const draw = () => {
+      pending.current = null;
+      lastDraw.current = performance.now();
+      s.c.update({ time: t.t as UTCTimestamp, open: t.o, high: t.h, low: t.l, close: t.c });
+    };
+    const wait = 1000 - (performance.now() - lastDraw.current);
+    if (wait <= 0) draw();
+    else if (pending.current === null) pending.current = window.setTimeout(draw, wait);
   }, [last]);
+  useEffect(() => () => { if (pending.current !== null) window.clearTimeout(pending.current); }, []);
 
   return (
     <div className="termcanvas">
