@@ -795,7 +795,7 @@ class Runner:
                 self.lev_set.add(sym)
             req = {"market": m, "symbol": sym, "side": "BUY" if side == "LONG" else "SELL", "usd": usd}
             if maker and limit > 0:
-                req.update({"type": "LIMIT", "price": limit, "post_only": True})
+                req.update({"type": "LIMIT", "price": limit, "post_only": True, "at_touch": True})
             else:
                 req["type"] = "MARKET"
             res = await self.trader.place(req)
@@ -807,7 +807,8 @@ class Runner:
         if req["type"] == "LIMIT":
             # wait for the maker order to fill (checked every step, cancelled after BOT_MAKER_WAIT_SEC)
             self.pending[k] = {"id": order.get("orderId"), "side": side, "placed": now, "p": p, "x": x, "reasons": reasons,
-                               "tp": tp, "sl": sl, "hold": hold, "strategy": strategy, "usd": usd, "limit": limit,
+                               "tp": tp, "sl": sl, "hold": hold, "strategy": strategy, "usd": usd,
+                               "limit": float((res.get("sent") or {}).get("price") or limit),  # the price actually sent
                                "trail": trail, "tier": tier, "market": m}
             return
         self._record_open(k, side, now, order, res.get("sent") or {}, f.last_price, p, x, reasons, tp, sl, hold, strategy, usd, False,

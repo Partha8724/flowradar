@@ -77,6 +77,18 @@ class BinanceAccount:
             j = await r.json(content_type=None)
             self.offset_ms = int(j["serverTime"]) - int(time.time() * 1000)
 
+    async def public(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        """Unsigned GET on the SAME Binance server the orders go to (demo or real), e.g. its order book or rules."""
+        try:
+            async with self.session.get(self.base + path, params=params, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                data = await r.json(content_type=None)
+                if r.status >= 400 or (isinstance(data, dict) and isinstance(data.get("code"), int) and data["code"] < 0):
+                    raise TradeError(f"Binance {data.get('code') if isinstance(data, dict) else r.status}: "
+                                     f"{data.get('msg', '') if isinstance(data, dict) else ''}".strip())
+                return data
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            raise TradeError(f"Could not reach Binance: {e}") from e
+
     async def request(self, method: str, path: str, params: dict[str, Any] | None = None) -> Any:
         if not self.key or not self.secret:
             raise TradeError(f"No Binance API key set for {self.market}. Add it to the server's .env file.")
@@ -209,11 +221,16 @@ class Trader:
         reduce_only = bool(req.get("reduce_only")) and market == "futures"
         if notional > self.cfg.max_order_usd + 1e-9 and not reduce_only:
             raise TradeError(f"Order value ${notional:,.2f} is above your limit of ${self.cfg.max_order_usd:,.2f} (MAX_ORDER_USD).")
+        if info.step_size <= 0 or info.tick_size <= 0:
+            await self.load_rules(market, symbol, info)  # coin list came from the live stream: fetch the rules now
         if info.min_notional and notional < info.min_notional:
             raise TradeError(f"Order value ${notional:,.2f} is below Binance's minimum ${info.min_notional:,.2f} for {symbol}.")
-
-        if info.step_size <= 0 or (otype == "LIMIT" and info.tick_size <= 0):
-            raise TradeError(f"Binance's size/price rules for {symbol} aren't loaded yet - try again in a minute.")
+        if otype == "LIMIT" and req.get("post_only") and req.get("at_touch"):
+            # the bot's maker order: join the best price of the server the order goes to (a demo account's prices
+            # differ from the live market's) - a buy at its best bid, a sell at its best ask, so it never crosses
+            bid, ask = await self.best_bid_ask(market, symbol)
+            limit_price = bid if side == "BUY" else ask
+            ref_price = limit_price
         params: dict[str, Any] = {"symbol": symbol, "side": side, "type": otype,
                                   "newClientOrderId": f"fr_{int(time.time() * 1000)}"}
         step = (info.market_step or info.step_size) if otype == "MARKET" else info.step_size
@@ -247,12 +264,50 @@ class Trader:
         path = "/api/v3/order" if market == "spot" else "/fapi/v1/order"
         entry = {"action": "order", "mode": self.cfg.trading_mode, "market": market, "params": params, "est_usd": round(notional, 2)}
         try:
-            res = await self.accounts[market].request("POST", path, params)
+            try:
+                res = await self.accounts[market].request("POST", path, params)
+            except TradeError as e:
+                # the book moved between reading it and sending: re-price one tick behind the fresh best price, once
+                if not (req.get("at_touch") and ("-5022" in str(e) or "-2010" in str(e))):
+                    raise
+                bid, ask = await self.best_bid_ask(market, symbol)
+                px = bid - info.tick_size if side == "BUY" else ask + info.tick_size
+                if px <= 0:
+                    raise
+                params = {**params, "price": floor_step(px, info.tick_size), "newClientOrderId": f"fr_{int(time.time() * 1000)}r"}
+                entry["params"] = params
+                res = await self.accounts[market].request("POST", path, params)
         except TradeError as e:
             self._log({**entry, "ok": False, "error": str(e)})
             raise
         self._log({**entry, "ok": True, "result": res})
         return {"ok": True, "order": res, "sent": params, "mode": self.cfg.trading_mode}
+
+    async def best_bid_ask(self, market: str, symbol: str) -> tuple[float, float]:
+        """Best bid and ask on the server the orders go to."""
+        path = "/api/v3/ticker/bookTicker" if market == "spot" else "/fapi/v1/ticker/bookTicker"
+        j = await self.accounts[market].public(path, {"symbol": symbol})
+        bid, ask = float(j.get("bidPrice") or 0), float(j.get("askPrice") or 0)
+        if bid <= 0 or ask <= 0:
+            raise TradeError(f"No order book for {symbol} on Binance right now - try again shortly.")
+        return bid, ask
+
+    async def load_rules(self, market: str, symbol: str, info: SymbolInfo) -> None:
+        """Fetch a coin's size/price rules (LOT_SIZE, PRICE_FILTER, min notional) when they were not loaded at start-up."""
+        from .universe import _lot_filters, _tick_size
+        path = "/api/v3/exchangeInfo" if market == "spot" else "/fapi/v1/exchangeInfo"
+        try:
+            j = await self.accounts[market].public(path, {"symbol": symbol} if market == "spot" else None)
+        except TradeError as e:
+            raise TradeError(f"Could not load Binance's size/price rules for {symbol}: {e}") from e
+        m = next((x for x in j.get("symbols", []) if x.get("symbol") == symbol), None)
+        if m is None:
+            raise TradeError(f"{symbol} is not tradable on this Binance {market} account.")
+        info.tick_size = _tick_size(m)
+        for k, v in _lot_filters(m).items():
+            setattr(info, k, v)
+        if info.step_size <= 0 or info.tick_size <= 0:
+            raise TradeError(f"Binance gave no size/price rules for {symbol}.")
 
     async def cancel(self, market: str, symbol: str, order_id: int) -> dict:
         self._need()
