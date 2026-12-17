@@ -345,7 +345,7 @@ class StrategyHub:
             if len(rows) < 1000 or last + 1 <= t:  # the end, or a source that ignores startTime: stop, never loop
                 break
             t = last + 1
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(1.0)  # history downloads go slowly: the server's address is shared with other apps
         return out
 
     def _load_candles(self, c: Coin) -> None:
@@ -424,8 +424,12 @@ class StrategyHub:
         while True:
             want = list(dict.fromkeys(self.board_symbols() + [s for s, c in self.coins.items() if time.time() - c.used < KEEP_IN_MEMORY_SEC]))
             for sym in want or ["BTCUSDT"]:
+                busy = getattr(self.rest, "busy_for", lambda *a: 0)()
+                if busy > 0 and not getattr(self.rest, "mirror", None):
+                    self.error = f"Binance asked this server to wait {int(busy // 60) + 1} more minutes. Results update after that."
+                    break
                 await self.ensure(sym, touch=False)
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(3)
             for c in self.coins.values():  # free memory of coins nobody is looking at
                 if c.candles is not None and time.time() - c.used > KEEP_IN_MEMORY_SEC and not c.lock.locked():
                     c.candles = None
