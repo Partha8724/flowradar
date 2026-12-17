@@ -11,9 +11,9 @@ interface Signal { time: number; kind: "BUY" | "SELL"; reason: string; price: nu
 interface Status { in_trade: boolean; last_close: number | null; last_time: number | null; entry_time?: number; entry_price?: number; profit?: number;
   take_profit?: number; stop_loss?: number; locked?: boolean; lock_pct?: number; stop_level?: number; channel_exit?: number | null; latest_signal: Signal | null }
 interface Strat { key: string; name: string; group: string; tf: "1d" | "4h"; type: string; type_name: string; params: Record<string, number>; stats: Stats | null; status: Status | null }
-interface View { symbol: string; error: string; updated: number; data: Record<string, { candles: number; from: number | null; to: number | null }>; strategies: Strat[] }
+interface View { symbol: string; loading?: boolean; error: string; updated: number; data: Record<string, { candles: number; from: number | null; to: number | null }>; strategies: Strat[] }
 interface Trade { entry_time: number; entry_price: number; exit_time: number; exit_price: number; profit: number; reason: string }
-interface Detail extends Strat { ranges: Record<string, [number, number]>; defaults: Record<string, number>; equity: [number, number][]; hold: [number, number][]; trades: Trade[]; error: string }
+interface Detail extends Strat { loading?: boolean; ranges: Record<string, [number, number]>; defaults: Record<string, number>; equity: [number, number][]; hold: [number, number][]; trades: Trade[]; error: string }
 
 const GROUPS = ["High win rate", "Balanced", "Big profit"];
 const DISCLAIMER = "Backtest results, not financial advice. Past results do not guarantee future profit.";
@@ -31,36 +31,135 @@ function StatusText({ s, tf }: { s: Status | null; tf: string }) {
 
 function SignalText({ sig, tf }: { sig: Signal | null; tf: string }) {
   if (!sig) return <span className="muted">No signal yet</span>;
-  return <span><b className={sig.kind === "BUY" ? "up" : "down"}>{sig.kind === "BUY" ? "Buy" : sig.reason}</b> at {price(sig.price)}, {when(sig.time, tf)}</span>;
+  const cls = sig.kind === "BUY" || sig.reason === "Take profit" ? "up" : sig.reason === "Stop loss" ? "down" : "";
+  return <span><b className={cls}>{sig.kind === "BUY" ? "Buy" : sig.reason}</b> at {price(sig.price)}, {when(sig.time, tf)}</span>;
 }
 
-/** #/strategies: all 10 side by side. #/strategies/<key>: one strategy. */
-export default function Strategies({ id }: { id?: string }) {
-  return id ? <StrategyPage id={id} /> : <Compare />;
+/** #/strategies: signals board of the top coins. #/strategies/<COIN>: all 10 on one coin. #/strategies/<COIN>/<key>: one strategy.
+ *  (#/strategies/b7 still works and means BTC.) */
+export default function Strategies({ parts }: { parts: string[] }) {
+  const [a, b] = parts;
+  if (a && /^b\d+$/.test(a)) return <StrategyPage id={a} symbol="BTCUSDT" />;
+  if (a && b) return <StrategyPage id={b} symbol={a.toUpperCase()} />;
+  if (a) return <Compare symbol={a.toUpperCase()} />;
+  return <Board />;
 }
 
-function Compare() {
-  const [v, setV] = useState<View | null | "error">(null);
+const base = (sym: string) => sym.replace(/USDT$/, "");
+
+function CoinPicker({ current }: { current?: string }) {
+  const [coins, setCoins] = useState<{ symbol: string; base: string }[]>([]);
+  const [q, setQ] = useState("");
+  useEffect(() => { apiGet<{ coins: { symbol: string; base: string }[] }>("/api/strats/coins").then((j) => setCoins(j.coins)).catch(() => undefined); }, []);
+  const go = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const v = q.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!v) return;
+    location.hash = `#/strategies/${v.endsWith("USDT") ? v : v + "USDT"}`;
+  };
+  return (
+    <form className="coinpick" onSubmit={go}>
+      <label className="small muted" htmlFor="coinq">Any coin</label>
+      <input id="coinq" list="coinlist" placeholder={current ? base(current) : "ETH, SOL, DOGE…"} value={q} onChange={(e) => setQ(e.target.value)} />
+      <datalist id="coinlist">{coins.map((c) => <option key={c.symbol} value={c.base || base(c.symbol)} />)}</datalist>
+      <button type="submit">Show strategies</button>
+    </form>
+  );
+}
+
+interface BoardCell { in_trade: boolean; profit?: number; signal: Signal | null; win_rate: number | null; became: number | null; trades: number }
+interface BoardView { strategies: { key: string; name: string; group: string; tf: string }[]; coins: { symbol: string; loading: boolean; cells?: Record<string, BoardCell> }[]; error: string }
+
+function Board() {
+  const [b, setB] = useState<BoardView | null | "error">(null);
   useEffect(() => {
-    const load = () => apiGet<View>("/api/btc").then(setV).catch(() => setV((x) => (x && x !== "error" ? x : "error")));
+    const load = () => apiGet<BoardView>("/api/strats/board").then(setB).catch(() => setB((x) => (x && x !== "error" ? x : "error")));
     load();
-    const iv = window.setInterval(load, 60_000);
+    const iv = window.setInterval(load, 30_000);
     return () => window.clearInterval(iv);
   }, []);
+  const d = b && b !== "error" ? b : null;
+  return (
+    <div className="page strategies">
+      <div className="pagehead">
+        <div>
+          <h1>Strategies on every coin</h1>
+          <p>Ten rule-based strategies, long only, on closed daily and 4-hour candles. The board shows the top coins right now; pick any other coin below.</p>
+        </div>
+      </div>
+      <CoinPicker />
+      {b === "error" && <p className="muted">Could not load the board. Try again in a minute.</p>}
+      {d?.error && <p className="small warnline">{d.error}</p>}
+      <div className="tablewrap">
+        <table className="grid boardgrid">
+          <thead>
+            <tr>
+              <th className="left">Coin</th>
+              {(d?.strategies ?? []).map((s, i) => <th key={s.key} title={`${s.name} (${s.group}, ${s.tf === "4h" ? "4-hour" : "daily"})`}>{i + 1}</th>)}
+              <th>In trade</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!d && Array.from({ length: 8 }, (_, i) => <tr key={i}><td colSpan={12}><div className="skel" style={{ height: 20 }} /></td></tr>)}
+            {d?.coins.map((c) => {
+              const n = c.cells ? Object.values(c.cells).filter((x) => x.in_trade).length : 0;
+              return (
+                <tr key={c.symbol} onClick={() => (location.hash = `#/strategies/${c.symbol}`)}>
+                  <td className="left"><a href={`#/strategies/${c.symbol}`}><b>{base(c.symbol)}</b></a></td>
+                  {d.strategies.map((s) => {
+                    const x = c.cells?.[s.key];
+                    if (c.loading || !x) return <td key={s.key} className="num muted small">{c.loading ? "…" : "—"}</td>;
+                    const tip = `${s.name}: ${x.in_trade ? `in trade ${pc(x.profit)}` : "flat"}. Backtest: ${x.trades} trades, ${x.win_rate === null ? "—" : Math.round(x.win_rate * 100) + "% wins"}, $1 became ${money(x.became)}`;
+                    return <td key={s.key} className={`num small ${x.in_trade ? ((x.profit ?? 0) >= 0 ? "up" : "down") : "muted"}`} title={tip}>{x.in_trade ? pc(x.profit) : "Flat"}</td>;
+                  })}
+                  <td className="num"><b>{c.loading ? "…" : `${n} of 10`}</b></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {d && (
+        <ol className="stratkey small">
+          {d.strategies.map((s) => <li key={s.key}>{s.name} <span className="muted">({s.group}, {s.tf === "4h" ? "4H" : "1D"})</span></li>)}
+        </ol>
+      )}
+      <p className="small muted">Each cell: in a trade (with its profit so far) or flat. Hover a cell for the backtest. Costs: 0.1% fee + 0.05% slippage on every buy and sell.</p>
+      <p className="small muted disclaimer">{DISCLAIMER}</p>
+    </div>
+  );
+}
+
+function Compare({ symbol }: { symbol: string }) {
+  const [v, setV] = useState<View | null | "error">(null);
+  useEffect(() => {
+    setV(null);
+    let iv = 0;
+    const load = () => apiGet<View & { loading?: boolean }>(`/api/strats?symbol=${symbol}`).then((j) => {
+      setV(j);
+      window.clearInterval(iv);
+      iv = window.setInterval(load, j.loading ? 3000 : 60_000);  // poll fast while the history downloads
+    }).catch(() => setV((x) => (x && x !== "error" ? x : "error")));
+    load();
+    return () => window.clearInterval(iv);
+  }, [symbol]);
   const d = v && v !== "error" ? v : null;
   const hold = d?.strategies.find((s) => s.tf === "1d" && s.stats)?.stats;
   return (
     <div className="page strategies">
       <div className="pagehead">
         <div>
-          <h1>BTC strategies</h1>
-          <p>Ten rule-based Bitcoin strategies, long only, on closed {d ? "daily and 4-hour" : ""} candles, with their live status and full backtest.</p>
+          <h1>{base(symbol)} strategies</h1>
+          <p>All ten strategies on {base(symbol)}/USDT, long only, on closed daily and 4-hour candles, with their live status and full backtest.</p>
         </div>
       </div>
-      {v === "error" && <p className="muted">Could not load the strategies. Try again in a minute.</p>}
+      <p className="small"><a href="#/strategies">Signals board, all top coins</a></p>
+      <CoinPicker current={symbol} />
+      {v === "error" && <p className="muted">Could not load {base(symbol)}. Check the coin name, or try again in a minute.</p>}
+      {d?.loading && !d.error && <p className="small warnline">Downloading {base(symbol)} price history since 2017 and running the backtests. This takes a few seconds the first time.</p>}
       {d?.error && <p className="small warnline">{d.error}</p>}
       {d && (
-        <p className="small muted">BTCUSDT from Binance. Daily: {d.data["1d"].candles} candles from {day(d.data["1d"].from)}; 4-hour: {d.data["4h"].candles} candles. Costs in every backtest: 0.1% fee + 0.05% slippage on each buy and sell.</p>
+        d.data["1d"] && <p className="small muted">{symbol} from Binance. Daily: {d.data["1d"].candles} candles from {day(d.data["1d"].from)}; 4-hour: {d.data["4h"]?.candles ?? 0} candles. Costs in every backtest: 0.1% fee + 0.05% slippage on each buy and sell. Coins with a short history have fewer (or no) trades: the 200-candle averages need 200 candles first.</p>
       )}
       <div className="tablewrap">
         <table className="grid stratgrid">
@@ -70,8 +169,8 @@ function Compare() {
             {d && GROUPS.map((g) => [
               <tr key={g} className="grouprow"><td colSpan={8} className="left"><b>{g}</b></td></tr>,
               ...d.strategies.filter((s) => s.group === g).map((s) => (
-                <tr key={s.key} onClick={() => (location.hash = `#/strategies/${s.key}`)}>
-                  <td className="left"><a href={`#/strategies/${s.key}`}><b>{s.name}</b></a><span className="muted small"> {s.tf === "4h" ? "4H" : "1D"}</span></td>
+                <tr key={s.key} onClick={() => (location.hash = `#/strategies/${symbol}/${s.key}`)}>
+                  <td className="left"><a href={`#/strategies/${symbol}/${s.key}`}><b>{s.name}</b></a><span className="muted small"> {s.tf === "4h" ? "4H" : "1D"}</span></td>
                   <td className="num">{s.stats?.win_rate === null || !s.stats ? "—" : `${Math.round((s.stats.win_rate ?? 0) * 100)}%`}</td>
                   <td className="num">{s.stats?.trades ?? "—"}</td>
                   <td className="num"><b>{money(s.stats?.dollar_became)}</b></td>
@@ -84,7 +183,7 @@ function Compare() {
             ])}
             {hold && (
               <tr className="holdrow" style={{ cursor: "default" }}>
-                <td className="left"><b>Buy and hold BTC</b><span className="muted small"> same period</span></td>
+                <td className="left"><b>Buy and hold {base(symbol)}</b><span className="muted small"> same period</span></td>
                 <td className="num">—</td><td className="num">1</td><td className="num"><b>{money(hold.hold_became)}</b></td><td className="num down">{pc(hold.hold_max_drawdown, 0)}</td><td className="num">—</td><td colSpan={2} />
               </tr>
             )}
@@ -96,28 +195,29 @@ function Compare() {
   );
 }
 
-function StrategyPage({ id }: { id: string }) {
+function StrategyPage({ id, symbol }: { id: string; symbol: string }) {
   const [d, setD] = useState<Detail | null | "error">(null);
   const owner = useAccess()?.tier === "owner";
-  const load = () => apiGet<Detail>(`/api/btc/${id}`).then(setD).catch(() => setD("error"));
+  const load = () => apiGet<Detail>(`/api/strats/${id}?symbol=${symbol}`).then(setD).catch(() => setD("error"));
   useEffect(() => {
     load();
-    const iv = window.setInterval(load, 60_000);
+    const iv = window.setInterval(load, d && d !== "error" && d.loading ? 3000 : 60_000);
     return () => window.clearInterval(iv);
-  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, symbol, d && d !== "error" && d.loading]); // eslint-disable-line react-hooks/exhaustive-deps
   if (d === "error") return <div className="page"><p className="muted">This strategy could not load. <a href="#/strategies">All strategies</a></p></div>;
   if (!d) return <div className="page"><div className="skel" style={{ height: 420 }} /></div>;
   const s = d.status, st = d.stats;
   return (
     <div className="page strategies">
-      <p className="small"><a href="#/strategies">All BTC strategies</a></p>
+      <p className="small"><a href={`#/strategies/${symbol}`}>All {base(symbol)} strategies</a> · <a href="#/strategies">Signals board</a></p>
       <div className="pagehead">
         <div>
-          <h1>{d.name}</h1>
+          <h1>{base(symbol)}: {d.name}</h1>
           <p><span className="badge">{d.group}</span> {tfName(d.tf)}, {d.type_name}</p>
         </div>
       </div>
       {d.error && <p className="small warnline">{d.error}</p>}
+      {(d as Detail & { loading?: boolean }).loading && !d.error && <p className="small warnline">Downloading {base(symbol)} price history and running the backtest. This takes a few seconds the first time.</p>}
       <div className="stratcards">
         <section className="card">
           <div className="label">Now</div>
@@ -214,9 +314,9 @@ function Settings({ d, owner, onSaved }: { d: Detail; owner: boolean; onSaved: (
       params[k] = pctKeys.includes(k) ? Number(v) / 100 : Number(v);
     }
     try {
-      await apiPost(`/api/btc/${d.key}/params`, reset ? { reset: true } : { params });
+      await apiPost(`/api/strats/${d.key}/params`, reset ? { reset: true } : { params });
       setVals({});
-      setMsg(reset ? "Back to the default settings. Backtest recalculated." : "Saved. Backtest recalculated.");
+      setMsg(reset ? "Back to the default settings, for every coin. Recalculating." : "Saved for every coin. Recalculating.");
       onSaved();
     } catch (e) {
       setMsg((e as Error).message);

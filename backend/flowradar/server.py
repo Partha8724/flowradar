@@ -29,7 +29,7 @@ from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
 from .accounts import AccountStore
 from .bot import Bot, Runner, demo_trader
-from .btc_strats import BTCStrategies
+from .btc_strats import StrategyHub
 from .mt5desk import MT5Desk
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
@@ -195,7 +195,8 @@ class FlowRadar:
             fut.on_liquidation = self.positions.on_liquidation
             fut.pos_compact = self.positions.compact
         self.klines = KlineCache(self.rest)
-        self.btc = BTCStrategies(self.rest["spot"], Path(self.cfg.bot_data_dir).parent) if "spot" in self.rest else None
+        self.btc = StrategyHub(self.rest["spot"], Path(self.cfg.bot_data_dir).parent,
+                               symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {}) if "spot" in self.rest else None
         self.trader = Trader(
             self.session, self.cfg,
             lambda m: self.collectors[m].symbols if m in self.collectors else {},
@@ -944,20 +945,40 @@ class FlowRadar:
             return web.json_response({"ok": False, "paid": False, "retry": True, "error": f"Could not reach the blockchain right now ({e}). Trying again…"})
         return web.json_response({"ok": True, **res})
 
-    # ---------- BTC strategies ----------
+    # ---------- strategies on any coin ----------
+    def _strat_symbol(self, request: web.Request) -> str | None:
+        sym = str(request.query.get("symbol") or "BTCUSDT").upper()
+        if not sym.endswith("USDT"):
+            sym += "USDT"
+        return sym if self.btc and self.btc.valid(sym) else None
+
     async def btc_api(self, request: web.Request) -> web.Response:
         if not self.btc:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
-        return web.json_response(self.btc.view(), dumps=dumps)
+        sym = self._strat_symbol(request)
+        if sym is None:
+            return web.json_response({"error": "Unknown coin."}, status=404)
+        self.btc.start_loading(sym)  # first look: downloads the coin's history in the background
+        return web.json_response(self.btc.view(sym), dumps=dumps)
 
     async def btc_detail_api(self, request: web.Request) -> web.Response:
         k = request.match_info["key"]
-        if not self.btc or k not in self.btc.strats:
-            return web.json_response({"error": "Unknown strategy."}, status=404)
-        return web.json_response(self.btc.detail(k), dumps=dumps)
+        sym = self._strat_symbol(request)
+        if not self.btc or k not in self.btc.strats or sym is None:
+            return web.json_response({"error": "Unknown strategy or coin."}, status=404)
+        self.btc.start_loading(sym)
+        return web.json_response(self.btc.detail(sym, k), dumps=dumps)
+
+    async def strats_board_api(self, request: web.Request) -> web.Response:
+        if not self.btc:
+            return web.json_response({"error": "Spot market is off on this server."}, status=503)
+        return web.json_response(self.btc.board(), dumps=dumps)
+
+    async def strats_coins_api(self, request: web.Request) -> web.Response:
+        return web.json_response({"coins": self.btc.coin_list() if self.btc else []}, dumps=dumps)
 
     async def btc_params_api(self, request: web.Request) -> web.Response:
-        """Owner only: change a strategy's settings ({"params": {...}}) or reset them ({"reset": true})."""
+        """Owner only: change a strategy's settings for every coin ({"params": {...}}) or reset them ({"reset": true})."""
         if not self._is_owner(request):
             return web.json_response({"error": "Owner login needed."}, status=403)
         k = request.match_info["key"]
@@ -1413,9 +1434,14 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/clientlog", fr.client_log)
     app.router.add_get("/ingest/mt5", fr.mt5_ingest)
     app.router.add_get("/api/mt5/desk", fr.mt5_desk_api)
-    app.router.add_get("/api/btc", fr.btc_api)
+    app.router.add_get("/api/btc", fr.btc_api)  # older address: same as /api/strats?symbol=BTCUSDT
     app.router.add_get("/api/btc/{key}", fr.btc_detail_api)
     app.router.add_post("/api/btc/{key}/params", fr.btc_params_api)
+    app.router.add_get("/api/strats", fr.btc_api)
+    app.router.add_get("/api/strats/board", fr.strats_board_api)
+    app.router.add_get("/api/strats/coins", fr.strats_coins_api)
+    app.router.add_get("/api/strats/{key}", fr.btc_detail_api)
+    app.router.add_post("/api/strats/{key}/params", fr.btc_params_api)
     app.router.add_post("/api/mt5/stop", fr.mt5_stop_api)
     app.router.add_post("/api/mt5/start", fr.mt5_start_api)
 

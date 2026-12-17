@@ -135,19 +135,49 @@ class FakeRest:
         return rows[: params["limit"]]
 
 
-async def test_service_downloads_history_in_pages_and_saves_settings(tmp_path):
-    svc = BTCStrategies(FakeRest(), tmp_path)
-    assert await svc.refresh()
-    assert len(svc.candles["4h"]) == 2400 and len(svc.candles["1d"]) == 400  # 3 pages of 1000 for 4h
-    svc.compute()
-    v = svc.view()
-    assert len(v["strategies"]) == 10 and all(s["stats"] for s in v["strategies"])
-    svc.set_params("b1", {"TP": 0.05})
+class Info:
+    def __init__(self, v):
+        self.quote_volume_24h, self.base = v, ""
+
+
+SYMS = {"BTCUSDT": Info(9e9), "ETHUSDT": Info(5e9), "SOLUSDT": Info(1e9), "DOGEUSDT": Info(5e8)}
+
+
+async def test_any_coin_downloads_in_pages_and_settings_apply_to_all(tmp_path):
+    hub = BTCStrategies(FakeRest(), tmp_path, symbols_fn=lambda: SYMS)
+    c = await hub.ensure("ETHUSDT")
+    assert len(c.candles["4h"]) == 2400 and len(c.candles["1d"]) == 400  # 3 pages of 1000 for 4h
+    v = hub.view("ETHUSDT")
+    assert v["symbol"] == "ETHUSDT" and not v["loading"] and len(v["strategies"]) == 10 and all(s["stats"] for s in v["strategies"])
+    hub.set_params("b1", {"TP": 0.05})
     assert BTCStrategies(FakeRest(), tmp_path).strats["b1"]["params"]["TP"] == 0.05  # remembered
-    svc.set_params("b1", None)
-    assert svc.strats["b1"]["params"]["TP"] == 0.04
-    d = svc.detail("b7")
-    assert d["equity"] and d["hold"] and "ranges" in d and d["defaults"]["TRAIL"] == 0.20
+    await hub.ensure("ETHUSDT")
+    assert hub.view("ETHUSDT")["strategies"][0]["stats"]  # recalculated with the new setting
+    hub.set_params("b1", None)
+    assert hub.strats["b1"]["params"]["TP"] == 0.04
+    d = hub.detail("ETHUSDT", "b7")
+    assert d["equity"] and d["hold"] and d["defaults"]["TRAIL"] == 0.20 and d["symbol"] == "ETHUSDT"
+
+
+async def test_board_covers_the_top_coins_and_unknown_coins_are_refused(tmp_path):
+    hub = BTCStrategies(FakeRest(), tmp_path, symbols_fn=lambda: SYMS)
+    assert hub.board_symbols()[:2] == ["BTCUSDT", "ETHUSDT"]
+    for s in hub.board_symbols():
+        await hub.ensure(s, touch=False)
+    b = hub.board()
+    assert len(b["coins"]) == 4 and all(not r["loading"] and len(r["cells"]) == 10 for r in b["coins"])
+    assert hub.valid("SOLUSDT") and not hub.valid("FAKEUSDT") and not hub.valid("../x")
+
+
+async def test_candles_leave_memory_but_results_stay(tmp_path):
+    import time as _t
+    hub = BTCStrategies(FakeRest(), tmp_path, symbols_fn=lambda: SYMS)
+    c = await hub.ensure("SOLUSDT")
+    c.used = _t.time() - 10_000
+    await hub.ensure("SOLUSDT", touch=False)
+    assert c.candles is None and c.results  # dropped from memory, kept on disk
+    c2 = await hub.ensure("SOLUSDT")
+    assert c2.candles and len(c2.candles["1d"]) == 400  # read back from disk
 
 
 class StubbornRest(FakeRest):
@@ -158,6 +188,6 @@ class StubbornRest(FakeRest):
 
 async def test_download_stops_when_the_source_ignores_the_start_time(tmp_path):
     import asyncio
-    svc = BTCStrategies(StubbornRest(), tmp_path)
-    assert await asyncio.wait_for(svc.refresh(), 5)
-    assert 0 < len(svc.candles["4h"]) <= 1000
+    hub = BTCStrategies(StubbornRest(), tmp_path, symbols_fn=lambda: SYMS)
+    c = await asyncio.wait_for(hub.ensure("BTCUSDT"), 5)
+    assert 0 < len(c.candles["4h"]) <= 1000

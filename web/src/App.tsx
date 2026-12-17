@@ -167,7 +167,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live order flow scanner", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", strategies: "BTC strategies",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", strategies: "Strategies on every coin",
   admin: "Owner", owner: "Owner",
 };
 
@@ -182,7 +182,7 @@ const DESCRIPTIONS: Record<string, string> = {
   pricing: "FlowRadar plans: Free, Lite and Pro, paid in USDT, with a free trial.",
   terms: "FlowRadar terms, payments, refunds and privacy policy.",
   privacy: "What FlowRadar keeps about you, and why.",
-  strategies: "Ten rule-based Bitcoin strategies with live status, backtests from 2017, equity curves and trade lists.",
+  strategies: "Ten rule-based crypto strategies on every coin: live status, backtests since 2017, equity curves and trade lists.",
   app: "Download the FlowRadar Android app, with its version, size and SHA-256 checksum.",
   refunds: "When FlowRadar refunds a payment, and how to ask.",
   help: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
@@ -204,7 +204,7 @@ function SiteFooter() {
         </div>
         <nav aria-label="Product">
           <h3>Product</h3>
-          <a href="#/">Scanner</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">BTC strategies</a><a href="#/account">Trade</a>
+          <a href="#/">Scanner</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/account">Trade</a>
         </nav>
         <nav aria-label="Plans">
           <h3>Plans</h3>
@@ -270,7 +270,7 @@ export default function App() {
     page = <Terms />;
     active = "";
   } else if (parts[0] === "strategies") {
-    page = <Strategies id={parts[1]} />;
+    page = <Strategies parts={parts.slice(1)} />;
     active = "strategies";
   } else if (parts[0] === "app") {
     page = <AppDownload />;

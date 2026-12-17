@@ -240,37 +240,55 @@ def downsample(curve: list[tuple[int, float]], n: int = 600) -> list[list[float]
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Live service: BTCUSDT history from Binance, kept up to date, strategies recalculated when a candle closes.
+# Live service: the same 10 strategies on ANY spot coin (USDT pairs).
+# - The board: the top coins by volume (plus BTC) are kept up to date all the time.
+# - Any other coin is calculated the first time someone opens it, then kept fresh while people look at it.
+# - History is saved per coin on disk; only recently used coins keep their candles in memory (small servers).
 # ---------------------------------------------------------------------------------------------------------------
 import asyncio  # noqa: E402
 import json  # noqa: E402
 import logging  # noqa: E402
+import re  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-log = logging.getLogger("btc_strats")
+log = logging.getLogger("strategies")
 TF_MS = {"1d": 86_400_000, "4h": 14_400_000}
-HISTORY_START_MS = 1_483_228_800_000  # 2017-01-01 UTC (Binance BTCUSDT starts in August 2017)
+HISTORY_START_MS = 1_483_228_800_000  # 2017-01-01 UTC (each coin's history starts when Binance listed it)
+BOARD_SIZE = 20  # top coins by 24h volume kept fresh for the board
+KEEP_IN_MEMORY_SEC = 900  # candles of a coin nobody looked at for 15 minutes are dropped from memory (kept on disk)
+SYMBOL_RE = re.compile(r"^[A-Z0-9]{2,20}USDT$")
 
 
-class BTCStrategies:
-    def __init__(self, rest, data_dir: str | Path, symbol: str = "BTCUSDT") -> None:  # type: ignore[no-untyped-def]
-        self.rest = rest  # BinanceREST for spot
-        self.dir = Path(data_dir)
+class Coin:
+    def __init__(self, symbol: str) -> None:
         self.symbol = symbol
-        self.candles: dict[str, list[list[float]]] = {"1d": [], "4h": []}
-        self.strats = defaults()
+        self.candles: dict[str, list[list[float]]] | None = None
         self.results: dict[str, Result] = {}
         self.summary: dict[str, dict] = {}
-        self.error = ""
         self.updated = 0
-        self._load()
+        self.used = 0.0
+        self.error = ""
+        self.lock = asyncio.Lock()
+        self.info: dict[str, dict] = {}
 
-    # ---------- settings ----------
+
+class StrategyHub:
+    def __init__(self, rest, data_dir: str | Path, symbols_fn=None) -> None:  # type: ignore[no-untyped-def]
+        self.rest = rest  # BinanceREST for spot
+        self.dir = Path(data_dir)
+        self.cdir = self.dir / "candles"
+        self.symbols_fn = symbols_fn or (lambda: {})  # () -> {symbol: SymbolInfo} of the live spot list
+        self.strats = defaults()
+        self.coins: dict[str, Coin] = {}
+        self.error = ""
+        self._load_params()
+
+    # ---------- settings (shared by every coin) ----------
     def _params_file(self) -> Path:
         return self.dir / "btc_strats_params.json"
 
-    def _load(self) -> None:
+    def _load_params(self) -> None:
         try:
             saved = json.loads(self._params_file().read_text())
             for k, p in saved.items():
@@ -278,11 +296,6 @@ class BTCStrategies:
                     self.strats[k]["params"] = clean_params(self.strats[k]["type"], p, self.strats[k]["params"])
         except (OSError, ValueError):
             pass
-        for tf in TF_MS:
-            try:
-                self.candles[tf] = json.loads((self.dir / f"btc_{tf}.json").read_text())
-            except (OSError, ValueError):
-                pass
 
     def set_params(self, key: str, new: dict | None) -> dict:
         s = self.strats[key]
@@ -291,16 +304,38 @@ class BTCStrategies:
         saved = {k: v["params"] for k, v in self.strats.items() if v["params"] != next(x for x in STRATEGIES if x["key"] == k)["params"]}
         self.dir.mkdir(parents=True, exist_ok=True)
         self._params_file().write_text(json.dumps(saved))
-        self.compute(only=key)
+        for c in self.coins.values():  # recalculated on the next look / refresh
+            c.updated = 0
+            c.results.pop(key, None)
+            c.summary.pop(key, None)
         return s["params"]
 
+    # ---------- which coins ----------
+    def valid(self, symbol: str) -> bool:
+        syms = self.symbols_fn() or {}
+        return bool(SYMBOL_RE.match(symbol)) and (not syms or symbol in syms)
+
+    def board_symbols(self) -> list[str]:
+        syms = self.symbols_fn() or {}
+        top = sorted((s for s in syms if s.endswith("USDT")), key=lambda s: -float(getattr(syms[s], "quote_volume_24h", 0) or 0))
+        out = ["BTCUSDT"] + [s for s in top if s != "BTCUSDT"]
+        return out[:BOARD_SIZE]
+
+    def coin_list(self) -> list[dict]:
+        syms = self.symbols_fn() or {}
+        rows = sorted((s for s in syms if s.endswith("USDT")), key=lambda s: -float(getattr(syms[s], "quote_volume_24h", 0) or 0))
+        return [{"symbol": s, "base": getattr(syms[s], "base", s[:-4])} for s in rows]
+
     # ---------- data ----------
-    async def _fetch(self, tf: str, start_ms: int) -> list[list[float]]:
+    def _file(self, symbol: str, tf: str) -> Path:
+        return self.cdir / f"{symbol}_{tf}.json"
+
+    async def _fetch(self, symbol: str, tf: str, start_ms: int) -> list[list[float]]:
         out: list[list[float]] = []
         now = time.time() * 1000
         t = start_ms
         while True:
-            rows = await self.rest.get("/api/v3/klines", {"symbol": self.symbol, "interval": tf, "startTime": t, "limit": 1000}, retries=3)
+            rows = await self.rest.get("/api/v3/klines", {"symbol": symbol, "interval": tf, "startTime": t, "limit": 1000}, retries=3)
             if not rows:
                 break
             for r in rows:
@@ -313,66 +348,130 @@ class BTCStrategies:
             await asyncio.sleep(0.25)
         return out
 
-    async def refresh(self) -> bool:
-        """Download what is missing. Returns True when a new candle closed."""
+    def _load_candles(self, c: Coin) -> None:
+        if c.candles is None:
+            c.candles = {}
+            for tf in TF_MS:
+                try:
+                    c.candles[tf] = json.loads(self._file(c.symbol, tf).read_text())
+                except (OSError, ValueError):
+                    c.candles[tf] = []
+
+    async def _refresh_coin(self, c: Coin) -> bool:
+        """Download what is missing for one coin. True when a new candle closed."""
+        self._load_candles(c)
+        assert c.candles is not None
         changed = False
         for tf in TF_MS:
-            cs = self.candles[tf]
-            start = cs[-1][0] + 1 if cs else HISTORY_START_MS
-            new = await self._fetch(tf, start)
+            cs = c.candles[tf]
+            new = await self._fetch(c.symbol, tf, cs[-1][0] + 1 if cs else HISTORY_START_MS)
             if new:
-                have = {c[0] for c in cs}
-                cs.extend(c for c in new if c[0] not in have)
-                cs.sort(key=lambda c: c[0])
+                have = {x[0] for x in cs}
+                cs.extend(x for x in new if x[0] not in have)
+                cs.sort(key=lambda x: x[0])
                 changed = True
                 try:
-                    self.dir.mkdir(parents=True, exist_ok=True)
-                    (self.dir / f"btc_{tf}.json").write_text(json.dumps(cs))
+                    self.cdir.mkdir(parents=True, exist_ok=True)
+                    self._file(c.symbol, tf).write_text(json.dumps(cs))
                 except OSError:
                     pass
         return changed
 
-    def compute(self, only: str | None = None) -> None:
+    def _compute(self, c: Coin) -> None:
+        assert c.candles is not None
         for k, s in self.strats.items():
-            if only and k != only:
-                continue
-            cs = self.candles[s["tf"]]
-            if len(cs) < 50:
+            cs = c.candles[s["tf"]]
+            if len(cs) < 3:
                 continue
             r = run(cs, s)
-            self.results[k] = r
-            self.summary[k] = stats(r)
-        self.updated = int(time.time() * 1000)
+            c.results[k] = r
+            c.summary[k] = stats(r)
+        c.info = {tf: {"candles": len(cs), "from": cs[0][0] if cs else None, "to": cs[-1][0] if cs else None} for tf, cs in c.candles.items()}
+        c.updated = int(time.time() * 1000)
 
-    async def loop(self) -> None:
-        if self.candles["1d"] and self.candles["4h"]:
-            self.compute()
-        while True:
+    async def ensure(self, symbol: str, touch: bool = True) -> Coin:
+        """Make sure a coin is downloaded and calculated (first look can take a few seconds)."""
+        c = self.coins.get(symbol)
+        if c is None:
+            c = self.coins[symbol] = Coin(symbol)
+        if touch:
+            c.used = time.time()
+        async with c.lock:
             try:
-                if await self.refresh() or not self.results:
-                    self.compute()
+                if await self._refresh_coin(c) or not c.updated or not c.results:
+                    self._compute(c)
+                c.error = ""
                 self.error = ""
             except Exception as e:
-                self.error = f"Binance price history is not reachable from this server right now ({str(e)[:120]})"
-                log.warning("btc strategies: %s", e)
+                c.error = f"Binance price history is not reachable from this server right now ({str(e)[:120]})"
+                self.error = c.error
+                log.warning("strategies %s: %s", symbol, e)
+            if time.time() - c.used > KEEP_IN_MEMORY_SEC:
+                c.candles = None  # results stay; candles are on disk
+        return c
+
+    def start_loading(self, symbol: str) -> Coin:
+        c = self.coins.get(symbol)
+        if c is None:
+            c = self.coins[symbol] = Coin(symbol)
+        c.used = time.time()
+        if not c.updated and not c.lock.locked():
+            asyncio.get_running_loop().create_task(self.ensure(symbol))
+        return c
+
+    async def loop(self) -> None:
+        await asyncio.sleep(5)
+        while True:
+            want = list(dict.fromkeys(self.board_symbols() + [s for s, c in self.coins.items() if time.time() - c.used < KEEP_IN_MEMORY_SEC]))
+            for sym in want or ["BTCUSDT"]:
+                await self.ensure(sym, touch=False)
+                await asyncio.sleep(0.5)
+            for c in self.coins.values():  # free memory of coins nobody is looking at
+                if c.candles is not None and time.time() - c.used > KEEP_IN_MEMORY_SEC and not c.lock.locked():
+                    c.candles = None
             await asyncio.sleep(300)
 
     # ---------- views ----------
-    def _base(self, k: str) -> dict:
+    def _base(self, c: Coin, k: str) -> dict:
         s = self.strats[k]
-        r = self.results.get(k)
+        r = c.results.get(k)
         return {"key": k, "name": s["name"], "group": s["group"], "tf": s["tf"], "type": s["type"], "type_name": TYPE_NAMES[s["type"]],
-                "params": s["params"], "stats": self.summary.get(k), "status": r.status if r else None}
+                "params": s["params"], "stats": c.summary.get(k), "status": r.status if r else None}
 
-    def view(self) -> dict:
-        info = {tf: {"candles": len(cs), "from": cs[0][0] if cs else None, "to": cs[-1][0] if cs else None} for tf, cs in self.candles.items()}
-        return {"symbol": self.symbol, "data": info, "error": self.error, "updated": self.updated, "costs": {"fee": FEE, "slippage": SLIP},
-                "strategies": [self._base(k) for k in self.strats]}
+    def view(self, symbol: str) -> dict:
+        c = self.coins.get(symbol) or Coin(symbol)
+        return {"symbol": symbol, "loading": not c.updated, "data": c.info, "error": c.error, "updated": c.updated,
+                "costs": {"fee": FEE, "slippage": SLIP}, "strategies": [self._base(c, k) for k in self.strats]}
 
-    def detail(self, k: str) -> dict:
-        r = self.results.get(k)
-        d = self._base(k)
-        d.update(ranges={p: RANGES[p] for p in self.strats[k]["params"]}, defaults=next(x for x in STRATEGIES if x["key"] == k)["params"],
+    def detail(self, symbol: str, k: str) -> dict:
+        c = self.coins.get(symbol) or Coin(symbol)
+        r = c.results.get(k)
+        d = self._base(c, k)
+        d.update(symbol=symbol, loading=not c.updated, ranges={p: RANGES[p] for p in self.strats[k]["params"]},
+                 defaults=next(x for x in STRATEGIES if x["key"] == k)["params"],
                  equity=downsample(r.equity) if r else [], hold=downsample(r.hold) if r else [],
-                 trades=list(reversed(r.trades)) if r else [], error=self.error)
+                 trades=list(reversed(r.trades)) if r else [], error=c.error)
         return d
+
+    def board(self) -> dict:
+        """Every board coin: each strategy's status (in trade / flat, profit) and its backtest summary."""
+        rows = []
+        for sym in self.board_symbols():
+            c = self.coins.get(sym)
+            if not c or not c.updated:
+                rows.append({"symbol": sym, "loading": True})
+                continue
+            cells = {}
+            for k in self.strats:
+                r, st = c.results.get(k), c.summary.get(k)
+                if not r:
+                    continue
+                cells[k] = {"in_trade": r.status.get("in_trade"), "profit": r.status.get("profit"), "signal": r.status.get("latest_signal"),
+                            "win_rate": st["win_rate"] if st else None, "became": st["dollar_became"] if st else None, "trades": st["trades"] if st else 0}
+            rows.append({"symbol": sym, "loading": False, "cells": cells, "since": (c.info.get("1d") or {}).get("from")})
+        return {"strategies": [{"key": k, "name": s["name"], "group": s["group"], "tf": s["tf"]} for k, s in self.strats.items()],
+                "coins": rows, "error": self.error}
+
+
+# kept for older imports
+BTCStrategies = StrategyHub
