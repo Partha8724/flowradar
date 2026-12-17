@@ -251,6 +251,7 @@ import logging  # noqa: E402
 import re  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
+from .candles import CandleFeed
 
 log = logging.getLogger("strategies")
 TF_MS = {"1d": 86_400_000, "4h": 14_400_000}
@@ -274,8 +275,10 @@ class Coin:
 
 
 class StrategyHub:
-    def __init__(self, rest, data_dir: str | Path, symbols_fn=None) -> None:  # type: ignore[no-untyped-def]
+    def __init__(self, rest, data_dir: str | Path, symbols_fn=None, feed=None) -> None:  # type: ignore[no-untyped-def]
         self.rest = rest  # BinanceREST for spot
+        self.feed = feed or CandleFeed(rest)  # Binance, then OKX and Gate.io when Binance says no
+        self.source = ""
         self.dir = Path(data_dir)
         self.cdir = self.dir / "candles"
         self.symbols_fn = symbols_fn or (lambda: {})  # () -> {symbol: SymbolInfo} of the live spot list
@@ -331,22 +334,12 @@ class StrategyHub:
         return self.cdir / f"{symbol}_{tf}.json"
 
     async def _fetch(self, symbol: str, tf: str, start_ms: int) -> list[list[float]]:
-        out: list[list[float]] = []
-        now = time.time() * 1000
-        t = start_ms
-        while True:
-            rows = await self.rest.get("/api/v3/klines", {"symbol": symbol, "interval": tf, "startTime": t, "limit": 1000}, retries=3)
-            if not rows:
-                break
-            for r in rows:
-                if int(r[0]) >= t and int(r[0]) + TF_MS[tf] <= now:  # closed candles only, nothing older than asked
-                    out.append([int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])])
-            last = int(rows[-1][0])
-            if len(rows) < 1000 or last + 1 <= t:  # the end, or a source that ignores startTime: stop, never loop
-                break
-            t = last + 1
-            await asyncio.sleep(1.0)  # history downloads go slowly: the server's address is shared with other apps
-        return out
+        """Closed candles since start_ms: [t, o, h, l, c, base volume]. Binance first, then the backup exchanges."""
+        if start_ms + TF_MS[tf] > time.time() * 1000 - TF_MS[tf]:
+            return []  # nothing new can have closed yet
+        rows = await self.feed.klines(symbol, tf, start_ms=start_ms)
+        self.source = self.feed.last_source
+        return [[int(r[0]), r[1], r[2], r[3], r[4], r[5]] for r in rows]
 
     def _load_candles(self, c: Coin) -> None:
         if c.candles is None:
@@ -403,7 +396,7 @@ class StrategyHub:
                 c.error = ""
                 self.error = ""
             except Exception as e:
-                c.error = f"Binance price history is not reachable from this server right now ({str(e)[:120]})"
+                c.error = f"Price history is not reachable right now from Binance or the backup exchanges ({str(e)[:120]})"
                 self.error = c.error
                 log.warning("strategies %s: %s", symbol, e)
             if time.time() - c.used > KEEP_IN_MEMORY_SEC:
@@ -424,11 +417,7 @@ class StrategyHub:
         while True:
             want = list(dict.fromkeys(self.board_symbols() + [s for s, c in self.coins.items() if time.time() - c.used < KEEP_IN_MEMORY_SEC]))
             for sym in want or ["BTCUSDT"]:
-                busy = getattr(self.rest, "busy_for", lambda *a: 0)()
-                if busy > 0 and not getattr(self.rest, "mirror", None):
-                    self.error = f"Binance asked this server to wait {int(busy // 60) + 1} more minutes. Results update after that."
-                    break
-                await self.ensure(sym, touch=False)
+                await self.ensure(sym, touch=False)  # Binance busy: the backup exchanges are used
                 await asyncio.sleep(3)
             for c in self.coins.values():  # free memory of coins nobody is looking at
                 if c.candles is not None and time.time() - c.used > KEEP_IN_MEMORY_SEC and not c.lock.locked():

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-17: price history backups
+
+- **Signals, strategies and charts no longer stop when Binance refuses the server** (HTTP 418/429 on shared cloud
+  addresses). `candles.py` tries Binance, then OKX, then Gate.io, then Coinbase (USD pairs), one row format for all.
+- Backups do not say how much of a candle was bought at market. The server records that split itself from the live
+  trades every hour and uses it; for older backup candles the buyers-versus-sellers check is skipped and the signal
+  says so. The Signals page and charts show where the history came from.
+- One coin failing no longer stops the others, and the "Binance busy" case no longer leaves the page silently empty.
+
 ## 2026-12-17: search engines and live signals
 
 1. **Live signals** (`#/signals`): breakouts, breakdowns, zone bounces and rejections, and fair value gap retests on the

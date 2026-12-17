@@ -32,6 +32,7 @@ from .accounts import AccountStore
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
+from .candles import STEP_MS, CandleFeed
 from .mt5desk import MT5Desk
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
@@ -197,11 +198,15 @@ class FlowRadar:
             fut.on_liquidation = self.positions.on_liquidation
             fut.pos_compact = self.positions.compact
         self.klines = KlineCache(self.rest)
+        # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
+        self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
+        self._backup_charts: dict[tuple, tuple[float, list, str]] = {}
         self.signals = SignalEngine(self.rest["spot"], lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
                                     flow_fn=lambda sym: self.collectors["spot"].flows.get(sym) if "spot" in self.collectors else None,
-                                    whales_fn=lambda: list(self.whales_delayed)) if "spot" in self.rest else None
+                                    whales_fn=lambda: list(self.whales_delayed), feed=self.feed) if "spot" in self.rest else None
         self.btc = StrategyHub(self.rest["spot"], Path(self.cfg.bot_data_dir).parent,
-                               symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {}) if "spot" in self.rest else None
+                               symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
+                               feed=self.feed) if "spot" in self.rest else None
         self.trader = Trader(
             self.session, self.cfg,
             lambda m: self.collectors[m].symbols if m in self.collectors else {},
@@ -805,6 +810,24 @@ class FlowRadar:
         rows = self.today_rows(m)
         return web.json_response({"market": m, "rows": rows if self._access(request).has("data") else self._free_rows(rows), "ts": now_ms()}, dumps=dumps)
 
+    async def _backup_chart(self, market: str, sym: str, interval: str, limit: int) -> tuple[list, str]:
+        """Chart candles from OKX or Gate.io (spot only), cached 30 s. Bought volume is unknown there: -1."""
+        if market != "spot" or self.feed is None or interval not in STEP_MS:
+            return [], ""
+        key = (sym, interval, limit)
+        hit = self._backup_charts.get(key)
+        if hit and time.time() - hit[0] < 30:
+            return hit[1], hit[2]
+        try:
+            ks = await self.feed.klines(sym, interval, limit=limit)
+        except Exception:
+            return [], ""
+        rows = [[int(k[0]) // 1000, k[1], k[2], k[3], k[4], round(k[6]), round(k[7]) if k[7] >= 0 else -1] for k in ks]
+        if len(self._backup_charts) > 300:
+            self._backup_charts.clear()
+        self._backup_charts[key] = (time.time(), rows, self.feed.last_source)
+        return rows, self.feed.last_source
+
     async def klines_api(self, request: web.Request) -> web.Response:
         m = request.match_info["market"]
         sym = request.match_info["symbol"].upper()
@@ -819,12 +842,14 @@ class FlowRadar:
             rows = await self.klines.get(m, sym, interval, limit)
             source = "binance"
         except Exception as e:
-            # Binance history unreachable (e.g. blocked cloud IP): build candles from live trades instead
-            secs = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600}.get(interval)
-            rows = col.flows[sym].candles(secs, limit) if secs else []
+            # Binance history unreachable (e.g. blocked cloud IP): a backup exchange's history, else candles from live trades
+            rows, source = await self._backup_chart(m, sym, interval, limit)
+            if not rows:
+                secs = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600}.get(interval)
+                rows = col.flows[sym].candles(secs, limit) if secs else []
+                source = "live"
             if not rows:
                 raise web.HTTPBadGateway(text=f"Candle history unavailable ({e}); live candles build up after a few minutes.")
-            source = "live"
         return web.json_response({"symbol": sym, "interval": interval, "candles": rows, "source": source}, dumps=dumps)
 
     async def positions_api(self, request: web.Request) -> web.Response:

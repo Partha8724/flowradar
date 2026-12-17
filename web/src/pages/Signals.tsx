@@ -12,7 +12,7 @@ interface Sig {
   status: string; price: number; move: number; reasons: string[]; winrate: { coin: Rate | null; all: Rate }; spot_ok: boolean;
   flow: { whale_buys: number; whale_sells: number; whale_buy_usd: number; whale_sell_usd: number; hour_bought?: number; hour_sold?: number };
 }
-interface View { updated: number; error: string; lookahead_h: number; coins: number; signals: Sig[]; setups: Record<string, { name: string } & Rate> }
+interface View { updated: number; error: string; lookahead_h: number; coins: number; source?: string; signals: Sig[]; setups: Record<string, { name: string } & Rate> }
 interface Mover { symbol: string; price: number; chg_1d: number; chg_7d: number; vol_x: number; breakout: boolean; near_high: number; history: { n: number; hit20: number; hit50: number } }
 interface Movers { rows: Mover[]; pooled: { n: number; hit20: number; hit50: number }; rule: string; error: string }
 interface CoinData { candles: number[][]; vwap: number | null; resistance: number[]; support: number[]; zones: { kind: string; lo: number; hi: number }[]; gaps: { kind: string; lo: number; hi: number }[] }
@@ -56,12 +56,18 @@ export default function Signals() {
           {(["all", "LONG", "SHORT"] as const).map((k) => <button key={k} className={side === k ? "on" : ""} onClick={() => setSide(k)}>{k === "all" ? "All" : k === "LONG" ? "Buy (spot and futures)" : "Sell (futures only)"}</button>)}
         </div>
         <label className="chk small"><input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active only</label>
-        <span className="small muted">{d ? `Checked every hour on closed candles. Updated ${d.updated ? ago(d.updated) : "soon"}.` : ""}</span>
+        <span className="small muted">{d ? `Checked every hour on closed candles. Updated ${d.updated ? ago(d.updated) : "soon"}.${d.source ? ` Price history: ${d.source}.` : ""}` : ""}</span>
       </div>
 
       <div className="sigs">
         {!d && v !== "error" && Array.from({ length: 4 }, (_, i) => <div key={i} className="card skel" style={{ height: 260 }} />)}
-        {d && list.length === 0 && (
+        {d && d.coins === 0 && !d.error && (
+          <div className="card sigempty">
+            <b>Getting price history for the top coins…</b>
+            <p className="muted">The first signals appear within a few minutes of the server starting. This page refreshes by itself.</p>
+          </div>
+        )}
+        {d && d.coins > 0 && list.length === 0 && (
           <div className="card sigempty">
             <b>No {activeOnly ? "active " : ""}signal right now.</b>
             <p className="muted">Signals only appear when a level breaks with strong buying or selling, or price bounces from a zone. Quiet hours have none, and that is on purpose. {activeOnly ? "Untick “Active only” to see the last 24 hours." : ""}</p>
@@ -83,7 +89,7 @@ export default function Signals() {
                   <td className="num"><b>{x.rate === null ? "—" : `${Math.round(x.rate * 100)}%`}</b></td></tr>))}</tbody>
             </table>
           </div>
-          <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Measured on the last ~3 weeks of hourly candles of every top coin.</p>
+          <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Measured on the last ~3 weeks of hourly candles of every top coin.{d.source && d.source !== "Binance" ? " Binance is not reachable from this server right now, so history comes from a backup exchange: for hours the server did not measure itself, the buyers-versus-sellers check is skipped." : ""}</p>
         </>
       )}
 

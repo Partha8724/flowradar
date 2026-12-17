@@ -49,7 +49,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
       const t = c.t as UTCTimestamp;
       candles.update({ time: t, open: c.o, high: c.h, low: c.l, close: c.c });
       total.update({ time: t, value: c.v });
-      bought.update({ time: t, value: c.b });
+      bought.update({ time: t, value: Math.max(c.b, 0) });
     };
 
     const load = async () => {
@@ -61,8 +61,11 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
         byTime.clear();
         data.forEach((c) => byTime.set(c.t, c));
         candles.setData(data.map((c) => ({ time: c.t as UTCTimestamp, open: c.o, high: c.h, low: c.l, close: c.c })));
+        const backup = j.source === "okx" || j.source === "gate" || j.source === "coinbase";
+        total.applyOptions({ color: backup ? tokA("text", 0.22) : tokA("down", 0.42) }); // grey: the split is unknown
         total.setData(data.map((c) => ({ time: c.t as UTCTimestamp, value: c.v })));
-        bought.setData(data.map((c) => ({ time: c.t as UTCTimestamp, value: c.b })));
+        // backup exchanges (OKX, Gate.io) don't say how much was bought: b = -1, then no green bar is drawn
+        bought.setData(data.map((c) => ({ time: c.t as UTCTimestamp, value: Math.max(c.b, 0) })));
         // only add live trades that happened after the newest candle we got from Binance
         const tr = model.trades;
         lastTrade = tr.length ? tr[tr.length - 1][0] : Date.now();
@@ -99,7 +102,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
         c.l = Math.min(c.l, p);
         c.c = p;
         c.v += u;
-        if (isBuy) c.b += u;
+        if (isBuy && c.b >= 0) c.b += u; // -1 = split unknown (backup history): stays unknown
         draw(c);
       }
       if (!hovering) setLegend({ ...data[data.length - 1] });
@@ -130,7 +133,9 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
       <div className="row between">
         <div>
           <h3 style={{ marginBottom: 2 }}>Candles</h3>
-          <div className="muted small">Volume bars: green = bought, red = sold{source === "live" ? ", built live since the server started" : ""}</div>
+          <div className="muted small">{source === "okx" || source === "gate" || source === "coinbase"
+            ? `History from ${{ okx: "OKX", gate: "Gate.io", coinbase: "Coinbase (USD)" }[source]} (Binance is not reachable from this server right now): grey bars = volume, bought/sold split not available`
+            : `Volume bars: green = bought, red = sold${source === "live" ? ", built live since the server started" : ""}`}</div>
         </div>
         <div className="seg small">
           {INTERVALS.map(([k]) => (
@@ -144,9 +149,13 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
             <span className="muted">{new Date(legend.t * 1000).toLocaleString("en-GB", { hour12: false })}</span>
             <span>O {price(legend.o)}</span><span>H {price(legend.h)}</span><span>L {price(legend.l)}</span>
             <span className={legend.c >= legend.o ? "up" : "down"}>C {price(legend.c)}</span>
-            <span className="up">Bought {usd(legend.b)}</span>
-            <span className="down">Sold {usd(sold)}</span>
-            <span className={buyPct >= 50 ? "up" : "down"}>{buyPct.toFixed(0)}% buys</span>
+            {legend.b < 0 ? <span>Volume {usd(legend.v)}</span> : (
+              <>
+                <span className="up">Bought {usd(legend.b)}</span>
+                <span className="down">Sold {usd(sold)}</span>
+                <span className={buyPct >= 50 ? "up" : "down"}>{buyPct.toFixed(0)}% buys</span>
+              </>
+            )}
           </>
         ) : error ? <span className="down">{error}</span> : <span className="muted">Loading candles…</span>}
       </div>

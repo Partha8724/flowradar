@@ -27,6 +27,8 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from .candles import CandleFeed
+
 log = logging.getLogger("signals")
 H = 3_600_000
 D = 86_400_000
@@ -151,7 +153,17 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
     o, h, l, c = cs[t][1], cs[t][2], cs[t][3], cs[t][4]
     qv = cs[t][5] if len(cs[t]) > 5 else 0.0
     tb = cs[t][6] if len(cs[t]) > 6 else qv / 2
-    buy = tb / qv if qv else 0.5
+    # share bought by takers; None = unknown (backup data source without the split): that check is then skipped
+    buy: float | None = (tb / qv if qv else 0.5) if tb >= 0 else None
+
+    def b_at_least(x: float) -> bool:
+        return buy is None or buy >= x
+
+    def b_at_most(x: float) -> bool:
+        return buy is None or buy <= x
+
+    def b_text(who: str, part: float | None) -> str:
+        return f"{who} {part * 100:.0f}% of the candle" if part is not None else "Buy/sell split of this candle unknown (backup data)"
     avg_qv = sum(x[5] for x in cs[t - 20:t]) / 20 if len(cs[t - 20]) > 5 else 0.0
     vol_x = qv / avg_qv if avg_qv else 1.0
     at = a[t]
@@ -177,44 +189,44 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
     up_ok = trend is None or c > trend
     dn_ok = trend is None or c < trend
     broke = [x for x in res if pc <= x < c]
-    if broke and vol_x >= 1.5 and buy >= 0.55 and up_ok:
+    if broke and vol_x >= 1.5 and b_at_least(0.55) and up_ok:
         lvl = max(broke)
         sl = min(lvl - 0.5 * at, l)
         tp = targets("LONG", c, sl)
         if tp:
             out.append(Setup(t, "LONG", "breakout", c, sl, *tp, [f"Closed above resistance {lvl:.6g}", f"Volume {vol_x:.1f}x normal",
-                                                                    f"Takers bought {buy * 100:.0f}% of the candle"]))
+                                                                    b_text("Takers bought", buy)]))
     lost = [x for x in sup if c < x <= pc]
-    if lost and vol_x >= 1.5 and buy <= 0.45 and dn_ok:
+    if lost and vol_x >= 1.5 and b_at_most(0.45) and dn_ok:
         lvl = min(lost)
         sl = max(lvl + 0.5 * at, h)
         tp = targets("SHORT", c, sl)
         if tp:
             out.append(Setup(t, "SHORT", "breakdown", c, sl, *tp, [f"Closed below support {lvl:.6g}", f"Volume {vol_x:.1f}x normal",
-                                                                     f"Takers sold {(1 - buy) * 100:.0f}% of the candle"]))
+                                                                     b_text("Takers sold", None if buy is None else 1 - buy)]))
     live = [s for s in st if s.born <= t - 1 and s.dead >= t and t - s.born <= 240]
     # demand zone / support bounce
     for z in [s for s in live if s.kind == "DZ"]:
-        if up_ok and l <= z.hi and l >= z.lo - 0.5 * at and c > z.hi and buy >= 0.52:
+        if up_ok and l <= z.hi and l >= z.lo - 0.5 * at and c > z.hi and b_at_least(0.52):
             sl = z.lo - 0.3 * at
             tp = targets("LONG", c, sl)
             if tp:
                 out.append(Setup(t, "LONG", "bounce", c, sl, *tp, [f"Touched demand zone {z.lo:.6g}-{z.hi:.6g} and closed above it",
-                                                                     f"Buyers took {buy * 100:.0f}% of the candle"]))
+                                                                     b_text("Buyers took", buy)]))
                 break
     for z in [s for s in live if s.kind == "SZ"]:
-        if dn_ok and h >= z.lo and h <= z.hi + 0.5 * at and c < z.lo and buy <= 0.48:
+        if dn_ok and h >= z.lo and h <= z.hi + 0.5 * at and c < z.lo and b_at_most(0.48):
             sl = z.hi + 0.3 * at
             tp = targets("SHORT", c, sl)
             if tp:
                 out.append(Setup(t, "SHORT", "reject", c, sl, *tp, [f"Touched supply zone {z.lo:.6g}-{z.hi:.6g} and closed below it",
-                                                                      f"Sellers took {(1 - buy) * 100:.0f}% of the candle"]))
+                                                                      b_text("Sellers took", None if buy is None else 1 - buy)]))
                 break
     # fair value gap retests
     gaps = [s for s in live if t - s.born <= 48 and s.hi - s.lo >= 0.5 * at]  # recent gaps left by a real move
     for g in [s for s in gaps if s.kind == "BFVG"]:
         mid = (g.lo + g.hi) / 2
-        if up_ok and g.lo - 0.1 * at < l <= g.hi and c > mid and c > o and buy >= 0.55:
+        if up_ok and g.lo - 0.1 * at < l <= g.hi and c > mid and c > o and b_at_least(0.55):
             sl = g.lo - 0.3 * at
             tp = targets("LONG", c, sl)
             if tp:
@@ -222,7 +234,7 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
                 break
     for g in [s for s in gaps if s.kind == "SFVG"]:
         mid = (g.lo + g.hi) / 2
-        if dn_ok and g.lo <= h < g.hi + 0.1 * at and c < mid and c < o and buy <= 0.45:
+        if dn_ok and g.lo <= h < g.hi + 0.1 * at and c < mid and c < o and b_at_most(0.45):
             sl = g.hi + 0.3 * at
             tp = targets("SHORT", c, sl)
             if tp:
@@ -289,10 +301,16 @@ def mover_stats(ds: list[list[float]]) -> dict:
     return out
 
 
+SOURCE_NAMES = {"binance": "Binance", "okx": "OKX (backup)", "gate": "Gate.io (backup)", "coinbase": "Coinbase (backup, USD prices)"}
+
+
 # ---------------------------------------------------------------- service
 class SignalEngine:
-    def __init__(self, rest, symbols_fn, flow_fn=None, whales_fn=None) -> None:  # type: ignore[no-untyped-def]
+    def __init__(self, rest, symbols_fn, flow_fn=None, whales_fn=None, feed=None) -> None:  # type: ignore[no-untyped-def]
         self.rest = rest
+        self.feed = feed or CandleFeed(rest)
+        self.source = ""  # where the candles came from: binance / okx / gate
+        self.live_split: dict[str, dict[int, float]] = {}  # our own buy share per closed hour, from the live trades
         self.symbols_fn = symbols_fn
         self.flow_fn = flow_fn or (lambda sym: None)
         self.whales_fn = whales_fn or (lambda: [])
@@ -310,11 +328,42 @@ class SignalEngine:
         return ranked[:n]
 
     async def _klines(self, sym: str, interval: str, limit: int) -> list[list[float]]:
-        rows = await self.rest.get("/api/v3/klines", {"symbol": sym, "interval": interval, "limit": limit}, retries=2)
-        step = H if interval == "1h" else D
-        now = time.time() * 1000
-        return [[int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[7]), float(r[10])]
-                for r in rows if int(r[0]) + step <= now]  # closed candles only: [t, o, h, l, c, quote vol, taker buy quote]
+        """Closed candles [t, o, h, l, c, quote vol, taker buy quote (-1 = unknown)], from Binance or a backup."""
+        rows = await self.feed.klines(sym, interval, limit=limit)
+        self.source = self.feed.last_source
+        split = self.live_split.get(sym, {}) if interval == "1h" else {}
+        out = []
+        for r in rows:
+            tb = r[7]
+            if tb < 0 and r[0] in split:  # a backup source: use the split we measured ourselves from the live trades
+                tb = split[r[0]] * r[6]
+            out.append([int(r[0]), r[1], r[2], r[3], r[4], r[6], tb])
+        return out
+
+    def record_split(self, now: float | None = None) -> None:
+        """Just after each full hour, keep the buy share of the last 60 minutes of live trades for that hour.
+        It fills in what backup sources do not give. Uses the live trade feed, not price history downloads."""
+        now = time.time() if now is None else now
+        ms = int(now * 1000)
+        if ms % H > 3 * 60_000:  # only in the first 3 minutes after the hour
+            return
+        hour = ms // H * H - H
+        for sym in self.top(TOP_COINS):
+            have = self.live_split.setdefault(sym, {})
+            if hour in have:
+                continue
+            f = self.flow_fn(sym)
+            try:
+                tot = f.windows["1h"].tot if f is not None else None
+            except (AttributeError, KeyError, TypeError):
+                tot = None
+            if not tot:
+                continue
+            b, s_ = max(tot.get("buy_q", 0.0), 0.0), max(tot.get("sell_q", 0.0), 0.0)
+            if b + s_ > 0 and now - getattr(f, "data_since", now) >= 3600:  # a full hour of live data
+                have[hour] = b / (b + s_)
+                for old in [k for k in have if k < hour - 30 * 24 * H]:
+                    del have[old]
 
     async def refresh_coin(self, sym: str) -> None:
         cs = self.h1.get(sym)
@@ -325,6 +374,7 @@ class SignalEngine:
         if cs:
             have = {x[0] for x in cs}
             cs.extend(x for x in new if x[0] not in have)
+            cs.sort(key=lambda x: x[0])
             del cs[:-500]
         else:
             self.h1[sym] = cs = new
@@ -342,20 +392,32 @@ class SignalEngine:
     async def loop(self) -> None:
         await asyncio.sleep(20)
         while True:
-            try:
-                for sym in self.top(TOP_COINS):
-                    if getattr(self.rest, "busy_for", lambda: 0)() > 0 and not getattr(self.rest, "mirror", None):
-                        break
+            self.record_split()
+            ok = failed = 0
+            last_err = ""
+            for sym in self.top(TOP_COINS):
+                try:
                     await self.refresh_coin(sym)
-                    await asyncio.sleep(1)
-                for sym in self.top(MOVER_COINS):
+                    ok += 1
+                except Exception as e:  # one coin failing never stops the others
+                    failed += 1
+                    last_err = str(e)[:200]
+                await asyncio.sleep(0.5)
+            for sym in self.top(MOVER_COINS):
+                try:
+                    fresh = self.d1_day.get(sym) is None
                     await self.refresh_daily(sym)
-                    await asyncio.sleep(0 if self.d1_day.get(sym) else 1)
+                    if fresh:
+                        await asyncio.sleep(0.5)
+                except Exception as e:
+                    last_err = str(e)[:200]
+            if ok:
                 self.error = ""
                 self.updated = int(time.time() * 1000)
-            except Exception as e:
-                self.error = f"Price history is not reachable right now ({str(e)[:120]}). Signals update when it is back."
-                log.warning("signals: %s", e)
+            elif failed:
+                self.error = ("Price history is not reachable right now from Binance or the backup exchanges "
+                              f"({last_err[:160]}). Signals update as soon as one answers.")
+                log.warning("signals: no source answered: %s", last_err)
             await asyncio.sleep(60)
 
     # ---------------------------------------------------------------- views
@@ -403,6 +465,7 @@ class SignalEngine:
                              "reasons": reasons, "winrate": rate, "spot_ok": s.side == "LONG", "flow": self._flow(sym)})
         sigs.sort(key=lambda x: (x["status"] != "Active", -x["time"]))
         return {"updated": self.updated, "error": self.error, "lookahead_h": LOOKAHEAD, "coins": len(self.h1), "signals": sigs,
+                "source": SOURCE_NAMES.get(self.source, ""),
                 "setups": {k: {"name": v, **self._rate(k, None)["all"]} for k, v in SETUP_NAMES.items()}}
 
     def coin(self, sym: str) -> dict | None:
@@ -443,5 +506,5 @@ class SignalEngine:
                          "breakout": breakout, "near_high": round(c / hh - 1, 4),
                          "history": {"n": m["n"], "hit20": m["hit20"], "hit50": m["hit50"]}})
         rows.sort(key=lambda r: (not r["breakout"], -(r["chg_7d"] + r["vol_x"] * 0.02)))
-        return {"updated": self.updated, "error": self.error, "rows": rows[:40], "pooled": pooled,
+        return {"updated": self.updated, "error": self.error, "rows": rows[:40], "pooled": pooled, "source": SOURCE_NAMES.get(self.source, ""),
                 "rule": "A close above the highest high of the last 30 days on at least 2x the normal daily volume."}
