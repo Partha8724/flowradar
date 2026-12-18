@@ -362,8 +362,11 @@ class Trader:
         acc = self.accounts[market]
         now = int(time.time() * 1000)
         since = now - max(1, min(7, days)) * 86_400_000
+        complete = True
         if market == "futures":
             income = await acc.request("GET", "/fapi/v1/income", {"limit": 1000, "startTime": since})
+            if len(income or []) >= 1000:
+                complete = False  # the list of coins may be cut short (1000 is the most this call returns)
             syms = sorted({str(i.get("symbol")) for i in income or [] if i.get("symbol") and int(i.get("time") or 0) >= since})
         else:
             bal = await self.account("spot")
@@ -373,7 +376,6 @@ class Trader:
         path = "/fapi/v1/userTrades" if market == "futures" else "/api/v3/myTrades"
         span = 7 * 86_400_000 - 1 if market == "futures" else 86_400_000 - 1  # the widest time range each call takes
         budget = {"left": 150}
-        complete = True
 
         async def get(sym: str, a: int | None = None, b: int | None = None) -> list[dict]:
             budget["left"] -= 1
