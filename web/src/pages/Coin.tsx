@@ -114,9 +114,11 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
           <span className="skel" style={{ width: 220, height: 34 }} />
         )}
         <span className="grow" />
-        <a className="small" href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>
-          View {market === "spot" ? "futures" : "spot"}
-        </a>
+        {markets.includes(market === "spot" ? "futures" : "spot") && (
+          <a className="small" href={`#/coin/${market === "spot" ? "futures" : "spot"}/${symbol}`}>
+            View {market === "spot" ? "futures" : "spot"}
+          </a>
+        )}
       </div>
 
       <div className="wincards">

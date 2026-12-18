@@ -1,5 +1,6 @@
 import { POSITION_LABEL } from "../alerts";
 import { pct, price, qty, time, usd } from "../format";
+import { useLive } from "../store";
 import type { Market, PositionsDetail, PositionState } from "../types";
 
 const STATE: Record<PositionState, { text: string; cls: string; hint: string }> = {
@@ -24,12 +25,18 @@ function SplitBar({ long, label }: { long?: number; label: string }) {
 }
 
 export default function BigTraders({ market, symbol, base, p }: { market: Market; symbol: string; base: string; p?: PositionsDetail | null }) {
+  // futures can be switched off on this server: then the futures page only bounces back here
+  const hasFutures = useLive((s) => s.markets).includes("futures");
   if (market === "spot") {
     return (
       <section className="card bigtraders">
         <h3>Big traders</h3>
         <p className="muted small">Long and short positions only exist on futures.</p>
-        <a href={`#/coin/futures/${symbol}`} className="small">See who is going long or short on {base} futures</a>
+        {hasFutures ? (
+          <a href={`#/coin/futures/${symbol}`} className="small">See who is going long or short on {base} futures</a>
+        ) : (
+          <a href="#/whales/bigtraders" className="small">See who is going long or short on BTC and ETH</a>
+        )}
       </section>
     );
   }
