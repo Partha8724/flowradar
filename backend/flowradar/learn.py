@@ -1,0 +1,263 @@
+"""Chart school: everything a beginner needs to read a live chart, found automatically on real candles.
+
+- Candle patterns (hammer, engulfing, morning star ...), on closed candles only, each with how it did after on this
+  coin before (the price 5 candles later), so nobody learns a pattern as a sure thing.
+- Support and resistance (swing highs and lows), demand and supply zones, fair value gaps: the same rules the
+  Signals page uses (signals.structures).
+- Liquidity finder: where stop orders and liquidations probably wait, as a heat scale per price band.
+  It is an ESTIMATE built from public candles:
+    * stop pools: just above swing highs and below swing lows the price has not taken yet (equal highs/lows count more)
+    * liquidation levels: long and short positions opened on high-volume candles at 10x, 25x, 50x and 100x would be
+      closed by the exchange about 1/leverage away; levels the price already crossed are gone
+    * traded volume: prices where a lot changed hands (high-volume areas)
+"""
+from __future__ import annotations
+
+import math
+
+from .signals import Struct, atr_list, levels_at, structures
+
+AFTER = 5  # candles after a pattern used to check what happened next
+# leverage -> share of traders assumed at it (an estimate, used only to weight the liquidation levels)
+LEVERAGE = ((10, 0.35), (25, 0.30), (50, 0.20), (100, 0.15))
+MAINT = 0.005  # maintenance margin (0.5%): liquidation comes a little before the full 1/leverage move
+
+# key -> (name, side, one-line meaning for beginners)
+PATTERNS: dict[str, tuple[str, str, str]] = {
+    "hammer": ("Hammer", "bull", "Sellers pushed the price down, but buyers pushed it back up before the close. After a fall, it can mean the fall is tiring."),
+    "hanging_man": ("Hanging man", "bear", "Same shape as a hammer, but after a rise: sellers showed up during the candle. A warning that the rise may be tiring."),
+    "inverted_hammer": ("Inverted hammer", "bull", "After a fall, buyers tried to push up and were pushed back, but sellers did not go lower. An early hint of a turn up."),
+    "shooting_star": ("Shooting star", "bear", "After a rise, buyers pushed up and sellers threw the price back down. A hint that the rise may be ending."),
+    "doji": ("Doji", "neutral", "Open and close almost the same: buyers and sellers are even. Indecision; the next candle matters more."),
+    "bull_engulfing": ("Bullish engulfing", "bull", "A green candle whose body covers the whole red body before it: buyers took over."),
+    "bear_engulfing": ("Bearish engulfing", "bear", "A red candle whose body covers the whole green body before it: sellers took over."),
+    "morning_star": ("Morning star", "bull", "Three candles: a big red one, a small pause, then a strong green one. A classic turn up after a fall."),
+    "evening_star": ("Evening star", "bear", "Three candles: a big green one, a small pause, then a strong red one. A classic turn down after a rise."),
+    "three_soldiers": ("Three white soldiers", "bull", "Three strong green candles in a row, each closing higher: steady buying."),
+    "three_crows": ("Three black crows", "bear", "Three strong red candles in a row, each closing lower: steady selling."),
+    "bull_marubozu": ("Green marubozu", "bull", "A big green candle with almost no wicks: buyers were in control from open to close."),
+    "bear_marubozu": ("Red marubozu", "bear", "A big red candle with almost no wicks: sellers were in control from open to close."),
+    "inside_bar": ("Inside bar", "neutral", "The whole candle sits inside the one before: the market is pausing. A breakout of its high or low often follows."),
+    "tweezer_bottom": ("Tweezer bottom", "bull", "Two candles with the same low, red then green: the price was refused twice at that level."),
+    "tweezer_top": ("Tweezer top", "bear", "Two candles with the same high, green then red: the price was refused twice at that level."),
+}
+
+STRUCT_INFO = {
+    "R": ("Resistance", "A price where the coin turned down before. Sellers often wait there, so the price may stall or turn again."),
+    "S": ("Support", "A price where the coin turned up before. Buyers often wait there, so the price may bounce again."),
+    "DZ": ("Demand zone", "A quiet area right before a strong move up. Unfilled buy orders may still wait there."),
+    "SZ": ("Supply zone", "A quiet area right before a strong move down. Unfilled sell orders may still wait there."),
+    "BFVG": ("Bullish fair value gap", "A fast move up left a price range with almost no trading. Prices often come back to fill such gaps."),
+    "SFVG": ("Bearish fair value gap", "A fast move down left a price range with almost no trading. Prices often come back to fill such gaps."),
+}
+
+
+def _trend(c: list[float], a: list[float], i: int) -> str:
+    """'up' / 'down' / 'flat': the move over the 6 candles before candle i, measured in ATRs."""
+    if i < 6:
+        return "flat"
+    d = c[i - 1] - c[i - 6]
+    if d > a[i] * 1.0:
+        return "up"
+    if d < -a[i] * 1.0:
+        return "down"
+    return "flat"
+
+
+def detect_patterns(cs: list[list[float]], a: list[float] | None = None) -> list[dict]:
+    """One pattern (the strongest) per closed candle. cs rows: [t, o, h, l, c, ...]."""
+    o = [x[1] for x in cs]
+    h = [x[2] for x in cs]
+    l = [x[3] for x in cs]
+    c = [x[4] for x in cs]
+    a = a or atr_list(h, l, c)
+    out: list[dict] = []
+    for i in range(2, len(cs)):
+        rng = h[i] - l[i]
+        if rng <= 0 or a[i] <= 0:
+            continue
+        body = abs(c[i] - o[i])
+        up_w = h[i] - max(o[i], c[i])
+        lo_w = min(o[i], c[i]) - l[i]
+        green, red = c[i] > o[i], c[i] < o[i]
+        pb = abs(c[i - 1] - o[i - 1])
+        pgreen, pred = c[i - 1] > o[i - 1], c[i - 1] < o[i - 1]
+        tr = _trend(c, a, i)
+        key = None
+        # three-candle patterns first (strongest), then two-candle, then one-candle
+        b2 = abs(c[i - 2] - o[i - 2])
+        if c[i - 2] < o[i - 2] and b2 >= 0.6 * a[i] and pb <= 0.35 * b2 and green and body >= 0.5 * b2 and c[i] > (o[i - 2] + c[i - 2]) / 2 and tr == "down":
+            key = "morning_star"
+        elif c[i - 2] > o[i - 2] and b2 >= 0.6 * a[i] and pb <= 0.35 * b2 and red and body >= 0.5 * b2 and c[i] < (o[i - 2] + c[i - 2]) / 2 and tr == "up":
+            key = "evening_star"
+        elif all(c[j] > o[j] and abs(c[j] - o[j]) >= 0.5 * a[j] for j in (i - 2, i - 1, i)) and c[i] > c[i - 1] > c[i - 2]:
+            key = "three_soldiers"
+        elif all(c[j] < o[j] and abs(c[j] - o[j]) >= 0.5 * a[j] for j in (i - 2, i - 1, i)) and c[i] < c[i - 1] < c[i - 2]:
+            key = "three_crows"
+        elif pred and green and o[i] <= c[i - 1] and c[i] >= o[i - 1] and body > 1.2 * pb and pb >= 0.3 * a[i] and body >= 0.7 * a[i] and tr != "up":
+            key = "bull_engulfing"
+        elif pgreen and red and o[i] >= c[i - 1] and c[i] <= o[i - 1] and body > 1.2 * pb and pb >= 0.3 * a[i] and body >= 0.7 * a[i] and tr != "down":
+            key = "bear_engulfing"
+        elif pred and green and abs(l[i] - l[i - 1]) <= 0.05 * a[i] and tr == "down" and pb >= 0.4 * a[i] and body >= 0.4 * a[i]:
+            key = "tweezer_bottom"
+        elif pgreen and red and abs(h[i] - h[i - 1]) <= 0.05 * a[i] and tr == "up" and pb >= 0.4 * a[i] and body >= 0.4 * a[i]:
+            key = "tweezer_top"
+        elif body >= 0.85 * rng and rng >= 1.2 * a[i]:
+            key = "bull_marubozu" if green else "bear_marubozu"
+        elif lo_w >= 2 * body and up_w <= max(body, 0.1 * rng) and rng >= 0.6 * a[i] and tr in ("down", "up"):
+            key = "hammer" if tr == "down" else "hanging_man"
+        elif up_w >= 2 * body and lo_w <= max(body, 0.1 * rng) and rng >= 0.6 * a[i] and tr in ("down", "up"):
+            key = "inverted_hammer" if tr == "down" else "shooting_star"
+        elif body <= 0.08 * rng and rng >= 0.5 * a[i]:
+            key = "doji"
+        elif h[i] < h[i - 1] and l[i] > l[i - 1] and (h[i - 1] - l[i - 1]) >= 1.6 * a[i] and rng <= 0.5 * (h[i - 1] - l[i - 1]):
+            key = "inside_bar"
+        if key:
+            name, side, _ = PATTERNS[key]
+            out.append({"i": i, "t": int(cs[i][0]), "key": key, "name": name, "side": side,
+                        "price": h[i] if side == "bear" else l[i]})
+    return out
+
+
+def pattern_record(cs: list[list[float]], found: list[dict]) -> dict[str, dict]:
+    """For each pattern: how often the price moved its way AFTER candles later (bull: higher, bear: lower), and the average move."""
+    c = [x[4] for x in cs]
+    rec: dict[str, dict] = {}
+    for p in found:
+        j = p["i"] + AFTER
+        if j >= len(c):
+            continue
+        mv = c[j] / c[p["i"]] - 1
+        r = rec.setdefault(p["key"], {"n": 0, "right": 0, "sum": 0.0})
+        r["n"] += 1
+        if p["side"] == "bull":
+            r["right"] += int(mv > 0)
+        elif p["side"] == "bear":
+            r["right"] += int(mv < 0)
+        r["sum"] += mv
+    return {k: {"cases": v["n"], "right": v["right"], "avg_move": round(v["sum"] / v["n"], 5) if v["n"] else 0.0} for k, v in rec.items()}
+
+
+def liquidity(cs: list[list[float]], st: list[Struct], a: list[float], bands: int = 60) -> dict:
+    """Estimated liquidity per price band around the current price (0..1 per layer), plus the strongest bands."""
+    n = len(cs)
+    if n < 20:
+        return {"bands": [], "top": []}
+    h = [x[2] for x in cs]
+    l = [x[3] for x in cs]
+    c = [x[4] for x in cs]
+    qv = [float(x[6]) if len(x) > 6 else float(x[5]) * x[4] for x in cs]
+    px = c[-1]
+    lo_p, hi_p = min(l[-200:]), max(h[-200:])
+    span = max(hi_p - lo_p, px * 0.02)
+    lo_p, hi_p = max(px - span * 0.9, 0.0) , px + span * 0.9
+    step = (hi_p - lo_p) / bands
+    stops = [0.0] * bands
+    liq_l = [0.0] * bands
+    liq_s = [0.0] * bands
+    vol = [0.0] * bands
+
+    def b(p: float) -> int | None:
+        k = int((p - lo_p) / step)
+        return k if 0 <= k < bands else None
+
+    # highest high / lowest low AFTER each candle (to know what the price already took)
+    suf_hi, suf_lo = [0.0] * n, [0.0] * n
+    mh, ml = -math.inf, math.inf
+    for i in range(n - 1, -1, -1):
+        suf_hi[i], suf_lo[i] = mh, ml
+        mh, ml = max(mh, h[i]), min(ml, l[i])
+    # 1) stop pools beyond swing highs / lows the price has not run yet
+    swings = [s for s in st if s.kind in ("R", "S") and s.born < n]
+    for s in swings:
+        i = max(0, s.born - 3)  # the swing candle (known 3 candles later)
+        # equal highs / lows land in the same band and add up there (a known pool of stops), newer swings count more
+        if s.kind == "R" and suf_hi[i] <= s.lo:
+            k = b(s.lo + 0.1 * a[-1])
+            if k is not None:
+                stops[k] += 0.5 + 0.5 * math.exp(-(n - i) / 150)
+        if s.kind == "S" and suf_lo[i] >= s.lo:
+            k = b(s.lo - 0.1 * a[-1])
+            if k is not None:
+                stops[k] += 0.5 + 0.5 * math.exp(-(n - i) / 150)
+    stops = [math.sqrt(x) for x in stops]  # more equal swings = more stops, but one crowded level must not hide the rest
+    # 2) estimated liquidation levels of positions opened on each candle, weighted by its traded money
+    for i in range(max(0, n - 300), n):
+        e = c[i]
+        for lev, w in LEVERAGE:
+            ll = e * (1 - 1 / lev + MAINT)
+            sl = e * (1 + 1 / lev - MAINT)
+            if suf_lo[i] > ll:  # longs not liquidated yet
+                k = b(ll)
+                if k is not None:
+                    liq_l[k] += qv[i] * w
+            if suf_hi[i] < sl:  # shorts not liquidated yet
+                k = b(sl)
+                if k is not None:
+                    liq_s[k] += qv[i] * w
+    # 3) traded volume by price (high-volume areas)
+    for i in range(max(0, n - 300), n):
+        k = b((h[i] + l[i] + c[i]) / 3)
+        if k is not None:
+            vol[k] += qv[i]
+
+    def norm(xs: list[float]) -> list[float]:
+        m = max(xs) or 1.0
+        return [round(x / m, 3) for x in xs]
+
+    stops_n, ll_n, ls_n, vol_n = norm(stops), norm(liq_l), norm(liq_s), norm(vol)
+    total = [0.4 * s + 0.4 * max(x, y) + 0.2 * v for s, x, y, v in zip(stops_n, ll_n, ls_n, vol_n)]
+    total_n = norm(total)
+    rows = [{"lo": lo_p + k * step, "hi": lo_p + (k + 1) * step, "score": total_n[k], "stops": stops_n[k],
+             "liq_long": ll_n[k], "liq_short": ls_n[k], "volume": vol_n[k]} for k in range(bands)]
+
+    def why(r: dict) -> str:
+        parts = []
+        if r["stops"] >= 0.4:
+            parts.append("stop orders beyond an untouched " + ("high" if r["lo"] > px else "low"))
+        if max(r["liq_long"], r["liq_short"]) >= 0.4:
+            parts.append(("long" if r["liq_long"] >= r["liq_short"] else "short") + " liquidation levels")
+        if r["volume"] >= 0.5:
+            parts.append("a lot of past trading")
+        return ", ".join(parts) or "a mix of smaller sources"
+
+    above = sorted((r for r in rows if r["lo"] > px), key=lambda r: -r["score"])[:2]
+    below = sorted((r for r in rows if r["hi"] < px), key=lambda r: -r["score"])[:2]
+    top = [{"lo": r["lo"], "hi": r["hi"], "score": r["score"], "where": "above" if r["lo"] > px else "below", "why": why(r)}
+           for r in above + below if r["score"] >= 0.3]
+    return {"bands": rows, "top": top, "price": px}
+
+
+def analyze(closed: list[list[float]], show: int = 200) -> dict:
+    """Everything the chart school page draws, from closed candles (oldest first). The live forming candle is added by the caller."""
+    o = [x[1] for x in closed]
+    h = [x[2] for x in closed]
+    l = [x[3] for x in closed]
+    c = [x[4] for x in closed]
+    n = len(closed)
+    if n < 30:
+        return {"candles": closed, "patterns": [], "record": {}, "support": [], "resistance": [], "zones": [], "gaps": [], "liquidity": {"bands": [], "top": []}}
+    a = atr_list(h, l, c)
+    st = structures(h, l, o, c, a)
+    found = detect_patterns(closed, a)
+    record = pattern_record(closed, found)
+    first = max(0, n - show)
+    res, sup = levels_at(st, n - 1, a[-1], window=show)
+    px = c[-1]
+    zones = [{"kind": s.kind, "lo": s.lo, "hi": s.hi, "t": int(closed[max(0, s.born - 3)][0])}
+             for s in st if s.kind in ("DZ", "SZ") and s.dead >= n and s.born >= first]
+    gaps = [{"kind": s.kind, "lo": s.lo, "hi": s.hi, "t": int(closed[max(0, s.born - 2)][0])}
+            for s in st if s.kind in ("BFVG", "SFVG") and s.dead >= n and s.born >= first]
+    # nearest few of each, so the chart stays readable
+    zones = sorted(zones, key=lambda z: abs((z["lo"] + z["hi"]) / 2 - px))[:3]
+    gaps = sorted(gaps, key=lambda z: abs((z["lo"] + z["hi"]) / 2 - px))[:2]
+    res = sorted((r for r in res if r > px), key=lambda r: r - px)[:2]
+    sup = sorted((s for s in sup if s < px), key=lambda s: px - s)[:2]
+    return {
+        "candles": closed[first:],
+        "patterns": [p for p in found if p["i"] >= first],
+        "record": record,
+        "support": sup, "resistance": res, "zones": zones, "gaps": gaps,
+        "atr": a[-1],
+        "liquidity": liquidity(closed, st, a),
+    }

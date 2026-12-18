@@ -1425,6 +1425,67 @@ class FlowRadar:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
         return web.json_response(self.signals.movers(), dumps=dumps)
 
+    async def learn_api(self, request: web.Request) -> web.Response:
+        """Chart school: live candles with patterns, levels, zones, gaps and the liquidity estimate for one coin."""
+        from .learn import PATTERNS, STRUCT_INFO, analyze
+        sym = request.match_info["symbol"].upper()
+        if not sym.endswith("USDT"):
+            sym += "USDT"
+        tf = str(request.query.get("tf") or "1h")
+        if tf not in ("5m", "15m", "1h", "4h", "1d") or self.feed is None:
+            return web.json_response({"error": "Unknown time frame."}, status=400)
+        if not self._access(request).has("data") and sym not in self.payments.free_coins:
+            return self._locked("data")
+        step = STEP_MS[tf]
+        now_ms = int(time.time() * 1000)
+        cache = self.__dict__.setdefault("_learn_cache", {})
+        hit = cache.get((sym, tf))
+        if hit is None or now_ms - hit[0] > min(60_000, step // 4) or (hit[1]["candles"] and now_ms - hit[1]["candles"][-1][0] >= 2 * step):
+            try:
+                closed = await self.feed.klines(sym, tf, limit=1000)
+            except Exception as e:
+                if hit is None:
+                    return web.json_response({"error": f"Price history is not reachable right now ({str(e)[:80]})."}, status=503)
+                closed = None
+            if closed is not None:
+                closed = [r for r in closed if r[0] + step <= now_ms]  # finished candles only
+                if not closed:
+                    return web.json_response({"error": "No price history for this coin."}, status=404)
+                hit = (now_ms, analyze(closed))
+                cache[(sym, tf)] = hit
+                while len(cache) > 40:  # a few coins and time frames are enough to keep
+                    cache.pop(next(iter(cache)))
+        d = dict(hit[1])
+        # the candle that is still forming, from the live trade feed (or the last price)
+        col = self.collectors.get("spot")
+        f = col.flows.get(sym) if col else None
+        start = now_ms // step * step
+        last = d["candles"][-1] if d["candles"] else None
+        live = None
+        if f is not None and f.last_price > 0:
+            mine = [x for x in f.candles(step // 1000, limit=2) if x[0] * 1000 == start]
+            if mine:
+                x = mine[-1]
+                live = [start, x[1], x[2], x[3], x[4], 0.0, float(x[5])]
+            else:
+                live = [start, f.last_price, f.last_price, f.last_price, f.last_price, 0.0, 0.0]
+            if last is not None and live is not None and last[0] < start and not mine:
+                live[1] = last[4]  # opens where the last candle closed
+                live[2], live[3] = max(live[1], f.last_price), min(live[1], f.last_price)
+        try:  # Binance's own forming candle is exact for every time frame (the live feed only remembers the last hour)
+            for k in await self.klines.get("spot", sym, tf, 2):
+                if (k[0] if k[0] > 1e12 else k[0] * 1000) == start:
+                    live = [start, k[1], k[2], k[3], k[4], 0.0, float(k[5])]
+                    if f is not None and f.last_price > 0:  # newer than Binance's few-seconds cache
+                        live[4] = f.last_price
+                        live[2], live[3] = max(live[2], f.last_price), min(live[3], f.last_price)
+        except Exception:
+            pass  # Binance busy or not reachable: keep the candle built from the live feed
+        d["live"] = live if (last is None or start > last[0]) else None
+        d.update(symbol=sym, tf=tf, info={"patterns": {k: {"name": v[0], "side": v[1], "meaning": v[2]} for k, v in PATTERNS.items()},
+                                          "structs": {k: {"name": v[0], "meaning": v[1]} for k, v in STRUCT_INFO.items()}})
+        return web.json_response(d, dumps=dumps, headers={"Cache-Control": "no-store"})
+
     async def signals_coin_api(self, request: web.Request) -> web.Response:
         sym = request.match_info["symbol"].upper()
         d = self.signals.coin(sym) if self.signals else None
@@ -2015,6 +2076,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/signals/record", fr.signals_record_api)
     app.router.add_get("/api/signals/movers", fr.signals_movers_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
+    app.router.add_get("/api/learn/{symbol}", fr.learn_api)
     app.router.add_get("/api/strats", fr.btc_api)
     app.router.add_get("/api/strats/board", fr.strats_board_api)
     app.router.add_get("/api/strats/coins", fr.strats_coins_api)
