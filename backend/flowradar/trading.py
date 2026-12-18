@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timezone
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlencode
 
@@ -117,6 +118,11 @@ class BinanceAccount:
             raise TradeError(f"Could not reach Binance: {e}") from e
 
 
+
+@asynccontextmanager
+async def _no_lock():
+    yield
+
 class Trader:
     def __init__(self, session: aiohttp.ClientSession, cfg: Settings, symbols_fn, price_fn) -> None:  # type: ignore[no-untyped-def]
         self.cfg = cfg
@@ -136,6 +142,7 @@ class Trader:
         self._day = ""
         self._count = 0
         self._lock = asyncio.Lock()
+        self._guard_lock = asyncio.Lock()
         tl = Path(cfg.trade_log) if cfg.trade_log else None
         self.guard = LossGuard(tl.with_name(tl.stem + "-guard.json") if tl else None)
 
@@ -258,41 +265,46 @@ class Trader:
         if reduce_only:
             params["reduceOnly"] = "true"
 
-        if self.guard.active and not reduce_only:
-            # daily loss limit / cool-down (guard.py): read the account's value right before an opening order
+        # A spot sell only closes what you hold, like a reduce-only futures order: the loss limit never blocks it.
+        opening = not reduce_only and not (market == "spot" and side == "SELL")
+        guarded = self.guard.active and opening
+        # One guarded order at a time, so two orders sent together can't both slip past the cool-down check.
+        async with (self._guard_lock if guarded else _no_lock()):
+            if guarded:
+                # daily loss limit / cool-down (guard.py): read the account's value right before an opening order
+                try:
+                    self.guard.check(market, await self.equity(market))
+                except GuardBlocked as e:
+                    raise TradeError(str(e)) from e
+            async with self._lock:
+                today = self._today()
+                if self._day != today:
+                    self._day, self._count = today, 0
+                if self._count >= self.cfg.max_orders_per_day:
+                    raise TradeError(f"Daily limit of {self.cfg.max_orders_per_day} orders reached (MAX_ORDERS_PER_DAY).")
+                self._count += 1
+            path = "/api/v3/order" if market == "spot" else "/fapi/v1/order"
+            entry = {"action": "order", "mode": self.cfg.trading_mode, "market": market, "params": params, "est_usd": round(notional, 2)}
             try:
-                self.guard.check(market, await self.equity(market))
-            except GuardBlocked as e:
-                raise TradeError(str(e)) from e
-        async with self._lock:
-            today = self._today()
-            if self._day != today:
-                self._day, self._count = today, 0
-            if self._count >= self.cfg.max_orders_per_day:
-                raise TradeError(f"Daily limit of {self.cfg.max_orders_per_day} orders reached (MAX_ORDERS_PER_DAY).")
-            self._count += 1
-        path = "/api/v3/order" if market == "spot" else "/fapi/v1/order"
-        entry = {"action": "order", "mode": self.cfg.trading_mode, "market": market, "params": params, "est_usd": round(notional, 2)}
-        try:
-            try:
-                res = await self.accounts[market].request("POST", path, params)
+                try:
+                    res = await self.accounts[market].request("POST", path, params)
+                except TradeError as e:
+                    # the book moved between reading it and sending: re-price one tick behind the fresh best price, once
+                    if not (req.get("at_touch") and ("-5022" in str(e) or "-2010" in str(e))):
+                        raise
+                    bid, ask = await self.best_bid_ask(market, symbol)
+                    px = bid - info.tick_size if side == "BUY" else ask + info.tick_size
+                    if px <= 0:
+                        raise
+                    params = {**params, "price": floor_step(px, info.tick_size), "newClientOrderId": f"fr_{int(time.time() * 1000)}r"}
+                    entry["params"] = params
+                    res = await self.accounts[market].request("POST", path, params)
             except TradeError as e:
-                # the book moved between reading it and sending: re-price one tick behind the fresh best price, once
-                if not (req.get("at_touch") and ("-5022" in str(e) or "-2010" in str(e))):
-                    raise
-                bid, ask = await self.best_bid_ask(market, symbol)
-                px = bid - info.tick_size if side == "BUY" else ask + info.tick_size
-                if px <= 0:
-                    raise
-                params = {**params, "price": floor_step(px, info.tick_size), "newClientOrderId": f"fr_{int(time.time() * 1000)}r"}
-                entry["params"] = params
-                res = await self.accounts[market].request("POST", path, params)
-        except TradeError as e:
-            self._log({**entry, "ok": False, "error": str(e)})
-            raise
-        self._log({**entry, "ok": True, "result": res})
-        if not reduce_only:
-            self.guard.placed(market)
+                self._log({**entry, "ok": False, "error": str(e)})
+                raise
+            self._log({**entry, "ok": True, "result": res})
+            if opening:
+                self.guard.placed(market)
         return {"ok": True, "order": res, "sent": params, "mode": self.cfg.trading_mode}
 
     async def equity(self, market: str) -> float:
@@ -341,14 +353,17 @@ class Trader:
         path = "/api/v3/order" if market == "spot" else "/fapi/v1/order"
         return await self.accounts[market].request("GET", path, {"symbol": symbol, "orderId": int(order_id)})
 
-    async def fills(self, market: str, days: int = 7) -> tuple[list[dict], list[str]]:
-        """Your own fills of the last days (Binance keeps 7 days for these calls) and the coins that were read.
-        Futures: every coin with a fee or profit in that time. Spot: coins you hold plus the biggest coins."""
+    async def fills(self, market: str, days: int = 7) -> dict:
+        """Your own fills of the last days and the coins that were read. Futures: every coin with a fee or profit in
+        that time. Spot: coins you hold plus the biggest coins. Every fill in the window is read (more than 1000 per
+        coin are fetched in smaller time slices); "start" is each position when the window began, worked out from
+        what is open now, or None when not every fill could be read."""
         self._need()
         acc = self.accounts[market]
-        since = int(time.time() * 1000) - max(1, min(7, days)) * 86_400_000
+        now = int(time.time() * 1000)
+        since = now - max(1, min(7, days)) * 86_400_000
         if market == "futures":
-            income = await acc.request("GET", "/fapi/v1/income", {"limit": 1000})
+            income = await acc.request("GET", "/fapi/v1/income", {"limit": 1000, "startTime": since})
             syms = sorted({str(i.get("symbol")) for i in income or [] if i.get("symbol") and int(i.get("time") or 0) >= since})
         else:
             bal = await self.account("spot")
@@ -356,16 +371,68 @@ class Trader:
             syms = list(dict.fromkeys(held + ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"]))
         syms = syms[:20]  # each call costs request weight; 20 coins stays far under Binance's limits
         path = "/fapi/v1/userTrades" if market == "futures" else "/api/v3/myTrades"
+        span = 7 * 86_400_000 - 1 if market == "futures" else 86_400_000 - 1  # the widest time range each call takes
+        budget = {"left": 150}
+        complete = True
+
+        async def get(sym: str, a: int | None = None, b: int | None = None) -> list[dict]:
+            budget["left"] -= 1
+            p: dict[str, Any] = {"symbol": sym, "limit": 1000}
+            if a is not None:
+                p["startTime"], p["endTime"] = a, b
+            return list(await acc.request("GET", path, p) or [])
+
+        async def sliced(sym: str, a: int, b: int) -> list[dict]:
+            """Every fill from a to b: a slice that comes back full (1000) is split in two and read again."""
+            nonlocal complete
+            if budget["left"] <= 0:
+                complete = False
+                return []
+            rows = await get(sym, a, b)
+            if len(rows) < 1000 or b - a < 2_000:
+                if len(rows) >= 1000:
+                    complete = False
+                return rows
+            mid = (a + b) // 2
+            return await sliced(sym, a, mid) + await sliced(sym, mid + 1, b)
+
         out: list[dict] = []
         for sym in syms:
             try:
-                rows = await acc.request("GET", path, {"symbol": sym, "limit": 1000})
+                rows = await get(sym)  # the newest 1000: usually the whole window in one call
+                if len(rows) >= 1000:
+                    oldest = min(int(r.get("time") or 0) for r in rows)
+                    a = since
+                    while a <= oldest and budget["left"] > 0:  # read the older part in slices the API accepts
+                        b = min(a + span, oldest)
+                        rows += await sliced(sym, a, b)
+                        a = b + 1
+                    if a <= oldest:
+                        complete = False
             except TradeError as e:
                 if "-1121" in str(e):  # not a coin on this exchange
                     continue
                 raise
-            out += [r for r in rows or [] if int(r.get("time") or 0) >= since]
-        return out, syms
+            seen: set = set()
+            for r in rows:
+                if int(r.get("time") or 0) >= since and r.get("id") not in seen:
+                    seen.add(r.get("id"))
+                    out.append(r)
+        start = None
+        if complete:
+            if market == "futures":
+                risk = await acc.request("GET", "/fapi/v2/positionRisk")
+                now_pos = {}
+                for p in risk or []:
+                    ps = str(p.get("positionSide") or "BOTH").upper()
+                    k = f"{p['symbol']}|{ps}" if ps in ("LONG", "SHORT") else p["symbol"]
+                    now_pos[k] = float(p.get("positionAmt") or 0)
+            else:
+                held_qty = {b["asset"] + "USDT": b["free"] + b["locked"] for b in bal["balances"]}
+                now_pos = {s: held_qty.get(s, 0.0) for s in syms}
+            from .journal import start_positions
+            start = start_positions(out, now_pos, market)
+        return {"fills": out, "symbols": syms, "start": start, "complete": complete}
 
     async def open_orders(self, market: str, symbol: str | None = None) -> list[dict]:
         self._need()

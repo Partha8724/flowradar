@@ -3,7 +3,9 @@
 Sources, in order:
   funding + open interest: Binance USD-M futures (fapi.binance.com). Binance refuses some server addresses
   (HTTP 451); then OKX's USDT perpetual for the same coin, and the answer says which exchange it came from.
-  liquidations: OKX's public liquidation feed (Binance has no public history of them any more).
+  liquidations: OKX's public WebSocket liquidation channel, kept for 24 hours in memory (OKX no longer serves
+  liquidation history over REST; Binance has no public history either). OKX sends at most one liquidation per
+  contract per second, so the totals are a lower bound and count only since this server connected.
 Answers are kept for 60 seconds, so many visitors cost the exchanges one request a minute per coin.
 
 The liquidation price ladder is arithmetic, not exchange data: where a position opened at the current price
@@ -14,14 +16,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from typing import Any
 
 import aiohttp
+
+from .util import loads
 
 log = logging.getLogger("flowradar.derivs")
 
 BINANCE = "https://fapi.binance.com"
 OKX = "https://www.okx.com"
+OKX_WS = "wss://ws.okx.com:8443/ws/v5/public"
+DAY_MS = 86_400_000
 TTL = 60.0
 BLOCK_SEC = 3600.0  # after Binance refuses this server, try OKX first for an hour
 MMR = 0.004
@@ -60,10 +67,78 @@ def parse_okx_liqs(data: Any, ct_val: float, now_ms: int) -> dict:
             "oldest": events[-1]["time"] if events else None, "count": len(events), "recent": events[:15]}
 
 
+
+class OkxLiqFeed:
+    """OKX's public liquidation channel for USDT perpetuals, the last 24 hours per coin."""
+
+    def __init__(self, session: aiohttp.ClientSession, url: str = OKX_WS) -> None:
+        self.session = session
+        self.url = url
+        self.events: dict[str, deque] = {}
+        self.since = 0  # when the first connection came up (ms); totals count from here
+        self.connected = False
+        self.error = ""
+
+    def add(self, msg: dict, now_ms: int) -> int:
+        n = 0
+        for block in (msg or {}).get("data") or []:
+            inst = str(block.get("instId") or "")
+            if not inst.endswith("-USDT-SWAP"):
+                continue
+            dq = self.events.setdefault(inst.removesuffix("-SWAP"), deque(maxlen=20000))
+            for d in block.get("details") or []:
+                dq.append(d)
+                n += 1
+        for dq in self.events.values():
+            while dq and now_ms - int(dq[0].get("ts") or 0) > DAY_MS:
+                dq.popleft()
+        return n
+
+    def block(self, uly: str) -> dict:
+        return {"data": [{"details": list(self.events.get(uly) or ())}]}
+
+    async def run(self) -> None:
+        delay = 2.0
+        while True:
+            try:
+                async with self.session.ws_connect(self.url, heartbeat=None, timeout=aiohttp.ClientWSTimeout(ws_close=10)) as ws:
+                    await ws.send_json({"op": "subscribe", "args": [{"channel": "liquidation-orders", "instType": "SWAP"}]})
+                    self.connected, self.error, delay = True, "", 2.0
+                    if not self.since:
+                        self.since = int(time.time() * 1000)
+                    while True:
+                        try:
+                            m = await ws.receive(timeout=25)
+                        except asyncio.TimeoutError:
+                            await ws.send_str("ping")  # OKX closes a quiet connection after 30 s
+                            continue
+                        if m.type != aiohttp.WSMsgType.TEXT:
+                            break
+                        if m.data == "pong":
+                            continue
+                        try:
+                            msg = loads(m.data)
+                        except Exception:
+                            continue
+                        if msg.get("event") == "error":
+                            self.error = str(msg.get("msg") or "subscribe refused")[:120]
+                            break
+                        if "data" in msg:
+                            self.add(msg, int(time.time() * 1000))
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self.error = str(e)[:120] or type(e).__name__
+            self.connected = False
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 60.0)
+
 class DerivsDesk:
-    def __init__(self, session: aiohttp.ClientSession, binance: str = BINANCE, okx: str = OKX) -> None:
+    def __init__(self, session: aiohttp.ClientSession, binance: str = BINANCE, okx: str = OKX,
+                 liq_feed: OkxLiqFeed | None = None) -> None:
         self.session = session
         self.binance, self.okx = binance, okx
+        self.liq_feed = liq_feed
         self.cache: dict[str, tuple[float, dict]] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.ct_val: dict[str, float] = {}
@@ -113,13 +188,18 @@ class DerivsDesk:
                 "oi_usd": round(oi_usd, 2), "oi_chg_24h": chg}
 
     async def _liqs(self, sym: str) -> dict | None:
+        feed = self.liq_feed
+        if feed is None or not feed.since:
+            raise RuntimeError(feed.error if feed and feed.error else "liquidation feed not connected yet")
         inst = okx_inst(sym)
         if inst not in self.ct_val:
             d = await self._get(self.okx + "/api/v5/public/instruments", {"instType": "SWAP", "instId": inst})
             self.ct_val[inst] = float(d["data"][0]["ctVal"])
-        d = await self._get(self.okx + "/api/v5/public/liquidation-orders",
-                            {"instType": "SWAP", "uly": f"{sym.removesuffix('USDT')}-USDT", "state": "filled", "limit": 100})
-        return parse_okx_liqs(d, self.ct_val[inst], int(time.time() * 1000))
+        now = int(time.time() * 1000)
+        r = parse_okx_liqs(feed.block(inst.removesuffix("-SWAP")), self.ct_val[inst], now)
+        r["from"] = max(feed.since, now - DAY_MS)  # totals cover this time onward
+        r["sampled"] = True  # OKX sends at most one liquidation per contract per second
+        return r
 
     async def get(self, sym: str) -> dict:
         now = time.time()

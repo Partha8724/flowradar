@@ -93,8 +93,9 @@ def derivs_lines(derivs: dict[str, dict]) -> list[str]:
         if lq.get("count"):
             lo, sh = float(lq.get("long_24h") or 0), float(lq.get("short_24h") or 0)
             if lo or sh:
-                since = f" since {_hhmm(int(lq['oldest']))}" if lq.get("oldest") else ""
-                out.append(f"On OKX, {usd(lo)} of {_base(sym)} longs and {usd(sh)} of shorts were liquidated{since}.")
+                start = lq.get("from") or lq.get("oldest")
+                since = f" since {_hhmm(int(start))}" if start else ""
+                out.append(f"On OKX, at least {usd(lo)} of {_base(sym)} longs and {usd(sh)} of shorts were liquidated{since}.")
     return out
 
 

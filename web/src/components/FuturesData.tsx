@@ -3,7 +3,7 @@ import { ApiError, apiGet } from "../api";
 import { Paywall } from "./Billing";
 import { price, time, usd } from "../format";
 
-export interface Liqs { long_1h: number; short_1h: number; long_24h: number; short_24h: number; oldest: number | null; count: number }
+export interface Liqs { long_1h: number; short_1h: number; long_24h: number; short_24h: number; oldest: number | null; from?: number; sampled?: boolean; count: number }
 export interface Derivs {
   symbol: string; time: number; source?: string; price?: number; funding?: number; next_funding?: number;
   oi_usd?: number; oi_chg_24h?: number | null; liquidations?: Liqs | null; liq_source?: string;
@@ -46,7 +46,7 @@ export default function FuturesData({ symbol }: { symbol: string }) {
             {d.funding !== undefined && <tr><td className="left">Funding</td><td className={`num ${d.funding > 0 ? "up" : d.funding < 0 ? "down" : ""}`}>{fundingText(d.funding)}<div className="sub">≈ {fundingYearly(d.funding)}% a year{d.next_funding ? `, next at ${time(d.next_funding)}` : ""}</div></td></tr>}
             {d.oi_usd ? <tr><td className="left">Open interest</td><td className="num">{usd(d.oi_usd)}{typeof d.oi_chg_24h === "number" && <div className={`sub ${d.oi_chg_24h >= 0 ? "up" : "down"}`}>{d.oi_chg_24h >= 0 ? "+" : ""}{(d.oi_chg_24h * 100).toFixed(1)}% in 24h</div>}</td></tr> : null}
             {lq && lq.count > 0 && (
-              <tr><td className="left">Liquidated<div className="sub">{d.liq_source}{lq.oldest ? `, since ${time(lq.oldest)}` : ""}</div></td>
+              <tr><td className="left">Liquidated<div className="sub">{d.liq_source}{(lq.from ?? lq.oldest) ? `, since ${time((lq.from ?? lq.oldest) as number)}` : ""}{lq.sampled ? ", at least" : ""}</div></td>
                 <td className="num"><span className="down">{usd(lq.long_24h)} longs</span> · <span className="up">{usd(lq.short_24h)} shorts</span><div className="sub">last hour: {usd(lq.long_1h)} / {usd(lq.short_1h)}</div></td></tr>
             )}
           </tbody></table>
