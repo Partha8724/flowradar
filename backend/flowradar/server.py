@@ -157,6 +157,15 @@ class _Collector(Client):
         self.out.append(loads(obj) if isinstance(obj, str) else obj)
 
 
+def _rss_mb() -> int | None:
+    """Memory the server process uses now, in MB (Linux only)."""
+    try:
+        with open("/proc/self/statm") as fh:
+            return round(int(fh.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1_048_576)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 class FlowRadar:
     def __init__(self, cfg: Settings) -> None:
         self.cfg = cfg
@@ -852,6 +861,7 @@ class FlowRadar:
             self.monitor.current = self.monitor.problems()
             st = self.monitor.status()
         st["version"] = VERSION
+        st["memory_mb"] = _rss_mb()  # Render's free plan stops the server above 512 MB
         return web.json_response(st, status=200 if st["ok"] else 503, dumps=dumps, headers={"Cache-Control": "no-store"})
 
     async def poll_api(self, request: web.Request) -> web.Response:
