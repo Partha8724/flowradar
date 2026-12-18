@@ -177,7 +177,8 @@ class FlowRadar:
         # customer accounts: on Render's free plan only with an outside Postgres (its disk is wiped on restart)
         self.users = Users(self.cfg.database_url, Path(self.cfg.bot_data_dir).parent / "flowradar.db", self.session,
                            self.cfg.resend_api_key, self.cfg.mail_from,
-                           enabled=self.cfg.accounts_enabled and bool(self.cfg.database_url or not os.environ.get("RENDER")))
+                           enabled=self.cfg.accounts_enabled and bool(self.cfg.database_url or not os.environ.get("RENDER")),
+                           brevo_key=self.cfg.brevo_api_key)
         if self.cfg.accounts_enabled and not self.users.enabled:
             log.error("ACCOUNTS_ENABLED=1 but accounts are off: set DATABASE_URL to a Postgres database")
         self.alerter.start()
