@@ -10,7 +10,7 @@ export interface JournalSummary {
   net_usd: number; fees_usd: number; avg_win: number | null; avg_loss: number | null;
   flags: { key: string; text: string; count: number }[]; flagged_net_usd: number;
 }
-interface JournalResp { summary: JournalSummary; trips: Trip[]; flag_text: Record<string, string>; days: number; fills: number; mode: string; symbols: string[] }
+interface JournalResp { summary: JournalSummary; trips: Trip[]; flag_text: Record<string, string>; days: number; fills: number; mode: string; symbols: string[]; complete?: boolean }
 
 /** One plain sentence about the period. */
 export function journalHeadline(s: JournalSummary, days: number): string {
@@ -51,7 +51,7 @@ export default function Journal() {
           <button className="small" disabled={busy} onClick={load}>{busy ? "Reading…" : "Refresh"}</button>
         </div>
       </div>
-      <div className="muted small">Built from your own Binance fills (Binance shares the last 7 days). Positions opened before that are left out.</div>
+      <div className="muted small">Built from your own Binance fills (Binance shares the last 7 days). Positions opened before that are left out.{j?.complete === false ? " You traded a lot, so not every fill could be read; some trades may be missing." : ""}</div>
       {err ? <div className="down small">{err}</div> : !j ? <div className="muted small">Reading your trades…</div> : (
         <>
           <p className="small"><b>{journalHeadline(j.summary, j.days)}</b></p>
