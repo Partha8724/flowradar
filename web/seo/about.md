@@ -18,7 +18,7 @@ It is built for traders who want to see the money behind a move: who is in a hur
 
 ## Who runs it
 
-FlowRadar is built and run by the FlowRadar team. Questions, payments, refunds and receipts go to [support@flowradar.dpdns.org](mailto:support@flowradar.dpdns.org), and there is a Telegram channel at [t.me/Flowrader](https://t.me/Flowrader). The source code is public on [GitHub](https://github.com/Partha8724/flowradar).
+FlowRadar is built and run by the FlowRadar team. Questions, payments, refunds and receipts go to [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com), and there is a Telegram channel at [t.me/Flowrader](https://t.me/Flowrader). The source code is public on [GitHub](https://github.com/Partha8724/flowradar).
 
 ## Where the data comes from
 

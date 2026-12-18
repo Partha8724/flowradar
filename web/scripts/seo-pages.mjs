@@ -10,7 +10,7 @@ export const SITE = "https://flowradar.dpdns.org";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dist = join(root, "dist");
 const src = join(root, "seo");
-const EMAIL = "support@flowradar.dpdns.org";
+const EMAIL = "supportflowrader@gmail.com";
 
 // ---------- tiny markdown ----------
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

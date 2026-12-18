@@ -48,7 +48,7 @@ describe("public pages: structured data", () => {
     const graph = JSON.parse(blocks[0]);
     await valid(graph);
     const org = graph["@graph"].find((x) => x["@type"] === "Organization");
-    expect(org.email).toBe("support@flowradar.dpdns.org");
+    expect(org.email).toBe("supportflowrader@gmail.com");
     expect(org.logo && org.url && org.name).toBeTruthy();
     expect(graph["@graph"].some((x) => x["@type"] === "WebSite")).toBe(true);
     const home = render(parse(readFileSync(new URL("../../seo/home.md", import.meta.url), "utf8")).body);

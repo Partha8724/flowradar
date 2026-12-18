@@ -23,7 +23,7 @@ def _load_dotenv() -> None:
 _load_dotenv()
 
 
-DEFAULT_SUPPORT_EMAIL = "support@flowradar.dpdns.org"
+DEFAULT_SUPPORT_EMAIL = "supportflowrader@gmail.com"
 
 
 def _env(name: str, default: str) -> str:

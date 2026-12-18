@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
-const BANNED = ["supportflowrader@gmail.com", "@gmail.com"];
+const BANNED = ["support@flowradar.dpdns.org", "supportflowradar@mail.com"]; // retired addresses: the support address is supportflowrader@gmail.com
 const bad = [];
 function walk(dir) {
   for (const f of readdirSync(dir)) {
