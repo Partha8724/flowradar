@@ -1,0 +1,55 @@
+name: Edge search
+
+# Research only: tests ~245,000 big-money footprint rules on real Binance futures history
+# (15 top coins + gold), picks finalists on the train period and judges them once on unseen months.
+# Results are committed to reports/edge-search/ on this branch. Nothing here touches the live app.
+on:
+  workflow_dispatch:
+  push:
+    branches: [edge-search]
+    paths: ["tools/edge_search/**", ".github/workflows/edge-search.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edge-search
+  cancel-in-progress: true
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pandas numba
+      - uses: actions/cache@v4
+        with:
+          path: edge-data
+          key: edge-data-2025-01-2026-11-v1
+      - name: Download history (data.binance.vision)
+        run: python tools/edge_search/fetch_data.py --out edge-data --start 2025-01 --end 2026-11
+      - name: Run the search
+        run: python tools/edge_search/search.py --data edge-data --out reports/edge-search
+      - name: Save results to the branch
+        if: always()
+        run: |
+          cp edge-data/fetch_log.json reports/edge-search/ || true
+          python - <<'PY'
+          import pandas as pd
+          df = pd.read_csv("reports/edge-search/all_rules.csv.gz")
+          df.sort_values("t_tr", ascending=False).head(3000).to_csv("reports/edge-search/top3000_by_train.csv", index=False)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/edge-search/summary.json reports/edge-search/finalists.csv reports/edge-search/fetch_log.json reports/edge-search/top3000_by_train.csv || true
+          git commit -m "Edge search results (run ${{ github.run_id }})" || exit 0
+          git push
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge-search-report
+          path: reports/edge-search/
