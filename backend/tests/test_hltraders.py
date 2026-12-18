@@ -185,6 +185,7 @@ async def test_api_gating(tmp_path, monkeypatch):
         async with aiohttp.ClientSession() as s:
             j = await (await s.get(api + "/api/traders")).json()
             assert j["enabled"] and len(j["rows"]) == 8 and j["free_ranks"] == 5 and j["follow_limit"] == 1 and not j["all_open"]
+            assert j["read_at"] == 0  # nothing read yet
             r = await s.get(api + f"/api/traders/{A1}")
             assert r.status == 200 and (await r.json())["positions"][0]["coin"] == "BTC"
             assert (await s.get(api + f"/api/traders/{rank8}")).status == 402
@@ -194,3 +195,72 @@ async def test_api_gating(tmp_path, monkeypatch):
         assert A1 in fr.traders.followed
     finally:
         await runner.cleanup()
+
+
+class BusyHL(FakeHL):
+    """Answers the first `ok` position reads, then says "too many requests"."""
+
+    def __init__(self, ok):
+        super().__init__()
+        self.ok = ok
+        self.tries = 0
+
+    async def info(self, body):
+        if body["type"] == "clearinghouseState":
+            self.tries += 1
+            if self.ok <= 0:
+                raise hl.HLBusy("Hyperliquid is busy (too many requests); trying again shortly")
+            self.ok -= 1
+        return await super().info(body)
+
+
+def test_reads_are_spaced_and_stop_at_too_many_requests():
+    async def go():
+        d = TraderDesk(BusyHL(ok=1))
+        d.board = [{"addr": a, "rank": i} for i, a in enumerate((A1, A2, A3), 1)]
+        try:
+            await d.check_all(gap=0)
+        except hl.HLBusy:
+            return d, True
+        return d, False
+    d, stopped = asyncio.run(go())
+    assert stopped and d.client.tries == 2  # no third read after the refusal
+    assert d.read_at > 0 and not d.stale()  # the first read still counts: its positions stay on the page
+    assert [d.busy_wait() for _ in range(5)] == [60, 120, 300, 600, 600]
+
+
+def test_an_error_shows_only_once_nothing_could_be_read_for_a_while():
+    class Bad(FakeHL):
+        def __init__(self, bad):
+            super().__init__()
+            self.bad = bad
+
+        async def info(self, body):
+            if body.get("user") in self.bad:
+                raise hl.HLError("Hyperliquid answered HTTP 500")
+            return await super().info(body)
+
+    async def go():
+        d = TraderDesk(Bad({A2}))
+        d.board = [{"addr": A1, "rank": 1}, {"addr": A2, "rank": 2}]
+        await d.check_all(gap=0)
+        one_bad = d.error
+        d.client.bad = {A1, A2}
+        await d.check_all(gap=0)
+        recent = d.error  # positions read moments ago are still current enough
+        d.read_at = 0
+        await d.check_all(gap=0)
+        return one_bad, recent, d.error
+    one_bad, recent, old = asyncio.run(go())
+    assert one_bad == "" and recent == "" and old == "Hyperliquid answered HTTP 500"
+
+
+def test_traders_api_says_when_positions_were_read(monkeypatch):
+    d = TraderDesk(FakeHL())
+    asyncio.run(d.check_all(gap=0))
+    assert d.read_at == 0  # no board yet: nothing to read
+    d.board = [{"addr": A1, "rank": 1}]
+    asyncio.run(d.check_all(gap=0))
+    assert d.read_at > 0 and not d.stale()
+    monkeypatch.setattr(hl.time, "time", lambda: d.read_at / 1000 + hl.STALE_SEC + 1)
+    assert d.stale()
