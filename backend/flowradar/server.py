@@ -35,7 +35,7 @@ from .users import UserError, Users
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
-from .derivs import DerivsDesk
+from .derivs import DerivsDesk, OkxLiqFeed
 from .journal import journal as build_journal
 from .note import build_note
 from .record import SignalRecord
@@ -238,7 +238,9 @@ class FlowRadar:
         if self.cfg.top_traders_enabled:
             self.traders = TraderDesk(HLClient(self.session, self.cfg.hl_info_url, self.cfg.hl_board_url))
         self.klines = KlineCache(self.rest)
-        self.derivs = DerivsDesk(self.session)
+        # OKX liquidations arrive over a WebSocket; LIQ_FEED=0 turns it off (tests)
+        self.liq_feed = OkxLiqFeed(self.session) if os.environ.get("LIQ_FEED", "1") != "0" else None
+        self.derivs = DerivsDesk(self.session, liq_feed=self.liq_feed)
         # no MT5 broker connected: gold, silver and EUR/USD still come live from OKX and Binance public prices
         self.pricefeed = PublicPriceFeed(self.session, self.metals, self.rest["spot"] if self.cfg.enable_spot else None) \
             if self.cfg.public_fx_enabled else None
@@ -313,7 +315,7 @@ class FlowRadar:
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
-        ] + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
+        ] + ([asyncio.create_task(self.liq_feed.run())] if self.liq_feed else []) + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
             [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else [])
 
     async def cleanup(self, app: web.Application) -> None:
@@ -1073,11 +1075,12 @@ class FlowRadar:
         days = qint(request, "days", 7, 1, 7)
         t = self._trader(request)
         try:
-            fills, syms = await t.fills(market, days)
+            got = await t.fills(market, days)
         except TradeError as e:
             return web.json_response({"error": str(e)}, status=400)
-        out = build_journal(fills, self._asset_prices(), market)
-        return web.json_response({**out, "market": market, "days": days, "symbols": syms, "fills": len(fills),
+        out = build_journal(got["fills"], self._asset_prices(), market, got["start"])
+        return web.json_response({**out, "market": market, "days": days, "symbols": got["symbols"], "fills": len(got["fills"]),
+                                  "complete": got["complete"],
                                   "mode": "live" if t.cfg.trading_mode == "live" else "testnet", "ts": now_ms()}, dumps=dumps)
 
     async def note_api(self, request: web.Request) -> web.Response:
