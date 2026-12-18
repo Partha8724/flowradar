@@ -1685,3 +1685,9 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
 }
 .liqlist li { grid-template-columns: 70px 1fr; }
 .liqlist li > span:last-child { grid-column: 1 / -1; text-align: left; margin-top: -4px; }
+.learnlayers .chip.locked { color: var(--text-3); border-style: dashed; }
+.learnfree { margin: -6px 0 16px; }
+.learnfree .linkish { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; text-underline-offset: 3px; font: inherit; cursor: pointer; width: auto; min-height: 0; }
+.learnlocked .learnh { display: flex; align-items: center; gap: 8px; }
+.learnlocked .btn-white { height: 40px; font-size: 14px; margin-top: 6px; }
+.liqamt { color: var(--liq); font-weight: 650; }

@@ -58,3 +58,28 @@ def test_analyze_short_history_is_safe():
     rows, _ = _fall(10)
     d = analyze(rows)
     assert d["patterns"] == [] and d["liquidity"]["bands"] == []
+
+
+def test_chart_school_access_by_plan():
+    from flowradar.payments import DEFAULT_PLANS, FEATURES, Payments
+    from test_payments import cfg_on
+    assert FEATURES["learn"]["plan"] == "lite"
+    assert "learn" in DEFAULT_PLANS["lite"]["features"] and "learn" in DEFAULT_PLANS["pro"]["features"]
+    p = Payments(cfg_on())
+    assert not p.access(None).has("learn")  # free: candle patterns and support / resistance only
+    trial, _ = p.issue("trial", 3)
+    assert p.access(trial).has("learn")
+    lite, _ = p.issue("lite", 30)
+    assert p.access(lite).has("learn")
+    # a Lite license sold before Chart school existed lists only its old features: it still gets Chart school
+    old = p.signer.sign("lic", {"id": "abc123", "plan": "lite", "exp": 4_000_000_000, "iat": 1, "f": ["data", "alerts"]})
+    assert p.access(old).has("learn")
+
+
+def test_liquidity_bands_carry_real_traded_dollars():
+    rows = [[i * 3600_000, 100.0, 101.0, 99.0, 100.0 + (i % 3 - 1) * 0.2, 1.0, 5000.0, 0] for i in range(150)]
+    h = [r[2] for r in rows]; l = [r[3] for r in rows]; o = [r[1] for r in rows]; c = [r[4] for r in rows]
+    a = atr_list(h, l, c)
+    liq = liquidity(rows, structures(h, l, o, c, a), a)
+    total = sum(b["vol_usd"] for b in liq["bands"])
+    assert 0 < total <= 300 * 5000  # at most the money of the last 300 candles, counted once each

@@ -4,20 +4,22 @@ import { ApiError, apiGet } from "../api";
 import { Paywall } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import { tok, tokA } from "../theme";
-import { price as fmtPrice } from "../format";
+import { price as fmtPrice, usd } from "../format";
 
 type Row = number[]; // [t ms, o, h, l, c, vol, quote vol]
 interface Pat { t: number; key: string; name: string; side: "bull" | "bear" | "neutral"; price: number }
 interface Zone { kind: string; lo: number; hi: number; t: number }
-interface Band { lo: number; hi: number; score: number; stops: number; liq_long: number; liq_short: number; volume: number }
-interface Top { lo: number; hi: number; score: number; where: "above" | "below"; why: string }
+interface Band { lo: number; hi: number; score: number; stops: number; liq_long: number; liq_short: number; volume: number; vol_usd?: number }
+interface Top { lo: number; hi: number; score: number; where: "above" | "below"; why: string; vol_usd?: number }
 interface Rec { cases: number; right: number; avg_move: number }
 interface Data {
   symbol: string; tf: string; candles: Row[]; live: Row | null; patterns: Pat[]; record: Record<string, Rec>;
   support: number[]; resistance: number[]; zones: Zone[]; gaps: Zone[]; atr: number;
   liquidity: { bands: Band[]; top: Top[]; price?: number };
   info: { patterns: Record<string, { name: string; side: string; meaning: string }>; structs: Record<string, { name: string; meaning: string }> };
+  limited?: boolean; // no plan: candle patterns and support / resistance only
 }
+const PAID: Layer[] = ["zones", "gaps", "liquidity"];
 
 const TFS: [string, string][] = [["5m", "5 min"], ["15m", "15 min"], ["1h", "1 hour"], ["4h", "4 hours"], ["1d", "1 day"]];
 const COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "SUI"];
@@ -36,6 +38,8 @@ export default function Learn({ parts }: { parts: string[] }) {
   const [layers, setLayers] = useState<Record<Layer, boolean>>({ patterns: true, levels: true, zones: true, gaps: true, liquidity: true });
   const [sel, setSel] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [upsell, setUpsell] = useState(false);
+  const limited = !!d?.limited;
   const go = (c: string, t: string) => { location.hash = `#/learn/${c}/${t}`; };
 
   useEffect(() => {
@@ -75,15 +79,24 @@ export default function Learn({ parts }: { parts: string[] }) {
         </div>
       </div>
       <div className="learnlayers">
-        {LAYERS.map(([k, label]) => (
-          <button key={k} className={`chip lay-${k} ${layers[k] ? "on" : ""}`} aria-pressed={layers[k]} onClick={() => setLayers({ ...layers, [k]: !layers[k] })}>
-            <i />{label}
-          </button>
-        ))}
+        {LAYERS.map(([k, label]) => {
+          const locked = limited && PAID.includes(k);
+          return (
+            <button key={k} className={`chip lay-${k} ${layers[k] && !locked ? "on" : ""} ${locked ? "locked" : ""}`} aria-pressed={layers[k] && !locked}
+              onClick={() => (locked ? setUpsell(true) : setLayers({ ...layers, [k]: !layers[k] }))} title={locked ? "Included in the free trial, Lite and Pro" : undefined}>
+              {locked ? <Lock /> : <i />}{label}
+            </button>
+          );
+        })}
       </div>
+      {limited && (upsell ? (
+        <div style={{ maxWidth: 640, margin: "0 0 16px" }}><Paywall feature="learn" title="Demand & supply zones, gaps and the liquidity finder" compact /></div>
+      ) : (
+        <p className="small muted learnfree">Free: candle patterns and support / resistance on BTC and ETH. <button className="linkish" onClick={() => setUpsell(true)}>Unlock demand & supply, gaps, the liquidity finder and every coin</button> with the 3-day free trial or Lite.</p>
+      ))}
 
       {err === "locked" ? (
-        <div style={{ maxWidth: 640, margin: "24px auto" }}><Paywall feature="data" title={`Chart school on ${coin}`} /></div>
+        <div style={{ maxWidth: 640, margin: "24px auto" }}><Paywall feature="learn" title={`Chart school on ${coin} and every coin`} /></div>
       ) : (
         <div className="learngrid">
           <section className="card learnchart">
@@ -125,6 +138,13 @@ export default function Learn({ parts }: { parts: string[] }) {
                 </ul>
               </section>
             )}
+            {d && limited && (
+              <section className="card learnlocked">
+                <h2 className="learnh"><Lock /> Liquidity finder</h2>
+                <p className="small muted">See where stop orders and liquidations probably wait, above and below the price, as a live heatmap. Plus demand & supply zones and gaps.</p>
+                <button className="btn-white small" onClick={() => { setUpsell(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Try it free for 3 days</button>
+              </section>
+            )}
             {d && d.liquidity.top.length > 0 && (
               <section className="card">
                 <h2 className="learnh">Liquidity finder</h2>
@@ -132,7 +152,8 @@ export default function Learn({ parts }: { parts: string[] }) {
                 <ul className="learnlevels liqlist small">
                   {d.liquidity.top.map((t) => (
                     <li key={t.lo}><span className="tagl" style={{ opacity: 0.45 + t.score * 0.55 }}>{t.where === "above" ? "Above" : "Below"}</span>
-                      <b className="num">{price(t.lo)}–{price(t.hi)}</b><span className="muted">{t.why}</span></li>
+                      <b className="num">{price(t.lo)}–{price(t.hi)}</b>
+                      <span className="muted">{t.vol_usd ? <><b className="liqamt">{usd(t.vol_usd)} traded here</b> · </> : null}{t.why}</span></li>
                   ))}
                 </ul>
               </section>
@@ -145,6 +166,14 @@ export default function Learn({ parts }: { parts: string[] }) {
       <Concepts />
       <p className="small muted disclaimer">For learning. A pattern or level is a hint, never a sure thing: check the record of each pattern before trusting it. Not financial advice.</p>
     </div>
+  );
+}
+
+function Lock() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
   );
 }
 
@@ -229,6 +258,23 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
       }
     }
     const used: [number, number][] = []; // label rows already taken: never print a label on top of another
+    if (layers.liquidity) {
+      // mark the strongest zones with the money really traded at those prices (stops and liquidations cannot be counted)
+      g.font = "700 11px Inter, sans-serif";
+      for (const t of d.liquidity.top) {
+        const ym = y((t.lo + t.hi) / 2);
+        if (ym === null || ym < 14 || ym > H - 30) continue;
+        const text = `Liquidity${t.vol_usd ? ` · ${usd(t.vol_usd)} traded` : ""}`;
+        const w = g.measureText(text).width;
+        const xx = 14; // left side: the right edge holds the support / resistance labels
+        used.push([ym - 8, ym + 8]);
+        g.fillStyle = tokA("bg", 0.8);
+        g.beginPath(); g.roundRect(xx - 7, ym - 10, w + 14, 20, 10); g.fill();
+        g.fillStyle = tokA("liq", 0.95);
+        g.fillText(text, xx, ym + 4);
+      }
+      g.font = "600 11px Inter, sans-serif";
+    }
     const label = (text: string, xx: number, yy: number, color: string) => {
       if (used.some(([a, b]) => yy > a - 14 && yy < b + 14)) return;
       used.push([yy - 12, yy]);

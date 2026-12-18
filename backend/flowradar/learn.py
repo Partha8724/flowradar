@@ -208,8 +208,10 @@ def liquidity(cs: list[list[float]], st: list[Struct], a: list[float], bands: in
     stops_n, ll_n, ls_n, vol_n = norm(stops), norm(liq_l), norm(liq_s), norm(vol)
     total = [0.4 * s + 0.4 * max(x, y) + 0.2 * v for s, x, y, v in zip(stops_n, ll_n, ls_n, vol_n)]
     total_n = norm(total)
+    # vol_usd is a real number (money traded at these prices in the last 300 candles); the stop and liquidation
+    # layers are estimates, so they stay a 0..1 heat, never a dollar amount
     rows = [{"lo": lo_p + k * step, "hi": lo_p + (k + 1) * step, "score": total_n[k], "stops": stops_n[k],
-             "liq_long": ll_n[k], "liq_short": ls_n[k], "volume": vol_n[k]} for k in range(bands)]
+             "liq_long": ll_n[k], "liq_short": ls_n[k], "volume": vol_n[k], "vol_usd": round(vol[k])} for k in range(bands)]
 
     def why(r: dict) -> str:
         parts = []
@@ -223,7 +225,8 @@ def liquidity(cs: list[list[float]], st: list[Struct], a: list[float], bands: in
 
     above = sorted((r for r in rows if r["lo"] > px), key=lambda r: -r["score"])[:2]
     below = sorted((r for r in rows if r["hi"] < px), key=lambda r: -r["score"])[:2]
-    top = [{"lo": r["lo"], "hi": r["hi"], "score": r["score"], "where": "above" if r["lo"] > px else "below", "why": why(r)}
+    top = [{"lo": r["lo"], "hi": r["hi"], "score": r["score"], "where": "above" if r["lo"] > px else "below", "why": why(r),
+            "vol_usd": r["vol_usd"]}
            for r in above + below if r["score"] >= 0.3]
     return {"bands": rows, "top": top, "price": px}
 

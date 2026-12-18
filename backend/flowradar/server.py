@@ -1446,8 +1446,9 @@ class FlowRadar:
         tf = str(request.query.get("tf") or "1h")
         if tf not in ("5m", "15m", "1h", "4h", "1d") or self.feed is None:
             return web.json_response({"error": "Unknown time frame."}, status=400)
-        if not self._access(request).has("data") and sym not in self.payments.free_coins:
-            return self._locked("data")
+        full = self._access(request).has("learn")  # trial, Lite and Pro: everything; free: candle patterns and support / resistance
+        if not full and sym not in self.payments.free_coins:
+            return self._locked("learn")
         step = STEP_MS[tf]
         now_ms = int(time.time() * 1000)
         cache = self.__dict__.setdefault("_learn_cache", {})
@@ -1494,6 +1495,8 @@ class FlowRadar:
         except Exception:
             pass  # Binance busy or not reachable: keep the candle built from the live feed
         d["live"] = live if (last is None or start > last[0]) else None
+        if not full:
+            d.update(zones=[], gaps=[], liquidity={"bands": [], "top": []}, limited=True)
         d.update(symbol=sym, tf=tf, info={"patterns": {k: {"name": v[0], "side": v[1], "meaning": v[2]} for k, v in PATTERNS.items()},
                                           "structs": {k: {"name": v[0], "meaning": v[1]} for k, v in STRUCT_INFO.items()}})
         return web.json_response(d, dumps=dumps, headers={"Cache-Control": "no-store"})
