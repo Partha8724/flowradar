@@ -83,6 +83,7 @@ class Users:
         self.enabled = enabled and self.db.ok
         self._fails: dict[str, list[float]] = {}
         self._sends: dict[str, list[float]] = {}
+        self._jobs: set[asyncio.Task] = set()
         if self.db.ok:
             self._schema()
 
@@ -128,21 +129,40 @@ class Users:
             raise UserError("Too many wrong tries. Wait 15 minutes, or reset your password.")
 
     # ---------- codes ----------
-    async def _send_code(self, email: str, purpose: str, ip: str) -> None:
+    def _check_sends(self, email: str, ip: str) -> None:
+        if not self.can_email:
+            raise UserError("Email is not set up on this server yet.")
         if len(self._recent(self._sends, email, 3600)) >= SENDS_PER_HOUR or len(self._recent(self._sends, "ip:" + ip, 3600)) >= 20:
             raise UserError("Too many codes were sent. Try again in an hour.")
+
+    def _reserve_send(self, email: str, ip: str) -> None:
+        self._check_sends(email, ip)
+        self._sends.setdefault(email, []).append(time.time())
+        self._sends.setdefault("ip:" + ip, []).append(time.time())
+
+    def _send_later(self, email: str, purpose: str, ip: str) -> None:
+        """Send the code in the background, so the answer takes the same time whether or not the email has an account.
+        The caller has already counted it with _reserve_send."""
+        async def run() -> None:
+            try:
+                await self._send_code(email, purpose, ip, reserved=True)
+            except Exception as e:  # the caller already answered; just log it
+                log.warning("code email (%s) not sent: %s", purpose, e)
+        t = asyncio.create_task(run())
+        self._jobs.add(t)
+        t.add_done_callback(self._jobs.discard)
+
+    async def _send_code(self, email: str, purpose: str, ip: str, reserved: bool = False) -> None:
+        if not reserved:
+            self._reserve_send(email, ip)
         code = f"{secrets.randbelow(10**6):06d}"
         await self._q("DELETE FROM user_codes WHERE email = ? AND purpose = ?", (email, purpose))
         await self._q("INSERT INTO user_codes (email, purpose, code, expires, tries) VALUES (?, ?, ?, ?, 0)",
                       (email, purpose, _sha(email + ":" + code), int(time.time()) + CODE_MINUTES * 60))
-        self._sends[email].append(time.time())
-        self._sends["ip:" + ip].append(time.time())
         subject = "Your FlowRadar code" if purpose == "verify" else "Reset your FlowRadar password"
         what = "confirm your email" if purpose == "verify" else "set a new password"
         text = (f"Your FlowRadar code is {code}\n\nType it on FlowRadar to {what}. It works for {CODE_MINUTES} minutes.\n\n"
                 "If you didn't ask for this, you can ignore this email. Nobody from FlowRadar will ever ask you for this code.")
-        if not self.can_email:
-            raise UserError("Email is not set up on this server yet.")
         async with self.session.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {self.resend_key}"},
                                      json={"from": self.mail_from, "to": [email], "subject": subject, "text": text},
                                      timeout=aiohttp.ClientTimeout(total=15)) as r:
@@ -193,17 +213,22 @@ class Users:
     async def sign_up(self, email: str, pw: str, ip: str) -> None:
         email = norm_email(email)
         check_new_password(pw, email)
+        # Counted before anything is saved (blocked sign-ups leave no rows), and counted for every email,
+        # so the hourly limit can't be used to test which emails have accounts.
+        self._reserve_send(email, ip)
+        async with _hash_slots:
+            h = await asyncio.to_thread(_hash_pw, pw)  # hash every time, so the answer takes the same time
+        now = int(time.time())
+        await self._q("DELETE FROM users WHERE verified = 0 AND created < ?", (now - 7 * 86400,))  # old unconfirmed sign-ups
         u = await self._user_by_email(email)
         if u and u["verified"]:
             return  # same answer as a new sign-up, so nobody can test which emails have accounts
-        async with _hash_slots:
-            h = await asyncio.to_thread(_hash_pw, pw)
         if u:
             await self._q("UPDATE users SET pw = ? WHERE id = ?", (h, u["id"]))
         else:
             await self._q("INSERT INTO users (id, email, pw, verified, created) VALUES (?, ?, ?, 0, ?)",
-                          (secrets.token_hex(12), email, h, int(time.time())))
-        await self._send_code(email, "verify", ip)
+                          (secrets.token_hex(12), email, h, now))
+        self._send_later(email, "verify", ip)
 
     async def verify(self, email: str, code: str, ip: str) -> tuple[str, dict]:
         email = norm_email(email)
@@ -234,8 +259,9 @@ class Users:
 
     async def forgot(self, email: str, ip: str) -> None:
         email = norm_email(email)
+        self._reserve_send(email, ip)  # counted the same whether or not the email has an account
         if await self._user_by_email(email):
-            await self._send_code(email, "reset", ip)
+            self._send_later(email, "reset", ip)
         # same answer either way
 
     async def reset(self, email: str, code: str, pw: str, ip: str) -> tuple[str, dict]:
