@@ -23,6 +23,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,28 +115,47 @@ VARIANTS = {
 }
 
 
-def replay(cs: list[list[float]], keep) -> list[dict]:
+def setups(cs: list[list[float]]) -> list:
+    """Every setup the live rules find, candle by candle (before the one-per-6-hours rule). Slow part: run once."""
     h, l, o, c = [x[2] for x in cs], [x[3] for x in cs], [x[1] for x in cs], [x[4] for x in cs]
     a = atr_list(h, l, c)
     st = structures(h, l, o, c, a)
-    ctx = {"ema200": ema_list(c, 200)}
     ema = ema_list(c, 50)
-    out, last = [], {}
+    out = []
     for t in range(250, len(cs)):  # 250: the 200-hour average needs a warm-up, for every variant alike
-        for s in detect(cs, st, a, t, ema):
-            if not keep(s, cs, ctx):
-                continue
-            if t - last.get(s.side, -99) < 6:
-                continue
-            last[s.side] = t
-            d = decide(cs, t, s.side, s.entry, s.sl, s.tp1)
-            if d is None:
-                continue  # not decided by the end of the data
-            res, _, px = d
-            pct, r = returns(s.side, s.entry, s.sl, px)
-            out.append({"time": cs[t][0], "side": s.side, "kind": s.kind, "result": res, "pct": pct, "r": r,
-                        "risk_pct": round(abs(s.entry - s.sl) / s.entry * 100, 3)})
+        out += detect(cs, st, a, t, ema)
     return out
+
+
+def score(cs: list[list[float]], found: list, keep) -> list[dict]:
+    """The variant's filter, then one signal per side every 6 hours (as live), then the record's scoring."""
+    ctx = {"ema200": ema_list([x[4] for x in cs], 200)}
+    out, last = [], {}
+    for s in found:
+        t = s.t
+        if not keep(s, cs, ctx):
+            continue
+        if t - last.get(s.side, -99) < 6:
+            continue
+        last[s.side] = t
+        d = decide(cs, t, s.side, s.entry, s.sl, s.tp1)
+        if d is None:
+            continue  # not decided by the end of the data
+        res, _, px = d
+        pct, r = returns(s.side, s.entry, s.sl, px)
+        out.append({"time": cs[t][0], "side": s.side, "kind": s.kind, "result": res, "pct": pct, "r": r,
+                    "risk_pct": round(abs(s.entry - s.sl) / s.entry * 100, 3)})
+    return out
+
+
+def replay(cs: list[list[float]], keep) -> list[dict]:
+    return score(cs, setups(cs), keep)
+
+
+def _one(item):
+    sym, cs = item
+    found = setups(cs)
+    return sym, {name: [{**x, "symbol": sym} for x in score(cs, found, keep)] for name, keep in VARIANTS.items()}
 
 
 def stats(rows: list[dict]) -> dict:
@@ -182,13 +202,12 @@ def main() -> None:
         print(f"{s}: {len(cs)} candles", flush=True)
         if len(cs) >= 24 * 60:
             data[s] = cs
-    trades: dict[str, list[dict]] = {}
-    for name, keep in VARIANTS.items():
-        rows = []
-        for s, cs in data.items():
-            rows += [{**x, "symbol": s} for x in replay(cs, keep)]
-        trades[name] = rows
-        print(f"{name}: {len(rows)} trades", flush=True)
+    trades: dict[str, list[dict]] = {name: [] for name in VARIANTS}
+    with ProcessPoolExecutor() as pool:
+        for sym, per in pool.map(_one, data.items()):
+            for name, rows in per.items():
+                trades[name] += rows
+            print(f"{sym}: {len(per['today'])} signals with today's rules", flush=True)
 
     dev = {k: stats([x for x in v if x["time"] < split]) for k, v in trades.items()}
     held = {k: stats([x for x in v if x["time"] >= split]) for k, v in trades.items()}
