@@ -13,7 +13,8 @@ Limits: 1,200 "weight" per minute per IP. clearinghouseState costs 2, the others
 
 What this module does:
 - every 15 minutes: reads the leaderboard and keeps the 100 accounts worth $250k+ with the best 30-day profit;
-- every 20 seconds: reads the open positions of the top 25 and of every account someone follows (max 60), and
+- every 20 seconds: reads the open positions of the top 25 and of every account someone follows (max 60), one
+  account every half second (a burst of reads gets "too many requests"; then it waits 1 to 10 minutes), and
   turns each change into a move: opened, added, reduced, closed or flipped (long to short or back);
 - on request: one trader's full card (positions with their stops, win rate, worst drop, recent trades), cached 30 s.
 Nothing here trades. Every number comes from Hyperliquid; when it can't be read the error is passed on as is.
@@ -43,12 +44,19 @@ FOLLOW_TTL_SEC = 900  # a followed account stays watched 15 min after a browser 
 BOARD_EVERY_SEC = 900
 WATCH_EVERY_SEC = 20
 DETAIL_TTL_SEC = 30
+CHECK_GAP_SEC = 0.5  # one position read every half second, not 25 at once: Hyperliquid refuses bursts
+BUSY_WAIT_SEC = (60, 120, 300, 600)  # after "too many requests": wait longer each time it repeats
+STALE_SEC = 180  # only say the moves are paused when no account could be read for this long
 MOVE_MIN_CHANGE = 0.10  # an add / reduce must change the size by 10%+ (smaller changes are noise)
 WINDOWS = {"day": "1d", "week": "7d", "month": "30d", "allTime": "all"}
 
 
 class HLError(Exception):
     pass
+
+
+class HLBusy(HLError):
+    """Hyperliquid answered 429: too many requests from this server's address."""
 
 
 def valid_addr(a: str) -> bool:
@@ -262,7 +270,7 @@ class HLClient:
                 cm = self.session.post(url, json=body, **kw)
             async with cm as r:
                 if r.status == 429:
-                    raise HLError("Hyperliquid is busy (too many requests); trying again shortly")
+                    raise HLBusy("Hyperliquid is busy (too many requests); trying again shortly")
                 if r.status in (403, 451):
                     raise HLError("Hyperliquid does not answer this server's location")
                 if r.status != 200:
@@ -289,6 +297,9 @@ class TraderDesk:
         self.pos: dict[str, dict[str, float]] = {}  # addr -> {coin: signed size}
         self.pos_full: dict[str, list[dict]] = {}  # addr -> last positions (for moves' entry / leverage)
         self.pos_at: dict[str, int] = {}
+        self.read_at = 0  # ms: the last time any account's positions were read
+        self.busy_count = 0  # "too many requests" answers in a row
+        self._resume = ""  # the account a round stopped at, so the next round starts there
         self.moves: deque[dict] = deque(maxlen=1000)
         self.followed: dict[str, float] = {}  # addr -> last time a browser asked
         self._detail: dict[str, tuple[float, dict]] = {}
@@ -351,17 +362,50 @@ class TraderDesk:
     async def _check(self, addr: str) -> list[dict]:
         async with self._sem:
             state = await self.client.info({"type": "clearinghouseState", "user": addr})
-        return self.record(addr, positions(state), int(time.time() * 1000))
+        at = int(time.time() * 1000)
+        out = self.record(addr, positions(state), at)
+        self._mark_read()
+        return out
 
-    async def check_all(self) -> int:
-        n = 0
-        results = await asyncio.gather(*(self._check(a) for a in self.watched()), return_exceptions=True)
-        for r in results:
-            if isinstance(r, list):
-                n += len(r)
-            elif isinstance(r, Exception):
-                self.error = str(r)
+    def _mark_read(self) -> None:
+        """read_at is the oldest read among the watched accounts, so accounts left unread keep it old."""
+        ats = [self.pos_at[a] for a in self.watched() if a in self.pos_at]
+        self.read_at = min(ats) if ats else 0
+
+    def _order(self) -> list[str]:
+        """The watch list, starting at the account the last round stopped at, so every account gets its turn."""
+        w = self.watched()
+        if self._resume in w:
+            i = w.index(self._resume)
+            w = w[i:] + w[:i]
+        return w
+
+    async def check_all(self, gap: float = CHECK_GAP_SEC) -> int:
+        """Reads the watched accounts one after another, spaced out. Stops the round at "too many requests"
+        and starts the next round at the account it stopped at."""
+        n, failed = 0, ""
+        for i, a in enumerate(self._order()):
+            if i and gap:
+                await asyncio.sleep(gap)
+            try:
+                n += len(await self._check(a))
+            except HLBusy:
+                self._resume = a
+                raise
+            except HLError as e:
+                failed = str(e)
+        self._resume = ""
+        self.busy_count = 0
+        self.error = failed if failed and self.stale() else ""
         return n
+
+    def stale(self) -> bool:
+        return time.time() * 1000 - self.read_at > STALE_SEC * 1000
+
+    def busy_wait(self) -> int:
+        """Seconds to wait after a "too many requests" answer (longer each time in a row)."""
+        self.busy_count += 1
+        return BUSY_WAIT_SEC[min(self.busy_count, len(BUSY_WAIT_SEC)) - 1]
 
     def moves_for(self, addrs: Iterable[str] | None, since_ms: int = 0, limit: int = 50) -> list[dict]:
         want = {a.lower() for a in addrs} if addrs is not None else None
@@ -415,11 +459,16 @@ class TraderDesk:
                 if time.time() >= next_board or not self.board:
                     await self.refresh_board()
                     next_board = time.time() + BOARD_EVERY_SEC
-                self.error = ""
                 await self.check_all()
                 await asyncio.sleep(WATCH_EVERY_SEC)
             except asyncio.CancelledError:
                 raise
+            except HLBusy as e:
+                wait = self.busy_wait()
+                # positions read a little while ago are still shown; only say so once they are getting old
+                self.error = str(e) if self.stale() or not self.board else ""
+                log.warning("top traders: %s; next try in %ss", e, wait)
+                await asyncio.sleep(wait)
             except HLError as e:
                 self.error = str(e)
                 log.warning("top traders: %s", e)

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { apiGet } from "./api";
+import { ApiError, apiGet } from "./api";
+import { readTraderInBrowser } from "./hlBrowser";
 import { price, usd } from "./format";
 
 /** Top traders to follow: real Hyperliquid accounts (all public), served by FlowRadar's server. */
@@ -47,6 +48,8 @@ export interface TradersView {
   follow_limit: number;
   ts: number;
   source: string;
+  /** when the server last read any account's positions (ms; 0 = not yet) */
+  read_at?: number;
 }
 
 export interface TraderPosition {
@@ -78,10 +81,24 @@ export interface TraderDetail {
   worst_drop_30d: { usd: number; pct: number | null } | null;
   time: number;
   source: string;
+  /** "browser": Hyperliquid refused the server, so this browser read the card itself */
+  via?: "server" | "browser";
 }
 
 export const loadTraders = () => apiGet<TradersView>("/api/traders");
-export const loadTrader = (addr: string) => apiGet<TraderDetail>(`/api/traders/${addr}`);
+/**
+ * Server first. When the server says Hyperliquid refused it (HTTP 502, usually "too many requests" from its shared
+ * address), this browser reads the same public data itself. A locked card (402) stays locked.
+ */
+export async function loadTrader(addr: string, row?: TraderRow, fetcher: typeof fetch = fetch,
+  get: (p: string) => Promise<TraderDetail> = (p) => apiGet<TraderDetail>(p)): Promise<TraderDetail> {
+  try {
+    return { ...(await get(`/api/traders/${addr}`)), via: "server" };
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 502)) throw e;
+    return readTraderInBrowser(addr, row, fetcher);
+  }
+}
 
 export const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const traderName = (t: { name?: string; addr: string }) => t.name || shortAddr(t.addr);

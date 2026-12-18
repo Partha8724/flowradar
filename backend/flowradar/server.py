@@ -52,6 +52,7 @@ from .util import dumps, fmt_price, loads, now_ms, setup_logging
 
 # the browser may ask Binance itself for the big traders data when Binance refuses this server (read-only, public)
 BINANCE_FUTURES_DATA = "https://fapi.binance.com"
+HYPERLIQUID_INFO = "https://api.hyperliquid.xyz"  # the trader card reads it from the browser when the server is refused
 
 log = logging.getLogger("flowradar.server")
 
@@ -527,7 +528,7 @@ class FlowRadar:
             "error": (td.error if td else "Top traders are off on this server"),
             "free_ranks": self.TRADERS_FREE_RANKS, "all_open": access.has("positions"),
             "follow_limit": self.FOLLOW_PAID if access.has("alerts") else self.FOLLOW_FREE,
-            "ts": now_ms(), "source": "Hyperliquid public API",
+            "read_at": td.read_at if td else 0, "ts": now_ms(), "source": "Hyperliquid public API",
         }, dumps=dumps)
 
     async def trader_api(self, request: web.Request) -> web.Response:
@@ -2115,7 +2116,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
                               for m in re.findall(r"<script>(.*?)</script>", html, re.S))
             ws = f"wss://{request.host} ws://{request.host}"
             return ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; "
-                    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self' " + ws + " " + BINANCE_FUTURES_DATA + "; "
+                    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self' " + ws + " " + BINANCE_FUTURES_DATA + " " + HYPERLIQUID_INFO + "; "
                     "manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
                     "frame-ancestors 'none'")
 
