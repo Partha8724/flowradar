@@ -187,3 +187,10 @@ async def test_input_validation_and_rate_limit(tmp_path):
     finally:
         srv._hits.clear()
         await runner.cleanup()
+
+
+def test_owner_password_ignores_stray_spaces_and_quotes():
+    from flowradar.auth import Auth
+    a = Auth('"Secret1234"\n')
+    assert a.login(" Secret1234 ", "1.2.3.4") and a.login("Secret1234", "1.2.3.5")
+    assert not a.login("secret1234", "1.2.3.6")  # letters still have to match exactly

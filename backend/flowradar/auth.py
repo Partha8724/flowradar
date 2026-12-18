@@ -33,9 +33,17 @@ def totp_now(secret_b32: str, t: float | None = None, step: int = 30) -> list[st
     return out
 
 
+def clean_password(p: str) -> str:
+    """The owner password as meant: no spaces around it, and no quotes if it was saved as "secret" or 'secret'."""
+    p = (p or "").strip()
+    if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'":
+        p = p[1:-1].strip()
+    return p
+
+
 class Auth:
     def __init__(self, password: str, session_hours: int = 168, totp_secret: str = "") -> None:
-        self.password = password
+        self.password = clean_password(password)
         self.totp_secret = totp_secret.strip()
         if self.totp_secret:
             try:
@@ -74,7 +82,7 @@ class Auth:
             return self._issue()
         if self.blocked(ip):
             return None
-        ok = hmac.compare_digest(password.encode(), self.password.encode())
+        ok = hmac.compare_digest(password.strip().encode(), self.password.encode())  # a stray space from copy-paste or a phone keyboard
         if ok and self.totp_secret:
             c = "".join(ch for ch in str(code) if ch.isdigit())
             ok = any(hmac.compare_digest(c, x) for x in totp_now(self.totp_secret))
