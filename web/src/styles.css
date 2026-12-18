@@ -1557,6 +1557,11 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
   --card-edge: color-mix(in srgb, var(--paper) 7%, transparent);
   --glow-page: color-mix(in srgb, var(--up) 5%, transparent);
   --r-xl: 18px;
+  --liq: #ffb547; /* liquidity heat (estimate) */
+  --ema-fast: #4d9dff; /* Chart school: EMA 20 */
+  --ema-mid: #bf5af2; /* EMA 50 */
+  --sma-slow: #e8e8ea; /* SMA 200 */
+  --ema-rsi: #64d2ff; /* RSI line */
 }
 
 /* top bar: frosted glass, the page you are on is a soft pill */
@@ -1624,3 +1629,79 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
 .seg button { white-space: nowrap; }
 .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .seg::-webkit-scrollbar { display: none; }
+/* strategy page: honest check */
+.honestcheck { margin: 16px 0; }
+.honestnotes { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; color: var(--warn); }
+.stratkey b.plain { color: var(--text); font-weight: 650; }
+
+/* ---------- Chart school (pages/Learn.tsx) ---------- */
+.learnbar { gap: 10px; }
+.learnbar form { flex: 1; min-width: 180px; max-width: 280px; }
+.learnbar input.search { width: 100%; }
+.learnlayers { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.learnlayers .chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--hair-2); background: transparent; color: var(--text-3); font-size: 13px; width: auto; }
+.learnlayers .chip i { width: 10px; height: 10px; border-radius: 3px; background: var(--text-3); opacity: 0.4; }
+.learnlayers .chip.on { color: var(--text); border-color: color-mix(in srgb, var(--paper) 22%, transparent); background: color-mix(in srgb, var(--paper) 5%, transparent); }
+.learnlayers .chip.on i { opacity: 1; }
+.learnlayers .lay-patterns i { background: var(--up); }
+.learnlayers .lay-levels i { background: var(--down); }
+.learnlayers .lay-zones i { background: linear-gradient(var(--up), var(--down)); }
+.learnlayers .lay-gaps i { background: var(--warn); }
+.learnlayers .lay-liquidity i { background: var(--liq); }
+.learngrid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.learnchart { padding: 18px; }
+.learnhead { margin-bottom: 10px; }
+.learnsym { font-size: 18px; letter-spacing: -0.01em; }
+.learnpx { font-size: 20px; }
+.learnplot { position: relative; height: min(62vh, 600px); min-height: 380px; }
+.learnbox { position: absolute; inset: 0; }
+.learnoverlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.learnfoot { margin: 12px 0 0; }
+.learnside { display: grid; gap: 12px; }
+.learnside .card { padding: 16px 18px; }
+.learnh { font-size: 15px; margin: 0 0 10px; font-weight: 650; }
+.learnitem { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; margin: 0 -10px; border: 0; border-radius: 10px; background: transparent; font-size: 13.5px; }
+.learnitem:hover, .learnitem.on { background: color-mix(in srgb, var(--paper) 6%, transparent); }
+.learnitem .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-3); }
+.learnitem .dot.bull { background: var(--up); }
+.learnitem .dot.bear { background: var(--down); }
+.learnlevels { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.learnlevels li { display: grid; grid-template-columns: 92px auto 1fr; gap: 10px; align-items: center; }
+.learnlevels li > span:last-child { text-align: right; overflow: hidden; text-overflow: ellipsis; }
+.tags, .tagr, .tagg, .tagl { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650; text-align: center; }
+.tags { background: var(--up-soft); color: var(--up); }
+.tagr { background: var(--down-soft); color: var(--down); }
+.tagg { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.tagl { background: color-mix(in srgb, var(--liq) 18%, transparent); color: var(--liq); }
+.patcard.hl { border-color: color-mix(in srgb, var(--paper) 22%, transparent); }
+.mini { flex: none; border-radius: 12px; background: var(--surface-2); }
+.learnlib { margin-top: 28px; }
+.libgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.libcard { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; }
+.libcard p { margin: 8px 0 0; line-height: 1.55; }
+.librec { margin-top: auto !important; padding-top: 8px; }
+@media (max-width: 1100px) { .learngrid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .learnplot { height: 440px; min-height: 0; }
+  .learnchart { padding: 12px; }
+  .learnlevels li { grid-template-columns: 84px auto; }
+  .learnlevels li > span:last-child { grid-column: 1 / -1; text-align: left; }
+}
+.liqlist li { grid-template-columns: 70px 1fr; }
+.liqlist li > span:last-child { grid-column: 1 / -1; text-align: left; margin-top: -4px; }
+.learnlayers .chip.locked { color: var(--text-3); border-style: dashed; }
+.learnfree { margin: -6px 0 16px; }
+.learnfree .linkish { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; text-underline-offset: 3px; font: inherit; cursor: pointer; width: auto; min-height: 0; }
+.learnlocked .learnh { display: flex; align-items: center; gap: 8px; }
+.learnlocked .btn-white { height: 40px; font-size: 14px; margin-top: 6px; }
+.liqamt { color: var(--liq); font-weight: 650; }
+.learnlayers .lay-averages i { background: linear-gradient(90deg, var(--ema-fast), var(--ema-mid)); }
+.learnlayers .lay-rsi i { background: var(--ema-rsi); }
+.indlegend { position: absolute; top: 6px; left: 8px; display: flex; gap: 12px; flex-wrap: wrap; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 78%, transparent); pointer-events: none; z-index: 2; }
+.indlegend span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.indlegend i { width: 14px; height: 3px; border-radius: 2px; }
+.indlegend .l-fast { background: var(--ema-fast); } .indlegend .l-mid { background: var(--ema-mid); }
+.indlegend .l-slow { background: var(--sma-slow); } .indlegend .l-rsi { background: var(--ema-rsi); }
+.indlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.indlist li { display: grid; gap: 3px; }
+.tagi { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650; background: color-mix(in srgb, var(--ema-fast) 16%, transparent); color: var(--ema-fast); }

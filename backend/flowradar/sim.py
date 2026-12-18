@@ -2,12 +2,14 @@
 
 Rules (see strategies/costs.py): fees on every fill, slippage on market fills, funding on carry, limit orders fill
 only when price trades through, stop first when stop and target are both inside one candle, position size from the
-risk per trade and the stop distance."""
+risk per trade and the stop distance. A risk guard (risk.RiskGate) also stops new trades for the rest of the UTC day
+after a 3% daily loss and pauses new trades for 6 hours after 4 losses in a row."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from .risk import GateLimits, RiskGate
 from .strategies.base import Strategy
 from .strategies.costs import Costs, exit_in_candle, funding_cost
 from .strategies.indicators import atr_series
@@ -52,6 +54,10 @@ class BotBook:
     bars_seen: int = 0
     bars_exposed: int = 0
     params_id: str = ""
+    # daily loss limit and losing-streak pause; drawdown, open trades and sizing are handled above
+    gate: RiskGate = field(default_factory=lambda: RiskGate(GateLimits(daily_loss=0.03, loss_streak=4, streak_pause_sec=6 * 3600,
+                                                                      max_dd=0.0, max_open=0, max_per_coin=0)))
+    risk_note: str = ""  # why the guard is holding new trades right now ("" = free to trade)
 
     def __post_init__(self) -> None:
         if not self.equity:
@@ -116,11 +122,18 @@ class BotBook:
             if sig.side == "FLAT":
                 for k in [k for k, p in self.positions.items() if p.symbol == symbol]:
                     closed.append(self._close(k, self.costs.market_fill(c, "SHORT" if self.positions[k].side == "LONG" else "LONG"), t + bar_ms, "Signal exit"))
-            elif allow_new and not self.paused:
+            elif allow_new and not self.paused and not self._held(t + bar_ms):
                 self._open(symbol, sig, t + bar_ms, legs, ctx.get("regime") or "")
         if any(p.symbol == symbol for p in self.positions.values()):
             self.bars_exposed += 1
         return closed
+
+    def _held(self, now_ms: int) -> bool:
+        """True when the risk guard blocks new trades at this time (daily loss limit or losing streak)."""
+        self.risk_note = self.gate.reason(now_ms / 1000, self.equity)
+        if self.risk_note:
+            self.gate.blocked += 1
+        return bool(self.risk_note)
 
     def _open(self, symbol: str, sig, now_ms: int, legs: dict, regime: str) -> None:
         leg = sig.leg or "main"
@@ -155,6 +168,7 @@ class BotBook:
         net = gross - fees - p.funding
         self.equity += net
         self.peak = max(self.peak, self.equity)
+        self.gate.on_close(net, now_ms / 1000, self.equity)
         if self.drawdown() >= self.max_dd and not self.paused:
             self.paused = f"Drawdown {self.drawdown() * 100:.1f}% reached the {self.max_dd * 100:.0f}% limit"
         rec = {"bot": p.bot, "family": self.strategy.family, "symbol": p.symbol, "timeframe": self.strategy.timeframe, "side": p.side,
@@ -177,7 +191,7 @@ class BotBook:
     def state(self) -> dict:
         return {"equity": self.equity, "peak": self.peak, "paused": self.paused, "weight_mult": self.weight_mult,
                 "bars_seen": self.bars_seen, "bars_exposed": self.bars_exposed, "positions": [asdict(p) for p in self.positions.values()],
-                "params": self.strategy.params, "params_id": self.params_id}
+                "params": self.strategy.params, "params_id": self.params_id, "gate": self.gate.to_dict()}
 
     def load_state(self, d: dict) -> None:
         for k in ("equity", "peak", "weight_mult", "bars_seen", "bars_exposed"):
@@ -185,6 +199,8 @@ class BotBook:
                 setattr(self, k, d[k])
         self.paused = d.get("paused", "")
         self.params_id = d.get("params_id", "")
+        if isinstance(d.get("gate"), dict):
+            self.gate.load(d["gate"])
         for raw in d.get("positions", []):
             try:
                 p = Position(**raw)

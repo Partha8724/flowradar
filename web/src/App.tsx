@@ -18,6 +18,7 @@ const BotPage = lazy(() => import("./pages/Bot"));
 const Terms = lazy(() => import("./pages/Terms"));
 const Support = lazy(() => import("./pages/Support"));
 const Strategies = lazy(() => import("./pages/Strategies"));
+const Learn = lazy(() => import("./pages/Learn"));
 const Signals = lazy(() => import("./pages/Signals"));
 const SignalRecord = lazy(() => import("./pages/Record"));
 import AppBanner from "./components/AppBanner";
@@ -187,7 +188,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live Crypto Order Flow and Whale Alerts", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signin: "Sign in", signup: "Create account", forgot: "Reset password", me: "Your account", signals: "Live signals", strategies: "Strategies on every coin",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signin: "Sign in", signup: "Create account", forgot: "Reset password", me: "Your account", signals: "Live signals", strategies: "Strategies on every coin", learn: "Chart school: candle patterns, support, resistance and liquidity",
   admin: "Owner", owner: "Owner",
 };
 
@@ -225,7 +226,7 @@ function SiteFooter() {
         </div>
         <nav aria-label="Product">
           <h3>Product</h3>
-          <a href="#/">Scanner</a><a href="#/signals">Live signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/account">Trade</a>
+          <a href="#/">Scanner</a><a href="#/signals">Live signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/learn">Chart school</a><a href="#/account">Trade</a>
         </nav>
         <nav aria-label="Plans">
           <h3>Plans</h3>
@@ -295,6 +296,9 @@ export default function App() {
   } else if (parts[0] === "signals") {
     page = parts[1] === "record" ? <SignalRecord /> : <Signals />;
     active = "signals";
+  } else if (parts[0] === "learn") {
+    page = <Learn parts={parts.slice(1)} />;
+    active = "learn";
   } else if (parts[0] === "strategies") {
     page = <Strategies parts={parts.slice(1)} />;
     active = "strategies";
@@ -349,7 +353,7 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
-          {[...NAV.slice(0, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
+          {[...NAV.slice(0, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
             <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
           ))}
           {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}

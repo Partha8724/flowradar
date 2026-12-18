@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { live, useLive } from "../store";
 import { FocusModel } from "../focusModel";
-import Heatmap from "../components/Heatmap";
+import Heatmap, { type LiqBand } from "../components/Heatmap";
+import { ApiError, apiGet } from "../api";
 import CvdChart from "../components/CvdChart";
 import Candles from "../components/Candles";
 import TradePanel from "../components/TradePanel";
@@ -25,6 +26,19 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
   const [rangePct, setRangePct] = useState(symbol.startsWith("BTC") || symbol.startsWith("XAU") ? 0.25 : 0.5);
   const [groupMul, setGroupMul] = useState(10);
   const [realOnly, setRealOnly] = useState(true);
+  const [showLiq, setShowLiq] = useState(true);
+  const [liq, setLiq] = useState<LiqBand[] | "locked" | null>(null);
+  useEffect(() => {
+    // estimated high-liquidity zones for the money heatmap (same model as Chart school, 15-minute candles)
+    if (!symbol.endsWith("USDT")) { setLiq(null); return; }
+    let gone = false;
+    const load = () => apiGet<{ liquidity: { bands: LiqBand[] }; limited?: boolean }>(`/api/learn/${symbol}?tf=15m`)
+      .then((x) => { if (!gone) setLiq(x.limited ? "locked" : x.liquidity.bands); })
+      .catch((e: unknown) => { if (!gone) setLiq(e instanceof ApiError && e.status === 402 ? "locked" : null); });
+    load();
+    const iv = window.setInterval(load, 60_000);
+    return () => { gone = true; window.clearInterval(iv); };
+  }, [symbol]);
   const [bigOnly, setBigOnly] = useState(false);
 
   useEffect(() => {
@@ -150,6 +164,10 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
                 </div>
               </div>
               <div className="row wrap">
+                <label className="chk small liqchk" title="Estimated areas where many stop orders and liquidations wait (from Chart school)">
+                  <input type="checkbox" checked={showLiq && liq !== "locked"} disabled={liq === "locked"} onChange={(e) => setShowLiq(e.target.checked)} /> High-liquidity zones
+                  {liq === "locked" && <a className="small" href="#/pricing"> (trial or Lite)</a>}
+                </label>
                 <label className="chk small" title="Hide big orders that appear and disappear within 10 seconds (often fake)">
                   <input type="checkbox" checked={realOnly} onChange={(e) => setRealOnly(e.target.checked)} /> Real orders only
                 </label>
@@ -160,7 +178,8 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
                 </div>
               </div>
             </div>
-            <Heatmap model={model} base={base} rangePct={rangePct} whaleUsd={d?.whale_threshold ?? 50000} realOnly={realOnly} />
+            <Heatmap model={model} base={base} rangePct={rangePct} whaleUsd={d?.whale_threshold ?? 50000} realOnly={realOnly}
+              liquidity={showLiq && Array.isArray(liq) ? liq : undefined} />
             <CvdChart model={model} />
           </section>
           <Candles market={market} symbol={symbol} model={model} />

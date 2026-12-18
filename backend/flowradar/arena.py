@@ -28,6 +28,7 @@ from typing import Any, Callable
 from .bot import I_ER, I_FLOW10, I_FLOW60, I_NEAR, I_RET300, I_TREND, I_VOL5, NF, Brain, minute_closes, ema
 from .ml import Head
 from .engine import SymbolFlow
+from .risk import GateLimits, RiskGate
 from .util import fmt_price
 
 log = logging.getLogger("flowradar.arena")
@@ -523,6 +524,17 @@ class Team(Strategy):
 
 # A bot is only ranked or called "best" with at least this many closed trades AND a total result above zero.
 MIN_TRADES_FOR_RANKING = 20
+# Record filter: a bot stops TAKING signals on a coin where its last results there (taken + practice trades together)
+# lose money after fees on average. It keeps practice-trading that coin, so it starts again once the results recover.
+RECORD_WINDOW = 20  # last results per bot and coin that count
+RECORD_MIN = 10  # results needed before the filter can skip a coin
+# Risk guard per bot (see risk.RiskGate): signals it blocks are practice-traded only, like the record filter above.
+ARENA_RISK = GateLimits(
+    daily_loss=300.0,  # bps after fees summed over the UTC day: past -300 the bot only practices until midnight UTC
+    loss_streak=5, streak_pause_sec=3600.0,  # 5 losses in a row: practice only for an hour
+    max_dd=0.0, max_open=3, max_per_coin=1,  # at most 3 real trades open per bot (one per coin)
+    max_stop_to_target=2.5,  # never take a trade whose stop is over 2.5x its target: one loss can't eat many wins
+)
 
 STRATEGIES: list[Strategy] = [AILearner(), WallBounce(), ImbalanceMomentum(), WhaleFollow(), Breakout(), Exhaustion(), TrendRider(), MasterTrader(), Team()]
 
@@ -552,6 +564,8 @@ class Arena:
         self.open: dict[tuple[str, str], PaperPos] = {}
         self.cool: dict[tuple[str, str], float] = {}
         self.history: dict[str, deque] = {s.key: deque(maxlen=60) for s in STRATEGIES}
+        self.record: dict[str, deque] = {}  # "bot|SYMBOL" -> last results in bps after fees (taken + practice)
+        self.risk: dict[str, RiskGate] = {s.key: RiskGate(ARENA_RISK, unit="bps") for s in STRATEGIES}
         self.live: dict[str, dict[str, Signal]] = {}  # latest raw signal per strategy per coin
         self.started = time.time()
         self.master: dict[str, dict] = {}  # latest Master Trader checklist per coin
@@ -577,6 +591,11 @@ class Arena:
                 if k in self.history:
                     self.history[k].extend(v)
             self.started = float(d.get("started", self.started))
+            for k, v in (d.get("risk") or {}).items():
+                if k in self.risk:
+                    self.risk[k].load(v)
+            for k, v in (d.get("record") or {}).items():
+                self.record[k] = deque((float(x) for x in v), maxlen=RECORD_WINDOW)
             for raw in d.get("open", []):
                 try:
                     pos = PaperPos(**raw)
@@ -634,6 +653,8 @@ class Arena:
             "gate_n": self.gate_n, "history": {k: list(v) for k, v in self.history.items()}, "started": self.started,
             # open paper trades survive a restart or redeploy and are closed by the normal rules afterwards
             "open": [asdict(p) for p in self.open.values()],
+            "record": {k: [round(x, 1) for x in v] for k, v in self.record.items()},
+            "risk": {k: g.to_dict() for k, g in self.risk.items()},
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d))
@@ -645,6 +666,20 @@ class Arena:
             return True, 0.5  # still exploring: take every signal
         p = self.gates[key].predict(x + [strength])
         return p >= 0.5, p
+
+    def record_ok(self, key: str, sym: str) -> bool:
+        """False when this bot's recent results on this coin lose money after fees (see RECORD_WINDOW)."""
+        r = self.record.get(f"{key}|{sym}")
+        return not (r is not None and len(r) >= RECORD_MIN and sum(r) / len(r) < 0)
+
+    def risk_ok(self, key: str, sym: str, sig: Signal, now: float) -> bool:
+        """False when the bot's risk guard blocks a real trade (daily loss, losing streak, too many open, stop too wide)."""
+        n = sum(1 for (k, _), p in self.open.items() if k == key and p.taken)
+        on_coin = sum(1 for (k, s), p in self.open.items() if k == key and s == sym and p.taken)
+        return self.risk[key].allow(now, open_total=n, open_coin=on_coin, stop_dist=float(sig.sl_bps), target_dist=float(sig.tp_bps))
+
+    def skipping(self, key: str) -> list[str]:
+        return sorted(k.split("|", 1)[1] for k in self.record if k.startswith(key + "|") and not self.record_ok(key, k.split("|", 1)[1]))
 
     # ---------- main step ----------
     def step(self, now: float, syms: list[str]) -> list[PaperPos]:
@@ -693,6 +728,8 @@ class Arena:
                 if k in self.open or now < self.cool.get(k, 0) or x is None:
                     continue
                 taken, _ = self._gate_ok(s.key, x, sig.strength)
+                taken = taken and self.record_ok(s.key, sym)  # losing on this coin lately: practice only
+                taken = taken and self.risk_ok(s.key, sym, sig, now)  # risk guard says no: practice only
                 book = f.book or {}
                 limit = float(book.get("bid" if sig.side == "LONG" else "ask") or 0)
                 if self.maker and limit > 0:
@@ -723,9 +760,20 @@ class Arena:
         else:
             return
         del self.open[k]
+        raw = move  # direction right or wrong is judged on the plain price move
+        if reason == "Take profit":
+            # the target is a limit order: it fills at the target price, never better, even if the price jumped past it
+            move = pos.tp_bps
+            px = pos.entry * (1 + d * pos.tp_bps / 1e4)
+        else:
+            # stops and time exits are market orders: they pay slippage like the entry does
+            move -= self.slip_bps
+            px = px * (1 - d * self.slip_bps / 1e4)
         entry_fee = self.maker_fee_bps if self.maker else self.fee_bps
         exit_fee = self.maker_fee_bps if reason == "Take profit" else self.fee_bps  # target = limit order, stop = market
         net = move - entry_fee - exit_fee
+        rk = f"{pos.strategy}|{pos.symbol}"
+        self.record.setdefault(rk, deque(maxlen=RECORD_WINDOW)).append(net)
         win = net > 0
         # every result (taken or shadow) teaches the bot's gate which of its signals work
         g = self.gates[pos.strategy]
@@ -734,16 +782,17 @@ class Arena:
         self.gate_n[pos.strategy] += 1
         st = self.stats[pos.strategy]
         if pos.taken:
-            st.add(net, move > 0, int(now * 1000))
+            self.risk[pos.strategy].on_close(net, now)
+            st.add(net, raw > 0, int(now * 1000))
             rec = {
-                "symbol": pos.symbol, "side": pos.side, "entry": round(pos.entry, 8), "exit": px, "opened": int(pos.opened * 1000),
+                "symbol": pos.symbol, "side": pos.side, "entry": round(pos.entry, 8), "exit": round(px, 8), "opened": int(pos.opened * 1000),
                 "closed": int(now * 1000), "net_bps": round(net, 1), "win": win, "reason": reason, "why": pos.reason, "tier": pos.tier,
             }
             self.history[pos.strategy].append(rec)
             if self.tracking_since is None:
                 self.tracking_since = rec["opened"]
             if self.db is not None:
-                self.db_queue.append({**rec, "bot": pos.strategy, "right": move > 0})
+                self.db_queue.append({**rec, "bot": pos.strategy, "right": raw > 0})
         else:
             st.shadow += 1
             st.shadow_wins += int(win)
@@ -769,9 +818,9 @@ class Arena:
                 "profit_factor": round(pf, 2) if pf is not None else None, "max_dd_bps": round(st.max_dd, 1),
                 "no_losses": n > 0 and st.gross_loss == 0,
                 "learned_from": self.gate_n[s.key], "gate_on": self.gate_n[s.key] >= 30,
-                "shadow": st.shadow, "unfilled": st.unfilled,
+                "shadow": st.shadow, "unfilled": st.unfilled, "skipping": self.skipping(s.key),
                 "open": sum(1 for (k, _), p in self.open.items() if k == s.key and p.taken and not p.pending),
-                "curve": st.curve[-120:], "score": round(score, 3),
+                "curve": st.curve[-120:], "score": round(score, 3), "risk": self.risk[s.key].state(time.time()),
                 "signals_now": {sym: {"side": g.side, "strength": round(g.strength, 2), "why": g.reason} for sym, g in self.live.get(s.key, {}).items()},
             })
         # Only bots with MIN_TRADES_FOR_RANKING+ closed trades and a total result above zero get a rank.
