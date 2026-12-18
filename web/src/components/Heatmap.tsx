@@ -219,6 +219,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
     let lastSize = "";
     let lastSec = 0;
     let lastScale = 0;
+    let lastDraw = 0;
     const off = document.createElement("canvas");
     const draw = () => {
       raf = requestAnimationFrame(draw);
@@ -229,6 +230,10 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       const size = `${W}x${H}x${dpr}`;
       const nowSec = Math.floor(Date.now() / 1000);
       if (model.version === lastVersion && size === lastSize && !dirty.current && nowSec === lastSec) return;
+      // new data alone redraws at most 4 times a second (each redraw paints the whole map); dragging, zoom and hover stay instant
+      const t = performance.now();
+      if (!dirty.current && size === lastSize && nowSec === lastSec && t - lastDraw < 250) return;
+      lastDraw = t;
       lastVersion = model.version;
       lastSize = size;
       lastSec = nowSec;

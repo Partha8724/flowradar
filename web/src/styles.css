@@ -1329,3 +1329,125 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .seo-wrap { border-top: 1px solid var(--hair); margin-top: 28px; }
 .seo-wrap .seo { padding-top: 28px; }
 .seo a.cta { text-decoration: none; }
+
+/* --- 3D candlesticks (components/Candles3D.tsx): CSS boxes, transform/opacity only --- */
+.c3d { position: relative; height: 320px; perspective: 1100px; perspective-origin: 50% 30%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.c3d-stage { position: relative; height: 240px; display: flex; align-items: stretch; gap: clamp(10px, 1.7vw, 18px); transform-style: preserve-3d; transform: rotateX(20deg) rotateY(-32deg); }
+.c3d-floor { position: absolute; left: -12%; right: -12%; bottom: -2px; height: 220px; transform-origin: bottom center; transform: rotateX(90deg);
+  background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(90deg, var(--hair) 1px, transparent 1px); background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(closest-side, #000 40%, transparent); mask-image: radial-gradient(closest-side, #000 40%, transparent); }
+.c3 { --w: clamp(14px, 2vw, 24px); --face: var(--up); position: relative; width: var(--w); transform-style: preserve-3d; transform-origin: 50% 100%; }
+.c3.down { --face: var(--down); }
+.c3 .wick { position: absolute; left: calc(50% - 1px); width: 2px; background: color-mix(in srgb, var(--face) 75%, var(--paper)); border-radius: 1px; }
+.c3 .body { position: absolute; left: 0; right: 0; transform-style: preserve-3d; }
+.c3 .body b { position: absolute; display: block; }
+.c3 .body .f { inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--face) 82%, var(--paper)), var(--face) 45%); transform: translateZ(calc(var(--w) / 2)); }
+.c3 .body .s, .c3 .body .l { top: 0; bottom: 0; left: 0; width: var(--w); background: color-mix(in srgb, var(--face) 48%, #000); }
+.c3 .body .s { transform: rotateY(90deg) translateZ(calc(var(--w) / 2)); }
+.c3 .body .l { transform: rotateY(-90deg) translateZ(calc(var(--w) / 2)); }
+.c3 .body .t { top: 0; left: 0; width: var(--w); height: var(--w); background: color-mix(in srgb, var(--face) 70%, var(--paper)); transform-origin: 50% 50%;
+  transform: translateY(calc(var(--w) / -2)) rotateX(90deg); }
+@keyframes c3rise { from { transform: scaleY(0.04); opacity: 0.2; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes c3turn { from { transform: rotateX(28deg) rotateY(-46deg) translateY(18px); } to { transform: rotateX(16deg) rotateY(-20deg) translateY(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  .c3d.enter .c3 { animation: c3rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 55ms); }
+}
+/* scroll-driven on desktop with a mouse; phones get the one-time rise instead (cheaper) */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) and (min-width: 900px) {
+  @supports (animation-timeline: view()) {
+    .c3d.scroll .c3 { animation: c3rise linear both; animation-timeline: view(); animation-range: entry calc(var(--i) * 2.5%) cover calc(32% + var(--i) * 1.5%); }
+    .c3d.scroll .c3d-stage { animation: c3turn linear both; animation-timeline: view(); animation-range: entry 0% exit 60%; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (not ((hover: hover) and (pointer: fine) and (min-width: 900px))) {
+  .c3d.scroll .c3 { animation: c3rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 55ms); }
+}
+
+/* --- home story (components/Story.tsx) --- */
+.story { border-top: 1px solid var(--hair); margin-top: 40px; padding-top: 56px; display: grid; gap: clamp(40px, 7vw, 88px); }
+.storyhead { max-width: 760px; }
+.storyhead h2 { font-size: clamp(34px, 5vw, 58px); line-height: 1.04; margin: 0 0 12px; overflow-wrap: break-word; min-width: 0; }
+.chapter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(20px, 4vw, 56px); align-items: center; }
+.chapter.flip .chaptertext { order: 2; }
+.chaptertext h3 { font-family: var(--serif, "Instrument Serif", Georgia, serif); font-weight: 400; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.08; margin: 6px 0 10px; }
+.chaptertext p { color: var(--text-2); max-width: 46ch; margin: 0 0 16px; }
+.chaptertext .linkbtn { display: inline-flex; width: auto; padding: 9px 16px; }
+.chapternum { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.chaptervis { min-height: 220px; padding: 18px; display: grid; align-content: center; overflow: hidden; }
+.chaptervis .c3d { height: 280px; }
+.storyrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.storyrows li { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 10px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; font-size: 14.5px; }
+.storyrows.flow li { grid-template-columns: 1fr 2fr 1fr; }
+.storyrows li:last-child { border-bottom: 0; }
+.storyrows li.muted { display: block; padding-top: 8px; }
+.storybar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.storybar i { display: block; height: 100%; transform-origin: left center; border-radius: 4px; }
+.storybar i.buy { background: var(--up); }
+.storybar i.sell { background: var(--down); }
+.storywait { text-align: center; padding: 30px 0; }
+.storysig { display: grid; gap: 14px; }
+.storyticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.storyticks li { padding-left: 26px; position: relative; color: var(--text); }
+.storyticks li::before { content: ""; position: absolute; left: 0; top: 0.45em; width: 12px; height: 7px; border-left: 2px solid var(--up); border-bottom: 2px solid var(--up); transform: rotate(-45deg); }
+.storyphone { width: min(240px, 70%); margin: 0 auto; aspect-ratio: 9 / 17; border: 2px solid var(--hair-2); border-radius: 34px; background: var(--bg); position: relative; overflow: hidden; display: grid; align-content: center; }
+.storyphone .notch { position: absolute; top: 10px; left: 50%; width: 70px; height: 18px; margin-left: -35px; border-radius: 10px; background: var(--surface-2); }
+.storyphone .c3d { height: 220px; transform: scale(0.72); }
+.storynote { text-align: center; }
+@media (max-width: 860px) {
+  .chapter { grid-template-columns: minmax(0, 1fr); }
+  .chapter.flip .chaptertext { order: 0; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) and (min-width: 900px) {
+  @supports (animation-timeline: view()) {
+    .chapter { animation: chapterin linear both; animation-timeline: view(); animation-range: entry 0% cover 28%; }
+  }
+}
+@keyframes chapterin { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+
+/* --- sign in / create account / forgot password (pages/SignIn.tsx) --- */
+.authpage { max-width: 1120px; margin: 0 auto; padding: clamp(16px, 4vw, 48px) 20px 64px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(20px, 4vw, 56px); align-items: center; }
+.authbrand { display: grid; gap: 16px; }
+.authbrand .c3d { height: 300px; }
+.authbrand h2 { font-size: clamp(32px, 4.2vw, 50px); line-height: 1.04; margin: 0; }
+.authcard { padding: clamp(22px, 3.5vw, 40px); }
+.authform { display: grid; gap: 16px; }
+.authform h1 { font-family: var(--serif, "Instrument Serif", Georgia, serif); font-weight: 400; font-size: clamp(32px, 4vw, 44px); line-height: 1.05; margin: 0; }
+.authform > p.muted { margin: -6px 0 4px; }
+.authtabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--hair); }
+.authtabs a { text-align: center; padding: 9px 12px; border-radius: 999px; color: var(--text-2); text-decoration: none; font-weight: 600; font-size: 14px; }
+.authtabs a.on { background: var(--paper); color: var(--ink); }
+.authtabs a:focus-visible { outline: 2px solid var(--up); outline-offset: 2px; }
+.field { display: grid; gap: 6px; font-size: 14px; color: var(--text-2); }
+.field input { width: 100%; font-size: 16px; padding: 12px 14px; }
+.pwwrap { position: relative; display: block; }
+.pwwrap input { padding-right: 70px; }
+.pwshow { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: auto; padding: 6px 10px; font-size: 13px; background: transparent; border: 0; color: var(--text-2); }
+.pwshow:hover { color: var(--text); }
+.codeinput { letter-spacing: 0.6em; font-size: 24px !important; text-align: center; font-variant-numeric: tabular-nums; }
+.pwmeter { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 6px; align-items: center; margin-top: 2px; }
+.pwmeter i { height: 4px; border-radius: 2px; background: var(--hair-2); }
+.pwmeter em { font-style: normal; font-size: 12.5px; color: var(--text-3); padding-left: 6px; }
+.pwmeter.s1 i:nth-child(-n+1) { background: var(--down); }
+.pwmeter.s2 i:nth-child(-n+2) { background: var(--warn, #e0a83b); }
+.pwmeter.s3 i:nth-child(-n+3) { background: var(--up); }
+.pwmeter.s4 i:nth-child(-n+4) { background: var(--up); }
+.agree { align-items: flex-start; gap: 10px; color: var(--text-2); }
+.autherr { padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--down) 14%, transparent); border: 1px solid color-mix(in srgb, var(--down) 40%, var(--hair)); color: var(--text); font-size: 14px; }
+.authgo { padding: 13px 18px; font-size: 15.5px; }
+.textbtn { width: auto; padding: 0; background: none; border: 0; color: var(--text); text-decoration: underline; text-underline-offset: 3px; font-size: inherit; }
+.center { text-align: center; }
+.authsafe { margin-top: 4px; }
+.mecard { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px; border-radius: 14px; border: 1px solid var(--hair); background: var(--surface-2); }
+.mecard > div { display: grid; gap: 2px; }
+.mecard .linkbtn { grid-column: 1 / -1; text-align: center; }
+.authsub { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.authsub h2 { font-size: 16px; margin: 0; }
+@media (max-width: 860px) {
+  .authpage { grid-template-columns: minmax(0, 1fr); }
+  .authbrand { order: 2; }
+  .authbrand .c3d { height: 220px; }
+}
+@media (max-width: 600px) {
+  .c3 { --w: 10px; }
+  .c3d-stage { gap: 7px; height: 190px; }
+}

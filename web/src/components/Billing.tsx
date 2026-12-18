@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, apiGet, apiPost, getLicense, getToken, setLicense } from "../api";
+import { ApiError, apiGet, apiPost, getLicense, getToken, getUserToken, setLicense } from "../api";
 import { apiUrl, useLive } from "../store";
 import { Icon } from "./Icon";
 import Login from "../pages/Login";
@@ -110,6 +110,14 @@ export function TrialOrPro({ small = false }: { small?: boolean }) {
   );
 }
 
+/** With customer accounts on, buying or starting a trial needs a free account first: send the visitor to sign in,
+ * then back to what they chose (see SignIn's "next"). Returns true when it redirected. */
+export function needSignIn(b: Billing | null | undefined, next: string): boolean {
+  if (!b?.accounts || getUserToken()) return false;
+  location.hash = `#/signin?next=${encodeURIComponent(next)}`;
+  return true;
+}
+
 export async function startTrial(): Promise<string | null> {
   try {
     const j = await apiPost<{ ok: boolean; license?: string; error?: string }>("/api/billing/trial", {});
@@ -119,7 +127,7 @@ export async function startTrial(): Promise<string | null> {
     return null;
   } catch (e) {
     if ((e as ApiError).status === 401) {
-      location.hash = "#/signin?next=trial"; // accounts are on: a free account comes first
+      location.hash = "#/signin?next=trial"; // accounts are on: a free account comes first (then back to the trial)
       return null;
     }
     return String((e as Error).message);
@@ -156,8 +164,10 @@ export function Paywall({ feature, title, compact = false }: { feature: string; 
         {b && canTrial ? `, try everything free for ${b.trial_days} days, no payment needed` : ""}
       </p>
       <div className="row" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-        <TrialOrPro />
-        {canTrial && <a className="primary linkbtn ghost" href="#/pricing">See plans</a>}
+        {b?.accounts && !getUserToken()
+          ? <a className="primary linkbtn" href={`#/signin?next=${encodeURIComponent(location.hash.replace(/^#\//, "") || "pricing")}`}>Sign in or create a free account</a>
+          : <TrialOrPro />}
+        {(canTrial || (b?.accounts && !getUserToken())) && <a className="primary linkbtn ghost" href="#/pricing">See plans</a>}
       </div>
     </div>
   );
@@ -282,6 +292,16 @@ export function PricingPage() {
   const [buy, setBuy] = useState<Plan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [key, setKey] = useState("");
+  // back from sign in (#/pricing?buy=pro or ?trial=1): carry on with what the visitor chose
+  useEffect(() => {
+    if (!b) return;
+    const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    const want = q.get("buy"), trial = q.get("trial");
+    if (!want && !trial) return;
+    history.replaceState(null, "", "#/pricing");
+    if (want) { const p = b.plans.find((x) => x.key === want); if (p && b.networks.length) setBuy(p); }
+    else if (trial && b.trial_available) startTrial().then(setMsg);
+  }, [b]);
   if (!b) return <div className="page"><div className="skel" style={{ height: 300, borderRadius: 20 }} /></div>;
   if (!b.enabled) {
     return <div className="page"><div className="empty">Everything is free on this server - no plans needed.</div></div>;
@@ -291,7 +311,9 @@ export function PricingPage() {
       <div className="pagehead center">
         <div>
           <h1 className="display">Every trade, live.<span className="dim"> One simple price.</span></h1>
-          <p className="lede">Pay in USDT. No card, no account, nothing renews by itself.</p>
+          <p className="lede">{b.accounts
+            ? "Pay in USDT. No card, nothing renews by itself. Your free account keeps your plan on every device."
+            : "Pay in USDT. No card, no account, nothing renews by itself."}</p>
         </div>
       </div>
       {access.tier !== "free" && access.tier !== "owner" && (
@@ -314,14 +336,16 @@ export function PricingPage() {
             <div className="pname">{p.name}</div>
             <div className="pprice">${p.price.toFixed(2)}<span> / {p.days} days</span></div>
             <ul>{featureList(b).map(({ key: k, name: f }) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? <Icon name="check" size={14} /> : <span aria-label="not included">—</span>} {f}</li>)}</ul>
-            <button className="primary" disabled={!b.networks.length} onClick={() => setBuy(p)}>{b.networks.length ? `Get ${p.name}` : "Payments not set up yet"}</button>
+            <button className="primary" disabled={!b.networks.length} onClick={() => { if (!needSignIn(b, `buy-${p.key}`)) setBuy(p); }}>{b.networks.length ? `Get ${p.name}` : "Payments not set up yet"}</button>
           </div>
         ))}
       </div>
       {msg && <div className="down small" style={{ textAlign: "center", marginTop: 10 }}>{msg}</div>}
       <p className="planwords">
         <b>Without a plan:</b> live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, the Today page and the Bot Arena results, free.{" "}
-        <b>The {b.trial_days}-day trial</b> needs no wallet, no payment, no email and no account: one tap starts it, once per browser and network.
+        <b>The {b.trial_days}-day trial</b> {b.accounts
+          ? "needs no wallet and no payment: create a free account and start it with one tap, once per account."
+          : "needs no wallet, no payment, no email and no account: one tap starts it, once per browser and network."}
       </p>
       <div className="faq planfaq">
         <details>

@@ -4,7 +4,7 @@ import { useLive } from "../store";
 import { price, qty, time, usd } from "../format";
 import type { BigOrderEvent, Market, PositionEvent } from "../types";
 import { POSITION_LABEL } from "../alerts";
-import { Paywall, useCan } from "../components/Billing";
+import { Paywall, useAccess, useCan } from "../components/Billing";
 import { apiGet } from "../api";
 import { useEffect } from "react";
 import { useHashTab } from "../hashTab";
@@ -169,11 +169,14 @@ function OrdersList({ items }: { items: BigOrderEvent[] }) {
 function PositionsList({ items }: { items: PositionEvent[] }) {
   const [kind, setKind] = useState<"all" | "open" | "close" | "liq">("all");
   const [note, setNote] = useState<string | null>(null);
+  const access = useAccess(); // ask only once the plan is known and includes it (else the request just fails with 402)
+  const can = !!access && (access.tier === "owner" || access.features.includes("positions"));
   useEffect(() => {
+    if (!can) return; // the free view shows the upgrade card instead: asking would only fail (402)
     apiGet<{ available: boolean; error: string | null }>("/api/positions?limit=1")
       .then((j) => setNote(!j.available ? "Futures are turned off on this server, so long/short data is not available here. It works when FlowRadar runs on your PC." : j.error))
       .catch(() => undefined);
-  }, []);
+  }, [can]);
   const list = items.filter((e) =>
     kind === "all" ? true
     : kind === "open" ? e.kind === "NEW_LONGS" || e.kind === "NEW_SHORTS"

@@ -19,6 +19,8 @@ const Strategies = lazy(() => import("./pages/Strategies"));
 const Signals = lazy(() => import("./pages/Signals"));
 import AppBanner from "./components/AppBanner";
 import SeoHome from "./components/SeoHome";
+import WhenNear from "./components/WhenNear";
+const Story = lazy(() => import("./components/Story"));
 const AppDownload = lazy(() => import("./pages/AppDownload"));
 const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
 const RefundsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.RefundsPage })));
@@ -181,7 +183,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live Crypto Order Flow and Whale Alerts", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signals: "Live signals", strategies: "Strategies on every coin",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signin: "Sign in", signup: "Create account", forgot: "Reset password", me: "Your account", signals: "Live signals", strategies: "Strategies on every coin",
   admin: "Owner", owner: "Owner",
 };
 
@@ -309,7 +311,7 @@ export default function App() {
   } else if (parts[0] === "account") {
     page = <Account />;
     active = "account";
-  } else if (parts[0].startsWith("signin") || parts[0] === "me") {
+  } else if (/^(signin|signup|forgot)(\?|$)/.test(parts[0]) || parts[0] === "me") {
     page = <SignIn />;
     active = "";
   } else if (parts[0] === "today") {
@@ -322,7 +324,7 @@ export default function App() {
     page = <Metals />;
     active = "metals";
   } else if ((parts[0] === "" || parts[0] === "scanner") && ["/", "/index.html"].includes(location.pathname)) {
-    page = <><Scanner /><SeoHome /></>;
+    page = <><Scanner /><WhenNear minHeight={900}><Suspense fallback={null}><Story /></Suspense></WhenNear><SeoHome /></>;
   } else {
     page = <NotFound />;
     active = "";
