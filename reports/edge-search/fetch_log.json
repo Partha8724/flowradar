@@ -1,0 +1,146 @@
+{
+ "BTCUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 9
+ },
+ "ETHUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "SOLUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "XRPUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 9
+ },
+ "DOGEUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 9
+ },
+ "BNBUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "ADAUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "LINKUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 9
+ },
+ "AVAXUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "SUIUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "LTCUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 13
+ },
+ "1000PEPEUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "BCHUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "DOTUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 9
+ },
+ "TRXUSDT": {
+  "ok": true,
+  "candles": 67104,
+  "first": "2025-01-01 00:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2097,
+  "metric_days": "699/699",
+  "secs": 8
+ },
+ "XAUUSDT": {
+  "ok": true,
+  "candles": 34048,
+  "first": "2025-12-11 08:00:00",
+  "last": "2026-11-30 23:45:00",
+  "funding": 2127,
+  "metric_days": "355/699",
+  "secs": 8
+ }
+}
