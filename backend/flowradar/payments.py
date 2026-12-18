@@ -380,7 +380,7 @@ class Payments:
         return self.issue("trial", self.trial_days)
 
     # ---------- invoices ----------
-    def create_invoice(self, plan: str, network: str, current: str | None = None) -> dict:
+    def create_invoice(self, plan: str, network: str, current: str | None = None, user_id: str = "") -> dict:
         if not self.enabled:
             raise ValueError("Payments are off on this server.")
         p = self.plans.get(plan)
@@ -396,6 +396,8 @@ class Payments:
         now = int(time.time())
         d = {"id": secrets.token_hex(6), "plan": plan, "net": network, "addr": net["address"], "amt": f"{amount:.4f}",
              "iat": now, "exp": now + 3600, "ext": cur.exp if cur.tier in ("lite", "pro") else 0}
+        if user_id:
+            d["u"] = user_id  # signed into the invoice, so the paid plan lands on this account
         return {"invoice": self.signer.sign("inv", d), "plan": plan, "plan_name": p["name"], "network": network,
                 "network_name": net["name"], "address": net["address"], "amount": d["amt"], "expires": d["exp"] * 1000,
                 "days": p["days"]}
@@ -433,7 +435,8 @@ class Payments:
                 if not any(e["tx"] == tx["hash"] for e in self.paid_log):
                     self.paid_log.append(entry)
                     log.warning("PAYMENT received: %s USDT (%s) tx %s -> %s license %s", d["amt"], d["net"], tx["hash"], d["plan"], ld["id"])
-                return {"paid": True, "license": lic, "until": ld["exp"] * 1000, "plan": d["plan"], "tx": tx["hash"]}
+                return {"paid": True, "license": lic, "until": ld["exp"] * 1000, "plan": d["plan"], "tx": tx["hash"],
+                        "user": d.get("u", "")}
         return {"paid": False, "expires": d["exp"] * 1000}
 
     async def _incoming(self, net: str, addr: str, since: float) -> list[dict]:

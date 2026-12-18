@@ -40,6 +40,27 @@ export function setLicense(t: string) {
   window.dispatchEvent(new Event("fr-license"));
 }
 
+const USER = "fr.user";
+
+/** Customer sign-in token (email account), kept in this browser. Only its hash is stored on the server. */
+export function getUserToken(): string {
+  try {
+    return localStorage.getItem(USER) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setUserToken(t: string) {
+  try {
+    if (t) localStorage.setItem(USER, t);
+    else localStorage.removeItem(USER);
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event("fr-user"));
+}
+
 export type AccountKind = "demo" | "live";
 const SLOT: Record<AccountKind, string> = { demo: "fr.account", live: "fr.account.live" };
 const MODE = "fr.tradeMode";
@@ -108,6 +129,8 @@ async function call<T>(method: string, path: string, body?: unknown, account?: s
   if (t) headers.Authorization = `Bearer ${t}`;
   const lic = getLicense();
   if (lic) headers["X-FR-License"] = lic;
+  const ut = getUserToken();
+  if (ut) headers["X-FR-User"] = ut;
   // the bot only ever uses the demo key; trade calls use the key of the selected mode
   const acc = account ?? (path.startsWith("/api/bot") ? getAccount("demo") : getAccount(getTradeMode()));
   if (acc) headers["X-FR-Account"] = acc;
@@ -123,6 +146,7 @@ async function call<T>(method: string, path: string, body?: unknown, account?: s
     setToken("");
     window.dispatchEvent(new Event("fr-logout"));
   }
+  if (r.status === 401 && path === "/api/user/me") setUserToken(""); // signed out elsewhere or expired
   if (!r.ok) throw new ApiError(j?.error || `Request failed (${r.status})`, r.status);
   return j as T;
 }

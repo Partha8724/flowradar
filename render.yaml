@@ -61,6 +61,12 @@ services:
         sync: false
       - key: DATABASE_URL          # permanent bot trade history: a free Postgres URL (Neon / Supabase). Empty = SQLite (lost on Render restarts)
         sync: false
+      - key: ACCOUNTS_ENABLED      # 1 = customers can create an email account (needs DATABASE_URL on Render)
+        value: "0"
+      - key: RESEND_API_KEY        # https://resend.com API key (sending access) for the 6-digit sign-in codes
+        sync: false
+      - key: MAIL_FROM             # e.g. FlowRadar <login@flowradar.dpdns.org> (domain verified in Resend)
+        sync: false
       - key: BACKUP_GITHUB_TOKEN   # optional: GitHub token with only "Gists" permission - keeps bot results after restarts
         sync: false
       - key: KEEP_AWAKE            # FlowRadar visits itself every 10 min so the free server doesn't fall asleep
