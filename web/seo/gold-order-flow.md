@@ -1,6 +1,6 @@
 ---
 title: Gold Order Flow (XAUUSD) and Forex, Live | FlowRadar
-description: Live gold, silver and EUR/USD prices (from public exchange prices, or your own MT5 broker) next to real exchange order flow for gold on Binance: buy and sell pressure, the order book and whales.
+description: Live gold, silver and EUR/USD prices next to real gold order flow on Binance: buy and sell pressure, the order book and whale trades.
 h1: Gold and forex order flow
 nav: Gold order flow
 kind: topic
