@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from flowradar.record import decide, returns  # noqa: E402
-from flowradar.signals import atr_list, detect, ema_list, structures  # noqa: E402
+from flowradar.signals import COST, atr_list, detect, ema_list, structures  # noqa: E402
 from flowradar.universe import STABLE_BASES  # noqa: E402
 
 API = "https://data-api.binance.vision"
@@ -172,17 +172,18 @@ def stats(rows: list[dict]) -> dict:
             "expired": sum(1 for x in rows if x["result"] == "expired"),
             "avg_r": round(mean, 3), "ci95": [round(mean - 1.96 * se, 3), round(mean + 1.96 * se, 3)],
             "t": round(mean / se, 2) if se else None, "total_r": round(sum(rs), 1),
-            "avg_pct": round(sum(pcts) / n, 3)}
+            "avg_pct": round(sum(pcts) / n, 3), "avg_pct_gross": round(sum(pcts) / n + 200 * COST, 3)}
 
 
 def table(title: str, groups: dict[str, dict]) -> list[str]:
-    out = [f"### {title}", "", "| Rules | Trades | Won (TP1) | Expired | Avg R after costs | 95% range | Avg % per trade |",
-           "|---|---:|---:|---:|---:|---|---:|"]
+    out = [f"### {title}", "", "| Rules | Trades | Won (TP1) | Expired | Avg % per trade after costs | Before costs | Avg R after costs | 95% range of R |",
+           "|---|---:|---:|---:|---:|---:|---:|---|"]
     for k, s in groups.items():
         if not s.get("n"):
-            out.append(f"| {k} | 0 | | | | | |")
+            out.append(f"| {k} | 0 | | | | | | |")
             continue
-        out.append(f"| {k} | {s['n']} | {s['win_rate']}% | {s['expired']} | {s['avg_r']:+.3f} | {s['ci95'][0]:+.3f} to {s['ci95'][1]:+.3f} | {s['avg_pct']:+.3f}% |")
+        out.append(f"| {k} | {s['n']} | {s['win_rate']}% | {s['expired']} | {s['avg_pct']:+.3f}% | {s['avg_pct_gross']:+.3f}% | "
+                   f"{s['avg_r']:+.3f} | {s['ci95'][0]:+.3f} to {s['ci95'][1]:+.3f} |")
     return out + [""]
 
 
@@ -215,9 +216,16 @@ def main() -> None:
     by_kind_dev = {f"{k}": stats([x for x in base if x["kind"] == k and x["time"] < split]) for k in sorted({x["kind"] for x in base})}
     by_kind_held = {f"{k}": stats([x for x in base if x["kind"] == k and x["time"] >= split]) for k in sorted({x["kind"] for x in base})}
 
-    # pick on development data only: the best average R among variants with enough trades
+    # pick on development data only: the best average % per trade after costs (money, not R: R swings wildly when a
+    # stop is very close, because the costs are then many R) among variants with enough trades
     cands = {k: s for k, s in dev.items() if s.get("n", 0) >= 100}
-    pick = max(cands, key=lambda k: cands[k]["avg_r"]) if cands else "today"
+    pick = max(cands, key=lambda k: cands[k]["avg_pct"]) if cands else "today"
+    better = pick != "today" and held[pick].get("avg_pct", -99) > held["today"].get("avg_pct", -99)
+    profitable = held[pick].get("avg_pct", -99) > 0
+    verdict = ("Keep today's rules: no change picked on development data did better on the held-out months."
+               if not better else
+               f"'{pick}' also did better on the held-out months" + ("." if profitable else
+               ", but it still lost money after costs, so it is not an edge either."))
     fmt = lambda ms: time.strftime("%Y-%m-%d", time.gmtime(ms / 1000))  # noqa: E731
     lines = [
         "# Signal rules backtest", "",
@@ -229,8 +237,9 @@ def main() -> None:
         *table("Held-out period (check only)", held),
         *table("Today's rules by setup, development", by_kind_dev),
         *table("Today's rules by setup, held-out", by_kind_held),
-        f"Picked on development data: **{pick}** (dev avg R {dev[pick].get('avg_r')}).",
-        f"Its held-out result: avg R {held[pick].get('avg_r')} vs today's rules {held['today'].get('avg_r')}.", "",
+        f"Picked on development data: **{pick}** ({dev[pick].get('avg_pct')}% per trade after costs).",
+        f"Held-out: {held[pick].get('avg_pct')}% per trade vs today's rules {held['today'].get('avg_pct')}%.", "",
+        f"**{verdict}**", "",
         "Caveats: coins are today's busiest, so coins that faded during the year are missing (this flatters longs). "
         "Signals on different coins at the same hour move together, so the 95% ranges are too narrow.",
     ]
@@ -241,7 +250,8 @@ def main() -> None:
     (out / "signal-backtest.md").write_text(report)
     (out / "signal-backtest.json").write_text(json.dumps({"coins": list(data), "start": start, "split": split, "end": end,
                                                           "dev": dev, "held": held, "by_kind_dev": by_kind_dev,
-                                                          "by_kind_held": by_kind_held, "pick": pick}, indent=1))
+                                                          "by_kind_held": by_kind_held, "pick": pick,
+                                                          "verdict": verdict}, indent=1))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write(report + "\n")
