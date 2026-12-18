@@ -47,7 +47,9 @@ function PairCard({ pair, mt, owner }: { pair: MetalsPair; mt?: MT5View; owner?:
                 Bid <b>{price(mt.bid)}</b>, Ask <b>{price(mt.ask)}</b>, Spread {mt.spread?.toFixed(3) ?? "—"}
               </div>
               <div className="small muted">
-                {mt.ticks_1m} ticks/min{mt.tick_activity ? ` (×${mt.tick_activity} vs 1h avg)` : ""}, last tick {mt.last_tick_age_sec ?? "—"}s ago
+                {mt.ticks_1m !== null
+                  ? <>{mt.ticks_1m} ticks/min{mt.tick_activity ? ` (×${mt.tick_activity} vs 1h avg)` : ""}, last tick {mt.last_tick_age_sec ?? "—"}s ago</>
+                  : <>Price read every few seconds, last read {mt.last_tick_age_sec ?? "—"}s ago</>}
               </div>
               <Spark series={mt.series} />
               <div className="small muted">
@@ -151,7 +153,7 @@ function FxTable({ symbols }: { symbols: MT5View[] }) {
                 <td className={`num ${(s.chg_pct ?? 0) >= 0 ? "up" : "down"}`}>{s.chg_pct !== null ? pct(s.chg_pct, 2) : "—"}</td>
                 <td className="num">{s.spread_pips !== null ? `${s.spread_pips} pips` : s.spread ?? "—"}</td>
                 <td className={`num ${(s.tick_activity ?? 0) >= 2 ? "hot" : ""}`}>
-                  {s.ticks_1m}{s.tick_activity ? <span className="muted small"> ×{s.tick_activity}</span> : null}
+                  {s.ticks_1m ?? "—"}{s.tick_activity ? <span className="muted small"> ×{s.tick_activity}</span> : null}
                 </td>
                 <td><PressureBar p={s.pressure?.["1m"]} /></td>
                 <td><PressureBar p={s.pressure?.["5m"]} /></td>

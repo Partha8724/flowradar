@@ -37,12 +37,16 @@ class _Session:
 
 
 class _Binance:
-    def __init__(self, fail=False):
-        self.fail = fail
+    def __init__(self, fail=False, candles_fail=False):
+        self.fail, self.candles_fail, self.candle_asks = fail, candles_fail, 0
 
     async def get(self, path, params=None, retries=5):
         if self.fail:
             raise RuntimeError("cannot reach Binance")
+        if path.endswith("klines"):
+            self.candle_asks += 1
+            if self.candles_fail:
+                raise RuntimeError("klines unavailable")
         if path.endswith("bookTicker"):
             return {"symbol": "EURUSDT", "bidPrice": "1.1500", "askPrice": "1.1501"}
         return [[0, "1.1400", "1.16", "1.13", "1.15"]]
@@ -90,3 +94,24 @@ async def test_the_mt5_bridge_takes_over():
     assert await feed.poll_once() == 0  # paused while the broker is connected
     m.handle({"type": "ticks", "items": [{"symbol": "XAUUSD", "bid": 4030.0, "ask": 4030.3}]})
     assert m.view()["symbols"]["XAUUSD"]["source"] == "mt5" and m.symbols["XAUUSD"].bid == 4030.0
+
+
+async def test_eur_usd_price_goes_through_when_the_days_open_cant_be_read():
+    m = MetalsState()
+    b = _Binance(candles_fail=True)
+    feed = PublicPriceFeed(_Session({}), m, b)
+    feed.sources = (EUR,)
+    assert await feed.poll_once() == 1 and m.symbols["EURUSD"].bid == 1.15  # the price is kept
+    assert await feed.poll_once() == 1 and b.candle_asks == 1  # the open is tried again later, not on every read
+    assert "EURUSD" not in feed.errors
+
+
+async def test_public_prices_are_not_shown_as_broker_ticks():
+    m = MetalsState()
+    feed = PublicPriceFeed(_Session({"XAU-USDT-SWAP": _okx("XAU-USDT-SWAP", "4022.2", "4022.4")}), m, None)
+    await feed.poll_once()
+    gold = m.view()["symbols"]["XAUUSD"]
+    assert gold["ticks_1m"] is None and gold["tick_activity"] is None
+    m.bridge_connected = True
+    m.handle({"type": "ticks", "items": [{"symbol": "XAUUSD", "bid": 4030.0, "ask": 4030.3}]})
+    assert m.view()["symbols"]["XAUUSD"]["ticks_1m"] is not None  # a broker's ticks are counted

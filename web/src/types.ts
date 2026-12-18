@@ -169,7 +169,7 @@ export interface MT5View {
   mid: number;
   spread: number | null;
   last_tick_age_sec: number | null;
-  ticks_1m: number;
+  ticks_1m: number | null; // null: a public price read every few seconds, not a broker's ticks
   tick_activity: number | null;
   broker_buy_ticks: number;
   broker_sell_ticks: number;

@@ -26,6 +26,7 @@ log = logging.getLogger("flowradar.pricefeed")
 OKX = "https://www.okx.com"
 POLL_SEC = 4
 DAY_OPEN_EVERY_SEC = 600
+DAY_OPEN_RETRY_SEC = 60
 
 
 @dataclass(frozen=True)
@@ -131,9 +132,15 @@ class PublicPriceFeed:
         tick = binance_tick(src, await self.binance.get("/api/v3/ticker/bookTicker", {"symbol": src.ref}, retries=1))
         day_open = 0.0
         if tick and time.time() - self._day_open_at.get(src.symbol, 0) > DAY_OPEN_EVERY_SEC:
-            day_open = binance_day_open(src, await self.binance.get("/api/v3/klines", {"symbol": src.ref, "interval": "1d", "limit": 1}, retries=1))
-            if day_open:
-                self._day_open_at[src.symbol] = time.time()
+            # the day's open is extra: if it can't be read, the price still goes through and it is tried again later
+            self._day_open_at[src.symbol] = time.time()
+            try:
+                day_open = binance_day_open(src, await self.binance.get(
+                    "/api/v3/klines", {"symbol": src.ref, "interval": "1d", "limit": 1}, retries=1))
+            except Exception as e:  # noqa: BLE001
+                log.warning("%s day open from Binance unavailable: %s", src.symbol, e)
+            if not day_open:
+                self._day_open_at[src.symbol] = time.time() - DAY_OPEN_EVERY_SEC + DAY_OPEN_RETRY_SEC
         return (tick, day_open) if tick else None
 
     async def poll_once(self) -> int:
