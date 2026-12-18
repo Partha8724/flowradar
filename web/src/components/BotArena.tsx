@@ -11,7 +11,7 @@ export interface BoardRow {
   status?: "ranked" | "warming" | "below_zero";
   trades: number; wins: number; win_rate: number | null; accuracy: number | null; recent_win_rate: number | null;
   pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number; no_losses?: boolean;
-  learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; skipping?: string[]; open: number; curve: [number, number][]; score: number;
+  learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; skipping?: string[]; risk?: { day_pnl: number; streak: number; paused_until: number | null; blocked: number; reason: string }; open: number; curve: [number, number][]; score: number;
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
 export interface ArenaView {
@@ -181,6 +181,11 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 {(r.skipping?.length ?? 0) > 0 && (
                   <span title="Its recent results on these coins lose money after fees, so it only practice-trades them until they recover">
                     Skipping <b>{r.skipping!.slice(0, 4).map((x) => x.replace(/USDT$/, "")).join(", ")}{r.skipping!.length > 4 ? ` +${r.skipping!.length - 4}` : ""}</b>
+                  </span>
+                )}
+                {r.risk?.reason && (
+                  <span className="down" title="Risk guard: daily loss limit of 300 bps, a pause after 5 losses in a row, at most 3 trades open, no stop over 2.5x its target. Blocked signals are only practice-traded.">
+                    Risk guard: <b>{r.risk.reason}</b>
                   </span>
                 )}
               </div>

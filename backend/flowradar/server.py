@@ -39,6 +39,7 @@ from .derivs import DerivsDesk, OkxLiqFeed
 from .journal import journal as build_journal
 from .note import build_note
 from .record import SignalRecord
+from .testrules import FuturesData, PaperRules
 from .tradedb import TradeDB
 from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
@@ -265,6 +266,9 @@ class FlowRadar:
         self.record.load()
         if self.signals:
             self.signals.record = self.record
+        # the 3 near-miss rules from the big rule search, live with pretend money only (TEST_RULES=0 turns it off)
+        self.testrules = PaperRules(FuturesData(self.session, self.cfg.futures_rest).fetch, self.record_db) \
+            if os.environ.get("TEST_RULES", "1") != "0" else None
         self.btc = StrategyHub(self.rest["spot"], Path(self.cfg.bot_data_dir).parent,
                                symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
                                feed=self.feed) if "spot" in self.rest else None
@@ -321,6 +325,7 @@ class FlowRadar:
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
         ] + ([asyncio.create_task(self.liq_feed.run())] if self.liq_feed else []) + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
+            [asyncio.create_task(self.testrules.loop())] if self.testrules else []) + (
             [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else [])
 
     async def cleanup(self, app: web.Application) -> None:
@@ -1420,6 +1425,13 @@ class FlowRadar:
         db = getattr(self, "record_db", None)
         return web.json_response(rec.view(limit, permanent=bool(db and db.view()["permanent"])), dumps=dumps)
 
+    async def signals_test_rules_api(self, request: web.Request) -> web.Response:
+        """Public: the 3 test rules (paper only), their public record and the pretend-money bot."""
+        tr = getattr(self, "testrules", None)
+        if not tr:
+            return web.json_response({"off": True, "rules": [], "rows": []}, dumps=dumps)
+        return web.json_response(tr.view(), dumps=dumps)
+
     async def signals_movers_api(self, request: web.Request) -> web.Response:
         if not self.signals:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
@@ -2014,6 +2026,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/signals", fr.signals_api)
     app.router.add_get("/api/signals/record", fr.signals_record_api)
     app.router.add_get("/api/signals/movers", fr.signals_movers_api)
+    app.router.add_get("/api/signals/test-rules", fr.signals_test_rules_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
     app.router.add_get("/api/strats", fr.btc_api)
     app.router.add_get("/api/strats/board", fr.strats_board_api)
