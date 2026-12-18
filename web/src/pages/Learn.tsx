@@ -18,13 +18,19 @@ interface Data {
   liquidity: { bands: Band[]; top: Top[]; price?: number };
   info: { patterns: Record<string, { name: string; side: string; meaning: string }>; structs: Record<string, { name: string; meaning: string }> };
   limited?: boolean; // no plan: candle patterns and support / resistance only
+  ind?: Ind | null;
 }
-const PAID: Layer[] = ["zones", "gaps", "liquidity"];
+interface Cross { dir: "up" | "down"; ago: number }
+interface Ind {
+  ema20: (number | null)[]; ema50: (number | null)[]; sma200: (number | null)[]; rsi: (number | null)[];
+  now: { rsi: number | null; price: number; ema20: number | null; ema50: number | null; sma200: number | null; ema_cross: Cross | null; big_cross: Cross | null };
+}
+const PAID: Layer[] = ["zones", "gaps", "liquidity", "averages", "rsi"];
 
 const TFS: [string, string][] = [["5m", "5 min"], ["15m", "15 min"], ["1h", "1 hour"], ["4h", "4 hours"], ["1d", "1 day"]];
 const COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "SUI"];
-type Layer = "patterns" | "levels" | "zones" | "gaps" | "liquidity";
-const LAYERS: [Layer, string][] = [["patterns", "Candle patterns"], ["levels", "Support & resistance"], ["zones", "Demand & supply"], ["gaps", "Gaps"], ["liquidity", "Liquidity"]];
+type Layer = "patterns" | "levels" | "zones" | "gaps" | "liquidity" | "averages" | "rsi";
+const LAYERS: [Layer, string][] = [["patterns", "Candle patterns"], ["levels", "Support & resistance"], ["zones", "Demand & supply"], ["gaps", "Gaps"], ["liquidity", "Liquidity"], ["averages", "EMA & SMA"], ["rsi", "RSI"]];
 const TF_WORD: Record<string, string> = { "5m": "5-minute", "15m": "15-minute", "1h": "1-hour", "4h": "4-hour", "1d": "daily" };
 const price = (p: number) => fmtPrice(p);
 const pct = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(2)}%`;
@@ -35,7 +41,7 @@ export default function Learn({ parts }: { parts: string[] }) {
   const tf = TFS.some(([k]) => k === parts[1]) ? parts[1] : "1h";
   const [d, setD] = useState<Data | null>(null);
   const [err, setErr] = useState<"" | "locked" | string>("");
-  const [layers, setLayers] = useState<Record<Layer, boolean>>({ patterns: true, levels: true, zones: true, gaps: true, liquidity: true });
+  const [layers, setLayers] = useState<Record<Layer, boolean>>({ patterns: true, levels: true, zones: true, gaps: true, liquidity: true, averages: true, rsi: true });
   const [sel, setSel] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [upsell, setUpsell] = useState(false);
@@ -90,9 +96,9 @@ export default function Learn({ parts }: { parts: string[] }) {
         })}
       </div>
       {limited && (upsell ? (
-        <div style={{ maxWidth: 640, margin: "0 0 16px" }}><Paywall feature="learn" title="Demand & supply zones, gaps and the liquidity finder" compact /></div>
+        <div style={{ maxWidth: 640, margin: "0 0 16px" }}><Paywall feature="learn" title="Demand & supply, gaps, liquidity finder, EMA, SMA and RSI" compact /></div>
       ) : (
-        <p className="small muted learnfree">Free: candle patterns and support / resistance on BTC and ETH. <button className="linkish" onClick={() => setUpsell(true)}>Unlock demand & supply, gaps, the liquidity finder and every coin</button> with the 3-day free trial or Lite.</p>
+        <p className="small muted learnfree">Free: candle patterns and support / resistance on BTC and ETH. <button className="linkish" onClick={() => setUpsell(true)}>Unlock demand & supply, gaps, the liquidity finder, EMA, SMA, RSI and every coin</button> with the 3-day free trial or Lite.</p>
       ))}
 
       {err === "locked" ? (
@@ -127,6 +133,7 @@ export default function Learn({ parts }: { parts: string[] }) {
                 </button>
               ))}
             </section>
+            {d?.ind && <IndicatorsNow ind={d.ind} />}
             {d && (
               <section className="card">
                 <h2 className="learnh">Price levels now</h2>
@@ -141,7 +148,7 @@ export default function Learn({ parts }: { parts: string[] }) {
             {d && limited && (
               <section className="card learnlocked">
                 <h2 className="learnh"><Lock /> Liquidity finder</h2>
-                <p className="small muted">See where stop orders and liquidations probably wait, above and below the price, as a live heatmap. Plus demand & supply zones and gaps.</p>
+                <p className="small muted">See where stop orders and liquidations probably wait, above and below the price, as a live heatmap. Plus demand & supply zones, gaps, EMA, SMA and RSI with live explanations.</p>
                 <button className="btn-white small" onClick={() => { setUpsell(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Try it free for 3 days</button>
               </section>
             )}
@@ -166,6 +173,39 @@ export default function Learn({ parts }: { parts: string[] }) {
       <Concepts />
       <p className="small muted disclaimer">For learning. A pattern or level is a hint, never a sure thing: check the record of each pattern before trusting it. Not financial advice.</p>
     </div>
+  );
+}
+
+function IndicatorsNow({ ind }: { ind: Ind }) {
+  const n = ind.now, px = n.price;
+  const rows: [string, string, string][] = []; // [name, value, what it means now]
+  if (n.rsi !== null) {
+    const r = n.rsi;
+    rows.push(["RSI 14", r.toFixed(0), r >= 70 ? "Overbought: the price rose fast. Rises often slow down or pull back from here, but strong trends can stay above 70."
+      : r <= 30 ? "Oversold: the price fell fast. Falls often slow down or bounce from here, but strong falls can stay below 30."
+      : r >= 55 ? "Buyers have the upper hand, without being stretched." : r <= 45 ? "Sellers have the upper hand, without being stretched." : "Balanced: neither side is in control."]);
+  }
+  const side = (v: number | null, name: string, long: string) => {
+    if (v === null) return;
+    const above = px > v;
+    rows.push([name, price(v), `Price is ${above ? "above" : "below"} it (${pct(px / v - 1)}): ${long} ${above ? "trend is up" : "trend is down"}.`]);
+  };
+  side(n.ema20, "EMA 20", "the short-term");
+  side(n.ema50, "EMA 50", "the medium-term");
+  side(n.sma200, "SMA 200", "the long-term");
+  const ago = (c: Cross) => (c.ago === 0 ? "on the last candle" : `${c.ago} candle${c.ago === 1 ? "" : "s"} ago`);
+  if (n.ema_cross) rows.push(["EMA cross", n.ema_cross.dir === "up" ? "Up" : "Down", `EMA 20 crossed ${n.ema_cross.dir === "up" ? "above" : "below"} EMA 50 ${ago(n.ema_cross)}: momentum turned ${n.ema_cross.dir === "up" ? "up" : "down"}.`]);
+  if (n.big_cross) rows.push([n.big_cross.dir === "up" ? "Golden cross" : "Death cross", n.big_cross.dir === "up" ? "Up" : "Down", `SMA 50 crossed ${n.big_cross.dir === "up" ? "above" : "below"} SMA 200 ${ago(n.big_cross)}: a slow, big-picture ${n.big_cross.dir === "up" ? "turn up" : "turn down"} signal.`]);
+  return (
+    <section className="card">
+      <h2 className="learnh">Indicators now</h2>
+      <ul className="indlist small">
+        {rows.map(([name, val, text]) => (
+          <li key={name}><div className="row between"><b>{name}</b><b className="num">{val}</b></div><span className="muted">{text}</span></li>
+        ))}
+      </ul>
+      <p className="small muted" style={{ margin: "10px 0 0" }}>Read on finished candles. Indicators follow the price, so they confirm a move more than they predict one.</p>
+    </section>
   );
 }
 
@@ -217,6 +257,7 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const lines = useRef<ReturnType<ISeriesApi<"Candlestick">["createPriceLine"]>[]>([]);
+  const ma = useRef<{ e20: ISeriesApi<"Line">; e50: ISeriesApi<"Line">; s200: ISeriesApi<"Line">; rsi: ISeriesApi<"Line"> } | null>(null);
   const state = useRef({ d, layers, sel });
   state.current = { d, layers, sel };
   const key = `${d.symbol}|${d.tf}`;
@@ -239,6 +280,11 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
     const y = (p: number) => s.priceToCoordinate(p);
     const x = (t: number) => ch.timeScale().timeToCoordinate((t / 1000) as Time);
     g.font = "600 11px Inter, sans-serif";
+    // with RSI on, the bottom of the chart belongs to RSI: keep the price drawings above it
+    const plotH = H - ch.timeScale().height();
+    const priceBottom = layers.rsi && d.ind ? plotH * 0.76 : plotH;
+    g.save();
+    g.beginPath(); g.rect(0, 0, W, priceBottom); g.clip();
     if (layers.liquidity) {
       // a heat strip on the right edge for every band, and a soft glow across the chart only for the strong ones
       const heatCol = 10;
@@ -263,7 +309,7 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
       g.font = "700 11px Inter, sans-serif";
       for (const t of d.liquidity.top) {
         const ym = y((t.lo + t.hi) / 2);
-        if (ym === null || ym < 14 || ym > H - 30) continue;
+        if (ym === null || ym < 40 || ym > priceBottom - 14 || used.some(([a, b]) => ym > a - 12 && ym < b + 12)) continue;
         const text = `Liquidity${t.vol_usd ? ` · ${usd(t.vol_usd)} traded` : ""}`;
         const w = g.measureText(text).width;
         const xx = 14; // left side: the right edge holds the support / resistance labels
@@ -294,6 +340,7 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
     };
     if (layers.zones) for (const z of d.zones) box2(z, tokA(z.kind === "DZ" ? "up" : "down", 0.1), tokA(z.kind === "DZ" ? "up" : "down", 0.7), z.kind === "DZ" ? "Demand zone" : "Supply zone", sel === `z:${z.t}`);
     if (layers.gaps) for (const z of d.gaps) box2(z, tokA("warn", 0.1), tokA("warn", 0.75), z.kind === "BFVG" ? "Gap (up move)" : "Gap (down move)", sel === `g:${z.t}`);
+    g.restore();
   };
 
   useEffect(() => {
@@ -309,9 +356,16 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
         rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.08, bottom: 0.08 } },
         timeScale: { borderColor: tok("hair"), timeVisible: true, rightOffset: 6 },
         crosshair: { mode: lc.CrosshairMode.Normal },
-        localization: { priceFormatter: (p: number) => price(p) },
       });
-      const s = ch.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+      const s = ch.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down"),
+        priceFormat: { type: "custom", formatter: (p: number) => price(p), minMove: 0.00000001 } });
+      const line = (color: string, width: 1 | 2, extra: object = {}) =>
+        ch.addLineSeries({ color, lineWidth: width, priceFormat: { type: "custom", formatter: (p: number) => price(p), minMove: 0.00000001 }, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra });
+      const rsiS = line(tok("ema-rsi"), 1, { priceScaleId: "rsi", lastValueVisible: true, priceFormat: { type: "custom", formatter: (v: number) => v.toFixed(0), minMove: 1 }, autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) });
+      ch.priceScale("rsi").applyOptions({ scaleMargins: { top: 0.8, bottom: 0.02 } });
+      rsiS.createPriceLine({ price: 70, color: tokA("down", 0.5), lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "70" });
+      rsiS.createPriceLine({ price: 30, color: tokA("up", 0.5), lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "30" });
+      ma.current = { e20: line(tok("ema-fast"), 2), e50: line(tok("ema-mid"), 2), s200: line(tok("sma-slow"), 2), rsi: rsiS };
       chart.current = ch; series.current = s;
       ch.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(draw));
       ch.subscribeCrosshairMove(() => requestAnimationFrame(draw));
@@ -331,7 +385,7 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
       const ch = chart.current as unknown as { _ro?: ResizeObserver; remove: () => void } | null;
       ch?._ro?.disconnect();
       ch?.remove();
-      chart.current = null; series.current = null; lines.current = [];
+      chart.current = null; series.current = null; lines.current = []; ma.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -353,6 +407,16 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
       else s.update(bars[bars.length - 1]);
     }
     lastT.current = lt;
+    // moving averages and RSI (finished candles only)
+    const m = ma.current, ind = d.ind;
+    if (m) {
+      const pts = (xs: (number | null)[] | undefined) => (xs ?? []).flatMap((v, i) => (v === null || !d.candles[i] ? [] : [{ time: (d.candles[i][0] / 1000) as Time, value: v }]));
+      const onMa = !!ind && layers.averages, onRsi = !!ind && layers.rsi;
+      m.e20.setData(onMa ? pts(ind?.ema20) : []); m.e50.setData(onMa ? pts(ind?.ema50) : []); m.s200.setData(onMa ? pts(ind?.sma200) : []);
+      m.rsi.setData(onRsi ? pts(ind?.rsi) : []);
+      m.rsi.applyOptions({ visible: onRsi });
+      s.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: onRsi ? 0.24 : 0.08 } });
+    }
     // markers: newest patterns named, older ones as small marks
     const pats = layers.patterns ? d.patterns.slice(-30) : [];
     const named = new Set(pats.slice(-4).map((p) => p.t));
@@ -380,6 +444,12 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
     <div className="learnplot">
       <div ref={box} className="learnbox" />
       <canvas ref={cv} className="learnoverlay" aria-hidden="true" />
+      {d.ind && (layers.averages || layers.rsi) && (
+        <div className="indlegend small">
+          {layers.averages && <><span><i className="l-fast" />EMA 20</span><span><i className="l-mid" />EMA 50</span><span><i className="l-slow" />SMA 200</span></>}
+          {layers.rsi && d.ind.now.rsi !== null && <span><i className="l-rsi" />RSI {d.ind.now.rsi.toFixed(0)}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -461,6 +531,11 @@ const CONCEPTS: [string, string, string][] = [
   ["Liquidity", "tagl", "Places where many orders wait: stop losses beyond obvious highs and lows, and the prices where leveraged traders get liquidated. Big players need these orders to fill big trades, so price is often pulled toward them."],
   ["Stop hunt", "tagl", "A quick move through an obvious high or low that triggers the stops waiting there, then turns back. A reason to put a stop a little beyond the obvious level."],
   ["Liquidation", "tagl", "When a leveraged trade loses its margin, the exchange closes it by force. At 10x that is about a 10% move against the trade, at 100x only about 1%. Many liquidations at once can speed up a move."],
+  ["SMA (simple moving average)", "tagi", "The average closing price of the last N candles, all counted equally. SMA 200 is the classic long-term trend line: above it, many traders call the market bullish."],
+  ["EMA (exponential moving average)", "tagi", "Like an SMA, but newer candles count more, so it turns faster. EMA 20 shows the short-term trend, EMA 50 the medium-term one. Price often bounces off them in a trend."],
+  ["Moving-average cross", "tagi", "When a faster average crosses a slower one, momentum is changing. EMA 20 crossing above EMA 50 is a bullish cross. SMA 50 above SMA 200 is the famous golden cross; below is the death cross. Crosses come late, after the move started."],
+  ["RSI (relative strength index)", "tagi", "A 0 to 100 gauge of how strong recent rises are compared with recent falls, over 14 candles. Above 70 is overbought, below 30 oversold. In strong trends RSI can stay high or low for a long time."],
+  ["Divergence", "tagi", "When price makes a new high but RSI makes a lower high (or a new low with a higher RSI low), the move is losing strength. A warning sign, not a signal on its own."],
 ];
 
 function Concepts() {

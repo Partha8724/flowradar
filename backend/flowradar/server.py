@@ -1496,7 +1496,7 @@ class FlowRadar:
             pass  # Binance busy or not reachable: keep the candle built from the live feed
         d["live"] = live if (last is None or start > last[0]) else None
         if not full:
-            d.update(zones=[], gaps=[], liquidity={"bands": [], "top": []}, limited=True)
+            d.update(zones=[], gaps=[], liquidity={"bands": [], "top": []}, ind=None, limited=True)
         d.update(symbol=sym, tf=tf, info={"patterns": {k: {"name": v[0], "side": v[1], "meaning": v[2]} for k, v in PATTERNS.items()},
                                           "structs": {k: {"name": v[0], "meaning": v[1]} for k, v in STRUCT_INFO.items()}})
         return web.json_response(d, dumps=dumps, headers={"Cache-Control": "no-store"})

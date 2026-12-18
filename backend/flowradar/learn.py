@@ -231,6 +231,76 @@ def liquidity(cs: list[list[float]], st: list[Struct], a: list[float], bands: in
     return {"bands": rows, "top": top, "price": px}
 
 
+def sma(xs: list[float], n: int) -> list[float | None]:
+    out: list[float | None] = []
+    run = 0.0
+    for i, x in enumerate(xs):
+        run += x
+        if i >= n:
+            run -= xs[i - n]
+        out.append(run / n if i >= n - 1 else None)
+    return out
+
+
+def ema(xs: list[float], n: int) -> list[float | None]:
+    """Exponential moving average, started from the SMA of the first n closes."""
+    out: list[float | None] = [None] * len(xs)
+    if len(xs) < n:
+        return out
+    k = 2 / (n + 1)
+    v = sum(xs[:n]) / n
+    out[n - 1] = v
+    for i in range(n, len(xs)):
+        v = xs[i] * k + v * (1 - k)
+        out[i] = v
+    return out
+
+
+def rsi(xs: list[float], n: int = 14) -> list[float | None]:
+    """Wilder's RSI (0..100)."""
+    out: list[float | None] = [None] * len(xs)
+    if len(xs) <= n:
+        return out
+    gain = sum(max(xs[i] - xs[i - 1], 0.0) for i in range(1, n + 1)) / n
+    loss = sum(max(xs[i - 1] - xs[i], 0.0) for i in range(1, n + 1)) / n
+    out[n] = 100.0 if loss == 0 else 100 - 100 / (1 + gain / loss)
+    for i in range(n + 1, len(xs)):
+        d = xs[i] - xs[i - 1]
+        gain = (gain * (n - 1) + max(d, 0.0)) / n
+        loss = (loss * (n - 1) + max(-d, 0.0)) / n
+        out[i] = 100.0 if loss == 0 else 100 - 100 / (1 + gain / loss)
+    return out
+
+
+def _cross(a: list[float | None], b: list[float | None], within: int) -> tuple[str, int] | None:
+    """Last time a crossed b in the final `within` candles: ("up" | "down", candles ago)."""
+    n = len(a)
+    for i in range(n - 1, max(0, n - within) - 1, -1):
+        if i < 1 or None in (a[i], b[i], a[i - 1], b[i - 1]):
+            continue
+        if a[i - 1] <= b[i - 1] and a[i] > b[i]:  # type: ignore[operator]
+            return "up", n - 1 - i
+        if a[i - 1] >= b[i - 1] and a[i] < b[i]:  # type: ignore[operator]
+            return "down", n - 1 - i
+    return None
+
+
+def indicators(closed: list[list[float]], first: int) -> dict:
+    """EMA 20, EMA 50, SMA 200 and RSI 14 on closed candles (series for the shown part), plus a plain reading of them now."""
+    c = [x[4] for x in closed]
+    e20, e50, s200, r = ema(c, 20), ema(c, 50), sma(c, 200), rsi(c)
+    rnd = lambda v: None if v is None else round(v, 8)  # noqa: E731
+    now: dict = {"rsi": None if r[-1] is None else round(r[-1], 1), "price": c[-1]}
+    for k, v in (("ema20", e20), ("ema50", e50), ("sma200", s200)):
+        now[k] = rnd(v[-1])
+    x = _cross(e20, e50, 30)
+    now["ema_cross"] = {"dir": x[0], "ago": x[1]} if x else None
+    x = _cross(sma(c, 50), s200, 60)
+    now["big_cross"] = {"dir": x[0], "ago": x[1]} if x else None  # golden cross / death cross (SMA 50 vs SMA 200)
+    return {"ema20": [rnd(v) for v in e20[first:]], "ema50": [rnd(v) for v in e50[first:]], "sma200": [rnd(v) for v in s200[first:]],
+            "rsi": [None if v is None else round(v, 1) for v in r[first:]], "now": now}
+
+
 def analyze(closed: list[list[float]], show: int = 200) -> dict:
     """Everything the chart school page draws, from closed candles (oldest first). The live forming candle is added by the caller."""
     o = [x[1] for x in closed]
@@ -239,7 +309,7 @@ def analyze(closed: list[list[float]], show: int = 200) -> dict:
     c = [x[4] for x in closed]
     n = len(closed)
     if n < 30:
-        return {"candles": closed, "patterns": [], "record": {}, "support": [], "resistance": [], "zones": [], "gaps": [], "liquidity": {"bands": [], "top": []}}
+        return {"candles": closed, "patterns": [], "record": {}, "support": [], "resistance": [], "zones": [], "gaps": [], "liquidity": {"bands": [], "top": []}, "ind": None}
     a = atr_list(h, l, c)
     st = structures(h, l, o, c, a)
     found = detect_patterns(closed, a)
@@ -263,4 +333,5 @@ def analyze(closed: list[list[float]], show: int = 200) -> dict:
         "support": sup, "resistance": res, "zones": zones, "gaps": gaps,
         "atr": a[-1],
         "liquidity": liquidity(closed, st, a),
+        "ind": indicators(closed, first),
     }

@@ -83,3 +83,29 @@ def test_liquidity_bands_carry_real_traded_dollars():
     liq = liquidity(rows, structures(h, l, o, c, a), a)
     total = sum(b["vol_usd"] for b in liq["bands"])
     assert 0 < total <= 300 * 5000  # at most the money of the last 300 candles, counted once each
+
+
+def test_indicators_match_hand_math():
+    from flowradar.learn import ema, rsi, sma
+    xs = [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert sma(xs, 3) == [None, None, 2.0, 3.0, 4.0]
+    e = ema(xs, 3)
+    assert e[2] == 2.0 and abs(e[3] - 3.0) < 1e-9 and abs(e[4] - 4.0) < 1e-9  # k = 0.5 on a straight line
+    up = [float(i) for i in range(30)]
+    assert rsi(up)[-1] == 100.0  # only gains
+    down = [float(30 - i) for i in range(30)]
+    assert rsi(down)[-1] == 0.0  # only losses
+
+
+def test_analyze_has_indicators_aligned_with_candles():
+    import random
+    random.seed(3)
+    p, rows = 100.0, []
+    for i in range(400):
+        o = p
+        p *= 1 + random.gauss(0, 0.01)
+        rows.append([i * 3600_000, o, max(o, p) * 1.002, min(o, p) * 0.998, p, 1.0, 1000.0, 0])
+    d = analyze(rows)
+    ind = d["ind"]
+    assert len(ind["ema20"]) == len(ind["rsi"]) == len(ind["sma200"]) == len(d["candles"]) == 200
+    assert ind["sma200"][-1] is not None and 0 <= ind["now"]["rsi"] <= 100
