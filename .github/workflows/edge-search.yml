@@ -29,7 +29,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: edge-data
-          key: edge-data-2025-01-2026-11-v1
+          key: edge-data-2025-01-2026-11-v2
       - name: Download history (data.binance.vision)
         run: python tools/edge_search/fetch_data.py --out edge-data --start 2025-01 --end 2026-11
       - name: Run the search
@@ -41,7 +41,7 @@ jobs:
           python - <<'PY'
           import pandas as pd
           df = pd.read_csv("reports/edge-search/all_rules.csv.gz")
-          df.sort_values("t_tr", ascending=False).head(3000).to_csv("reports/edge-search/top3000_by_train.csv", index=False)
+          df.sort_values("edge_t_tr", ascending=False).head(3000).to_csv("reports/edge-search/top3000_by_train.csv", index=False)
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

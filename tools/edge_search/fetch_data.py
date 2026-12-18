@@ -93,7 +93,7 @@ def fetch_symbol(sym: str, start: str, end: str, pool: cf.ThreadPoolExecutor) ->
     if mt:
         m = pd.concat(mt, ignore_index=True)
         m = m.rename(columns=str.strip)
-        m["t"] = (pd.to_datetime(m["create_time"]).astype("int64") // 10**6).astype("int64")
+        m["t"] = ((pd.to_datetime(m["create_time"]) - pd.Timestamp("1970-01-01")) // pd.Timedelta(milliseconds=1)).astype("int64")
         m = m[["t", "sum_open_interest_value", "count_toptrader_long_short_ratio",
                "sum_toptrader_long_short_ratio", "count_long_short_ratio"]]
         m.columns = ["t", "oi", "top_acct", "top_pos", "glob"]

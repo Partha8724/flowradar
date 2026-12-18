@@ -321,7 +321,8 @@ def main() -> None:
                             for di, dsign in enumerate((1, -1)):
                                 run_rule(idx, R, X, eids[dsign], split, res[si, di, :, ci])
                         si += 1
-            print(f"{tf} {s} bars={len(b)} done {time.time()-t0:.0f}s", flush=True)
+            cov = {k: round(float(np.isfinite(b[k]).mean()), 2) for k in ["oi_z", "top_lvl_z", "glob_lvl_z", "fund_z", "d_z"]}
+            print(f"{tf} {s} bars={len(b)} filled={cov} done {time.time()-t0:.0f}s", flush=True)
         # pool across coins
         pooled = res.sum(axis=3)  # sets, dir, exit, bucket, stat
         n = pooled[..., 0]
@@ -343,36 +344,49 @@ def main() -> None:
                         continue
                     rows.append((tf, dname, tk, ck, fk, tp, sl, hd,
                                  *(v[si, di, ei, bk] for bk in (0, 1)
-                                   for v in (n, mean, win, pf, tstat, active, cpos))))
+                                   for v in (n, mean, win, pf, tstat, active, cpos, sd / np.sqrt(np.maximum(n, 1))))))
         print(f"{tf} pooled, rules so far {len(rows)}", flush=True)
 
     cols = ["tf", "dir", "trigger", "confirm", "filter", "tp_atr", "sl_atr", "hold_bars"]
     for bk in ("tr", "te"):
-        cols += [f"{x}_{bk}" for x in ("n", "mean", "win", "pf", "t", "coins_active", "coins_pos")]
+        cols += [f"{x}_{bk}" for x in ("n", "mean", "win", "pf", "t", "coins_active", "coins_pos", "se")]
     df = pd.DataFrame(rows, columns=cols)
     n_tested = len(sets) * 2 * nE * len(TFS)
-    df.to_csv(os.path.join(a.out, "all_rules.csv.gz"), index=False, float_format="%.6g")
     print("rules tested:", n_tested, "with trades:", len(df), flush=True)
+
+    # ---------------- baseline: same timeframe, direction and exit, but entering on every bar.
+    # The market fell a lot in some months, so plain shorts look good; an edge must beat this baseline.
+    bkey = ["tf", "dir", "tp_atr", "sl_atr", "hold_bars"]
+    base = df[(df.trigger == "any bar (no trigger)") & (df.confirm == "-") & (df["filter"] == "-")]
+    df = df.merge(base[bkey + ["mean_tr", "mean_te"]].rename(columns={"mean_tr": "base_tr", "mean_te": "base_te"}),
+                  on=bkey, how="left")
+    df["edge_tr"] = df.mean_tr - df.base_tr
+    df["edge_te"] = df.mean_te - df.base_te
+    df["edge_t_tr"] = df.edge_tr / df.se_tr
+    df.to_csv(os.path.join(a.out, "all_rules.csv.gz"), index=False, float_format="%.6g")
 
     # ---------------- pre-set selection on TRAIN only
     min_coins = min(8, math.ceil(0.5 * len(syms)))
     elig = df[(df.n_tr >= 150) & (df.coins_active_tr >= min_coins) & (df.mean_tr > 0) & (df.pf_tr > 1.1)
               & (df.coins_pos_tr >= 0.6 * df.coins_active_tr)].copy()
-    elig = elig.sort_values("t_tr", ascending=False)
+    elig = elig[(elig.edge_tr > 0) & (elig.trigger != "any bar (no trigger)")]
+    elig = elig.sort_values("edge_t_tr", ascending=False)
     fin = elig.drop_duplicates(["tf", "dir", "trigger", "confirm", "filter"]).head(a.finalists)
     # high win-rate list (also train-only pick)
-    hw = elig[elig.win_tr >= 0.6].sort_values(["win_tr", "t_tr"], ascending=False)
+    hw = elig[elig.win_tr >= 0.6].sort_values(["win_tr", "edge_t_tr"], ascending=False)
     hw = hw.drop_duplicates(["tf", "dir", "trigger", "confirm", "filter"]).head(15)
 
     # ---------------- luck check over all rules: does train rank predict test?
     both = df[(df.n_tr >= 100) & (df.n_te >= 30)]
-    rank_corr = float(both.mean_tr.rank().corr(both.mean_te.rank())) if len(both) > 10 else float("nan")
-    top1 = both[both.t_tr >= both.t_tr.quantile(0.99)]
+    rank_corr = float(both.edge_tr.rank().corr(both.edge_te.rank())) if len(both) > 10 else float("nan")
+    top1 = both[both.edge_t_tr >= both.edge_t_tr.quantile(0.99)]
     luck = {"rules_with_trades_in_both": int(len(both)), "rank_corr_train_vs_test": rank_corr,
             "share_profitable_test_all": float((both.mean_te > 0).mean()),
             "share_profitable_test_top1pct_train": float((top1.mean_te > 0).mean()),
             "median_test_mean_top1pct_train": float(top1.mean_te.median()),
-            "median_test_mean_all": float(both.mean_te.median())}
+            "median_test_mean_all": float(both.mean_te.median()),
+            "share_beat_baseline_test_top1pct_train": float((top1.edge_te > 0).mean()),
+            "share_beat_baseline_test_all": float((both.edge_te > 0).mean())}
 
     # ---------------- detailed test check for finalists
     def detail(r, sel_set):
@@ -395,30 +409,35 @@ def main() -> None:
             return out, t
         t["day"] = pd.to_datetime(t.entry, unit="ms").dt.floor("D")
         t["month"] = pd.to_datetime(t.entry, unit="ms").dt.to_period("M").astype(str)
+        t["x"] = t.r - r.base_te  # return above the every-bar baseline
         days = pd.date_range(TRAIN_END, t.day.max(), freq="D")
+        xdaily = (t.groupby("day").x.sum() / len(syms)).reindex(days, fill_value=0.0)
         daily = (t.groupby("day").r.sum() / len(syms)).reindex(days, fill_value=0.0)
         eq = daily.cumsum()
         out.update({"mean": t.r.mean(), "win": (t.r > 0).mean(),
                     "pf": t.r[t.r > 0].sum() / -t.r[t.r <= 0].sum() if (t.r <= 0).any() else np.inf,
                     "t_daily": daily.mean() / daily.std() * math.sqrt(len(daily)) if daily.std() > 0 else np.nan,
+                    "edge": t.x.mean(),
+                    "t_edge_daily": xdaily.mean() / xdaily.std() * math.sqrt(len(xdaily)) if xdaily.std() > 0 else np.nan,
                     "account_return": float(eq.iloc[-1]), "max_dd": float((eq - eq.cummax()).min()),
                     "months_pos": f"{int((t.groupby('month').r.sum() > 0).sum())}/{t.month.nunique()}",
                     "coins_pos": f"{int((t.groupby('coin').r.mean() > 0).sum())}/{t.coin.nunique()}"})
         return out, t
 
     det = []
-    for _, r in pd.concat([fin.assign(list="best by train t-stat"), hw.assign(list="best train win rate")]).iterrows():
+    for _, r in pd.concat([fin.assign(list="best by train edge"), hw.assign(list="best train win rate")]).iterrows():
         o, _ = detail(r, None)
         det.append({**{k: r[k] for k in ["list", "tf", "dir", "trigger", "confirm", "filter", "tp_atr", "sl_atr",
-                                         "hold_bars", "n_tr", "mean_tr", "win_tr", "pf_tr", "t_tr"]},
+                                         "hold_bars", "n_tr", "mean_tr", "win_tr", "pf_tr", "t_tr",
+                                         "base_tr", "edge_tr", "edge_t_tr", "base_te"]},
                     **{f"test_{k}": v for k, v in o.items()}})
     det = pd.DataFrame(det)
-    for col in ["test_n", "test_mean", "test_pf", "test_t_daily"]:
+    for col in ["test_n", "test_mean", "test_pf", "test_t_daily", "test_edge", "test_t_edge_daily"]:
         if col not in det:
             det[col] = np.nan
     # Holm correction on daily-clustered one-sided p over the finalists of the main list
     from math import erf, sqrt
-    p = det["test_t_daily"].apply(lambda x: 0.5 * (1 - erf(x / sqrt(2))) if np.isfinite(x) else 1.0)
+    p = det["test_t_edge_daily"].apply(lambda x: 0.5 * (1 - erf(x / sqrt(2))) if np.isfinite(x) else 1.0)
     det["test_p_one_sided"] = p
     m = len(det)
     order = np.argsort(p.to_numpy())
@@ -428,7 +447,7 @@ def main() -> None:
         run = max(run, min(1.0, (m - rank) * p.iloc[j]))
         holm[j] = run
     det["test_p_holm"] = holm
-    det["held_up"] = ((det.test_n >= 30) & (det.test_mean > 0) & (det.test_pf > 1)
+    det["held_up"] = ((det.test_n >= 30) & (det.test_mean > 0) & (det.test_pf > 1) & (det.test_edge > 0)
                       & (det.test_p_holm < 0.05))
     det.to_csv(os.path.join(a.out, "finalists.csv"), index=False, float_format="%.6g")
 
@@ -438,7 +457,6 @@ def main() -> None:
         b, split, _, _ = frames[("1h", s)]
         if split < len(b) - 1:
             bh[s] = float(b.c.iloc[-1] / b.o.iloc[split] - 1)
-    # baseline: no trigger at all, both directions, every exit (what any random entry gets)
     base = df[(df.trigger == "any bar (no trigger)") & (df.confirm == "-") & (df["filter"] == "-")]
     summary = {"coins": syms, "rules_tested": n_tested, "rules_with_trades": len(df),
                "train": f"start .. {TRAIN_END.date()}", "test": f"{TRAIN_END.date()} .. end",
