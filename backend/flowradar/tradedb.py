@@ -101,6 +101,9 @@ class TradeDB:
             symbol TEXT, side TEXT, kind TEXT, candle BIGINT, entry DOUBLE PRECISION, sl DOUBLE PRECISION, tp1 DOUBLE PRECISION,
             tp2 DOUBLE PRECISION, prev_hash TEXT, hash TEXT, result TEXT, closed BIGINT, exit DOUBLE PRECISION,
             ret_pct DOUBLE PRECISION, r DOUBLE PRECISION)""")
+        # big trades of the last day, so restarts don't empty the whale list and the daily note (see whalestore.py)
+        self._exec(f"CREATE TABLE IF NOT EXISTS whale_trades (id {pk}, time BIGINT NOT NULL, data TEXT NOT NULL)")
+        self._exec("CREATE INDEX IF NOT EXISTS whale_trades_time ON whale_trades (time)")
 
     # ---------- trades ----------
     def add_trades(self, rows: list[dict]) -> None:
@@ -136,6 +139,21 @@ class TradeDB:
             return []
         rows = self._exec(f"SELECT {','.join(SIGNAL_COLS)} FROM signal_record ORDER BY id", fetch=True)
         return [dict(zip(SIGNAL_COLS, r)) for r in rows]
+
+    # ---------- big trades (whalestore.py) ----------
+    def whales_add(self, rows: list[tuple[int, str]]) -> None:
+        if not self.ok or not rows:
+            return
+        self._exec("INSERT INTO whale_trades (time, data) VALUES (?, ?)", rows, many=True)
+
+    def whales_since(self, ms: int) -> list[str]:
+        if not self.ok:
+            return []
+        return [r[0] for r in self._exec("SELECT data FROM whale_trades WHERE time >= ? ORDER BY time, id", (ms,), fetch=True)]
+
+    def whales_prune(self, before_ms: int) -> None:
+        if self.ok:
+            self._exec("DELETE FROM whale_trades WHERE time < ?", (before_ms,))
 
     # ---------- learned state (brain.json / arena.json) ----------
     def put(self, name: str, value: str) -> None:
