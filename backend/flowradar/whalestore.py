@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from typing import Any
 
@@ -25,6 +26,7 @@ class WhaleStore:
         self.pending: list[dict] = []
         self.since: int | None = None  # ms: big trades are complete in the database from here on
         self._pruned = 0.0
+        self._lock = threading.Lock()
 
     @property
     def ok(self) -> bool:
@@ -63,25 +65,27 @@ class WhaleStore:
 
     def flush(self, now: float | None = None) -> int:
         """Saves waiting big trades (run it in a thread: the database may be remote). Returns how many were saved."""
-        if not self.ok:
-            self.pending.clear()
-            return 0
-        batch = self.pending[:]
-        if batch:
-            try:
-                self.db.whales_add([(int(ev.get("time") or 0), json.dumps(ev, separators=(",", ":"))) for ev in batch])
-            except Exception as e:
-                log.warning("big trades not saved yet, will retry: %s", e)
+        with self._lock:
+            if not self.ok:
+                self.pending.clear()
                 return 0
-            del self.pending[:len(batch)]
-        now = time.time() if now is None else now
-        if now - self._pruned >= PRUNE_EVERY_SEC:
-            self._pruned = now
-            try:
-                self.db.whales_prune(int(now * 1000) - KEEP_MS)
-            except Exception as e:
-                log.warning("old big trades not removed: %s", e)
-        return len(batch)
+            batch = self.pending[:]
+            if batch:
+                try:
+                    rows = [(int(ev.get("time") or 0), json.dumps(ev, separators=(",", ":"))) for ev in batch]
+                    self.db.whales_add(rows)
+                except Exception as e:
+                    log.warning("big trades not saved yet, will retry: %s", e)
+                    return 0
+                del self.pending[:len(batch)]
+            now = time.time() if now is None else now
+            if now - self._pruned >= PRUNE_EVERY_SEC:
+                self._pruned = now
+                try:
+                    self.db.whales_prune(int(now * 1000) - KEEP_MS)
+                except Exception as e:
+                    log.warning("old big trades not removed: %s", e)
+            return len(batch)
 
 
 def _parse(data: str) -> dict | None:

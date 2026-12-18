@@ -67,6 +67,31 @@ def test_a_failed_save_is_tried_again(tmp_path):
     assert len(db.whales_since(0)) == 1
 
 
+def test_two_saves_at_once_store_each_trade_once(tmp_path):
+    import threading
+
+    now = int(time.time() * 1000)
+    db = TradeDB("", tmp_path / "f.db")
+    s = WhaleStore(db)
+    s.load(now, now)
+    for i in range(3):
+        s.add(_ev(now + i))
+    real, started = db.whales_add, threading.Event()
+
+    def slow(rows):
+        started.set()
+        time.sleep(0.2)  # a background save still writing when the shutdown save starts
+        return real(rows)
+
+    db.whales_add = slow  # type: ignore[method-assign]
+    bg = threading.Thread(target=s.flush)
+    bg.start()
+    started.wait(2)
+    s.flush()  # the save at shutdown
+    bg.join()
+    assert len(db.whales_since(0)) == 3 and s.pending == []
+
+
 async def test_server_shows_saved_big_trades_right_after_a_restart(tmp_path):
     import aiohttp
 
