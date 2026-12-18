@@ -110,3 +110,12 @@ async def test_engine_view_has_measured_win_rates():
         assert s["winrate"]["all"]["wins"] + s["winrate"]["all"]["losses"] >= 0 and s["reasons"] and s["sl"] and s["tp1"]
     c = eng.coin("BTCUSDT")
     assert c and len(c["candles"]) == 200 and "support" in c and "zones" in c
+
+
+def test_r_multiple_counts_costs():
+    from flowradar.signals import COST, Setup, r_multiple
+    s = Setup.__new__(Setup)
+    s.entry, s.sl, s.tp1 = 100.0, 98.0, 103.0  # risk 2, reward 3
+    cost = 2 * COST * 100 / 2
+    assert abs(r_multiple(s, "win") - (1.5 - cost)) < 1e-9
+    assert abs(r_multiple(s, "loss") - (-1 - cost)) < 1e-9

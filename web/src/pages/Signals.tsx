@@ -6,7 +6,7 @@ import Star from "../components/Star";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
 
-interface Rate { wins: number; losses: number; rate: number | null }
+interface Rate { wins: number; losses: number; rate: number | null; avg_r?: number | null }
 interface Sig {
   symbol: string; side: "LONG" | "SHORT"; kind: string; setup: string; time: number; entry: number; sl: number; tp1: number; tp2: number; rr1: number;
   status: string; price: number; move: number; reasons: string[]; winrate: { coin: Rate | null; all: Rate }; spot_ok: boolean;
@@ -23,13 +23,25 @@ const ago = (ms: number) => {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
   return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
-const rateText = (r: Rate | null, who: string) => (!r || r.rate === null ? `${who}: not enough past cases yet` : `${who}: won ${r.wins} of ${r.wins + r.losses} (${Math.round(r.rate * 100)}%)`);
+const rTxt = (x: number) => `${x > 0 ? "+" : ""}${x.toFixed(2)}R`;
+const rateText = (r: Rate | null, who: string) =>
+  !r || r.rate === null
+    ? `${who}: not enough past cases yet`
+    : `${who}: won ${r.wins} of ${r.wins + r.losses} (${Math.round(r.rate * 100)}%)${r.avg_r != null ? `, average ${rTxt(r.avg_r)} per trade` : ""}`;
+/** Did this setup make money before? The coin's own history when it has 5+ cases, else all top coins (20+ cases). */
+export function madeMoney(w: { coin: Rate | null; all: Rate }): boolean | null {
+  const c = w.coin;
+  if (c && c.wins + c.losses >= 5 && c.avg_r != null) return c.avg_r > 0;
+  if (w.all.wins + w.all.losses >= 20 && w.all.avg_r != null) return w.all.avg_r > 0;
+  return null;
+}
 
 export default function Signals() {
   const [v, setV] = useState<View | null | "error">(null);
   const [m, setM] = useState<Movers | null>(null);
   const [side, setSide] = useState<"all" | "LONG" | "SHORT">("all");
   const [activeOnly, setActiveOnly] = useState(true);
+  const [goodOnly, setGoodOnly] = useState(false);
   useEffect(() => {
     const load = () => {
       apiGet<View>("/api/signals").then(setV).catch(() => setV((x) => (x && x !== "error" ? x : "error")));
@@ -40,7 +52,7 @@ export default function Signals() {
     return () => window.clearInterval(iv);
   }, []);
   const d = v && v !== "error" ? v : null;
-  const list = (d?.signals ?? []).filter((s) => (side === "all" || s.side === side) && (!activeOnly || s.status === "Active"));
+  const list = (d?.signals ?? []).filter((s) => (side === "all" || s.side === side) && (!activeOnly || s.status === "Active") && (!goodOnly || madeMoney(s.winrate) === true));
   return (
     <div className="page signals">
       <div className="pagehead">
@@ -56,6 +68,7 @@ export default function Signals() {
           {(["all", "LONG", "SHORT"] as const).map((k) => <button key={k} className={side === k ? "on" : ""} onClick={() => setSide(k)}>{k === "all" ? "All" : k === "LONG" ? "Buy (spot and futures)" : "Sell (futures only)"}</button>)}
         </div>
         <label className="chk small"><input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active only</label>
+        <label className="chk small"><input type="checkbox" checked={goodOnly} onChange={(e) => setGoodOnly(e.target.checked)} /> Only setups that made money before</label>
         <span className="small muted">{d ? `Checked every hour on closed candles. Updated ${d.updated ? ago(d.updated) : "soon"}.${d.source ? ` Price history: ${d.source}.` : ""}` : ""}</span>
       </div>
 
@@ -83,13 +96,14 @@ export default function Signals() {
           <h2 className="sectionh">How each setup did before (all top coins)</h2>
           <div className="tablewrap">
             <table className="grid">
-              <thead><tr><th className="left">Setup</th><th>Won</th><th>Lost</th><th>Win rate</th></tr></thead>
+              <thead><tr><th className="left">Setup</th><th>Won</th><th>Lost</th><th>Win rate</th><th>Average per trade</th></tr></thead>
               <tbody>{Object.entries(d.setups).map(([k, x]) => (
                 <tr key={k} style={{ cursor: "default" }}><td className="left">{x.name}</td><td className="num up">{x.wins}</td><td className="num down">{x.losses}</td>
-                  <td className="num"><b>{x.rate === null ? "—" : `${Math.round(x.rate * 100)}%`}</b></td></tr>))}</tbody>
+                  <td className="num"><b>{x.rate === null ? "—" : `${Math.round(x.rate * 100)}%`}</b></td>
+                  <td className={`num ${x.avg_r == null ? "" : x.avg_r > 0 ? "up" : "down"}`}>{x.avg_r == null ? "—" : rTxt(x.avg_r)}</td></tr>))}</tbody>
             </table>
           </div>
-          <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Measured on the last ~3 weeks of hourly candles of every top coin.{d.source && d.source !== "Binance" ? " Binance is not reachable from this server right now, so history comes from a backup exchange: for hours the server did not measure itself, the buyers-versus-sellers check is skipped." : ""}</p>
+          <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Average per trade is in R: 1R is the distance from entry to the stop, so +0.20R means a trade made a fifth of what it risked, on average, after 0.1% fee and 0.05% slippage on entry and exit. A setup with a low win rate can still lose money even when its targets are bigger than its stops. Measured on the last ~3 weeks of hourly candles of every top coin.{d.source && d.source !== "Binance" ? " Binance is not reachable from this server right now, so history comes from a backup exchange: for hours the server did not measure itself, the buyers-versus-sellers check is skipped." : ""}</p>
         </>
       )}
 
@@ -127,9 +141,10 @@ function SignalCard({ s, hours }: { s: Sig; hours: number }) {
   const pct = (x: number) => pc((x / s.entry - 1) * (long ? 1 : -1), 2);
   const text = `${base(s.symbol)}/USDT ${long ? "BUY" : "SELL (futures)"} - ${s.setup}\nEntry ${price(s.entry)}\nStop-loss ${price(s.sl)}\nTarget 1 ${price(s.tp1)}\nTarget 2 ${price(s.tp2)}\nWhy: ${s.reasons.join("; ")}\nFlowRadar signal, not financial advice.`;
   const copy = () => { navigator.clipboard?.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); };
+  const verdict = madeMoney(s.winrate);
   const statusCls = s.status === "Active" ? "status-live" : s.status === "TP1 reached" ? "status-live" : s.status === "Stopped out" ? "status-reconnecting" : "status-connecting";
   return (
-    <article className={`card sig ${long ? "siglong" : "sigshort"}`}>
+    <article className={`card sig ${long ? "siglong" : "sigshort"}${open ? " sigopen" : ""}`}>
       <header className="sighead">
         <span className="row" style={{ gap: 8 }}><CoinIcon base={base(s.symbol)} size={22} /><b className="sigcoin">{base(s.symbol)}</b>
           <span className={`badge ${long ? "upbadge" : "downbadge"}`}>{long ? "BUY" : "SELL"}</span>{!s.spot_ok && <span className="badge">Futures only</span>}</span>
@@ -157,7 +172,8 @@ function SignalCard({ s, hours }: { s: Sig; hours: number }) {
         <div className="label">How often this setup won before</div>
         <div>{rateText(s.winrate.coin, base(s.symbol))}</div>
         <div className="muted">{rateText(s.winrate.all, "All top coins")}</div>
-        <div className="muted">Win = target 1 before the stop within {hours} hours.</div>
+        <div className="muted">Win = target 1 before the stop within {hours} hours. Costs included.</div>
+        {verdict !== null && <div className={verdict ? "up" : "down"}><b>{verdict ? "This setup made money before." : "This setup lost money before. Be careful."}</b></div>}
       </div>
       <div className="row sigbtns">
         <button onClick={copy}>{copied ? "Copied" : "Copy trade"}</button>
@@ -182,22 +198,36 @@ function SigChart({ s }: { s: Sig }) {
       chart = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), attributionLogo: false },
         grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair") },
         timeScale: { borderColor: tok("hair"), timeVisible: true }, localization: { priceFormatter: (p: number) => price(p) } });
-      const c = chart.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+      const lo = Math.min(s.sl, s.tp1, s.tp2, s.entry), hi = Math.max(s.sl, s.tp1, s.tp2, s.entry);
+      const c = chart.addCandlestickSeries({
+        upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down"),
+        // keep entry, stop and both targets on screen
+        autoscaleInfoProvider: (base: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
+          const r = base();
+          return r ? { priceRange: { minValue: Math.min(r.priceRange.minValue, lo), maxValue: Math.max(r.priceRange.maxValue, hi) } } : r;
+        },
+      });
       c.setData(d.candles.map((x) => ({ time: (x[0] / 1000) as never, open: x[1], high: x[2], low: x[3], close: x[4] })));
-      const line = (p: number, color: string, title: string, style = 0) => c.createPriceLine({ price: p, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title });
-      line(s.entry, tok("text-2"), "Entry");
-      line(s.sl, tok("down"), "Stop");
-      line(s.tp1, tok("up"), "TP1");
-      line(s.tp2, tok("up"), "TP2", 2);
-      d.resistance.forEach((r) => line(r, tokA("down", 0.6), "Resistance", 1));
-      d.support.forEach((r) => line(r, tokA("up", 0.6), "Support", 1));
-      if (d.vwap) line(d.vwap, tok("accent"), "Fair value (VWAP)", 3);
-      d.zones.forEach((z) => { const col = z.kind === "DZ" ? tokA("up", 0.45) : tokA("down", 0.45); line(z.lo, col, z.kind === "DZ" ? "Demand" : "Supply", 2); line(z.hi, col, "", 2); });
-      d.gaps.forEach((g) => { const col = tokA("warn", 0.5); line(g.lo, col, g.kind === "BFVG" ? "Gap" : "Gap", 3); line(g.hi, col, "", 3); });
+      // the trade's own lines get price labels; the context lines (levels, zones, gaps) only a faint line,
+      // and only the ones nearest the price, so nothing piles up on the right edge
+      const line = (p: number, color: string, title: string, style = 0, label = false) =>
+        c.createPriceLine({ price: p, color, lineWidth: label ? 2 : 1, lineStyle: style, axisLabelVisible: label, title });
+      const near = (xs: number[], n: number) => [...xs].sort((a, b) => Math.abs(a - s.entry) - Math.abs(b - s.entry)).slice(0, n);
+      near(d.resistance, 2).forEach((r) => line(r, tokA("down", 0.55), "Resistance", 1));
+      near(d.support, 2).forEach((r) => line(r, tokA("up", 0.55), "Support", 1));
+      d.zones.filter((z) => Math.abs((z.lo + z.hi) / 2 - s.entry) <= (hi - lo) * 1.5).slice(0, 2)
+        .forEach((z) => { const col = z.kind === "DZ" ? tokA("up", 0.35) : tokA("down", 0.35); line(z.lo, col, z.kind === "DZ" ? "Demand" : "Supply", 2); line(z.hi, col, "", 2); });
+      d.gaps.filter((g) => Math.abs((g.lo + g.hi) / 2 - s.entry) <= (hi - lo) * 1.5).slice(0, 1)
+        .forEach((g) => { const col = tokA("warn", 0.45); line(g.lo, col, "Gap", 3); line(g.hi, col, "", 3); });
+      if (d.vwap) line(d.vwap, tokA("accent", 0.8), "VWAP", 3);
+      line(s.entry, tok("text-2"), "Entry", 0, true);
+      line(s.sl, tok("down"), "Stop", 0, true);
+      line(s.tp1, tok("up"), "Target 1", 0, true);
+      line(s.tp2, tok("up"), "Target 2", 2, true);
       chart.timeScale().fitContent();
     });
     return () => { gone = true; chart?.remove(); };
   }, [d, s]);
   if (d === "error") return <p className="small muted">The chart could not load.</p>;
-  return <div className="sigchart"><div ref={box} className="sigplot" /><p className="small muted">Hourly candles. Green and red dotted lines: support and resistance. Dashed: demand and supply zones. Yellow: fair value gaps. Blue: today's fair value (VWAP).</p></div>;
+  return <div className="sigchart"><div ref={box} className="sigplot" /><p className="small muted">Hourly candles. Labelled on the right: entry, stop and targets. Faint lines: the nearest support and resistance (dotted), demand and supply zones (dashed), a fair value gap (yellow) and today's fair value (VWAP, blue).</p></div>;
 }

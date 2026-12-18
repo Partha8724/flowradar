@@ -4,7 +4,7 @@ description: Watch AI and strategy trading bots trade the live crypto market wit
 h1: AI trading bots, tested live in public
 nav: AI trading bots
 kind: topic
-updated: 2026-12-17
+updated: 2026-12-18
 lede: FlowRadar's bots trade the live market with pretend money, around the clock, and every result is shown after fees, losing trades included.
 cta_url: /#/bot/arena
 cta_text: Open the Bot Arena
@@ -14,10 +14,10 @@ related: /crypto-order-flow, /whale-alerts, /learn/how-to-test-a-trading-bot-bef
 
 Most trading bot pages show a backtest, a chart that only goes up, or a handful of chosen winning trades. The Bot Arena is the opposite. Several bots, each following its own rules, trade the live Binance market with pretend money, all day and all night. Every trade they make is stored, and the results are shown in public after trading fees, including every losing trade.
 
-Each bot reads the same live data you see on FlowRadar: order flow, the order book, whale trades and volume. Some follow the side with more money waiting in the book, some ride along when whales hit the market, some fade sharp moves that run out of steam, some trade breakouts on big volume, and one learns from the results of the others. Each card explains its rules in plain words.
+Each bot reads the same live data you see on FlowRadar: order flow, the order book, whale trades and volume. Some follow the side with more money waiting in the book, some ride along when whales hit the market, some fade sharp moves that run out of steam, some trade breakouts on big volume, and one learns from the results of the others. Each card explains its rules in plain words. The Master Trader asks eight of these analysts about every coin and only trades when five agree.
 
-![The FlowRadar Bot Arena: a table of bots with trades, win rate, accuracy, profit, profit per trade, profit factor and a verdict](/shots/bot-arena.webp 1280x800)
-Example: the Bot Arena with test data from a local test server, not real bot results.
+![The FlowRadar Master Trader: win rate, profit after fees, direction accuracy and the eight analysts' votes for BNB, SOL and DOGE](/shots/master-live.webp 1280x800)
+The live Master Trader on 18 December 2026, one day after tracking started: 32.7% win rate and −4.92% with pretend money, shown as it is, losses included.
 
 ## How to read the Bot Arena, step by step
 

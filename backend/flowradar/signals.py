@@ -257,6 +257,18 @@ def resolve(cs: list[list[float]], s: Setup, horizon: int = LOOKAHEAD) -> str:
     return "open" if end == len(cs) and end < s.t + 1 + horizon else "expired"
 
 
+COST = 0.001 + 0.0005  # fee + slippage, each side (the same costs as the strategy backtests)
+
+
+def r_multiple(s: Setup, result: str) -> float:
+    """Result of one decided signal in R (1R = entry to stop), after costs: win = +reward/risk, loss = -1."""
+    risk = abs(s.entry - s.sl)
+    if risk <= 0:
+        return 0.0
+    gross = abs(s.tp1 - s.entry) / risk if result == "win" else -1.0
+    return gross - 2 * COST * s.entry / risk
+
+
 def history(cs: list[list[float]]) -> tuple[list[Struct], list[float], list[tuple[Setup, str]]]:
     h, l, o, c = [x[2] for x in cs], [x[3] for x in cs], [x[1] for x in cs], [x[4] for x in cs]
     a = atr_list(h, l, c)
@@ -423,9 +435,13 @@ class SignalEngine:
     # ---------------------------------------------------------------- views
     def _rate(self, kind: str, sym: str | None) -> dict:
         def count(rows):
-            w = sum(1 for s, r in rows if s.kind == kind and r == "win")
-            lo = sum(1 for s, r in rows if s.kind == kind and r == "loss")
-            return {"wins": w, "losses": lo, "rate": round(w / (w + lo), 3) if w + lo else None}
+            done = [(x, r) for x, r in rows if x.kind == kind and r in ("win", "loss")]
+            w = sum(1 for _, r in done if r == "win")
+            lo = len(done) - w
+            # average result per trade in R (1R = the distance to the stop), after costs on entry and exit
+            res = [r_multiple(x, r) for x, r in done]
+            return {"wins": w, "losses": lo, "rate": round(w / (w + lo), 3) if w + lo else None,
+                    "avg_r": round(sum(res) / len(res), 2) if res else None}
         allrows = [x for v in self.hist.values() for x in v]
         return {"coin": count(self.hist.get(sym, [])) if sym else None, "all": count(allrows)}
 

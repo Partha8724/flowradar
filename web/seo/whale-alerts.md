@@ -4,7 +4,7 @@ description: Live whale trades on Binance: single trades far bigger than normal 
 h1: Crypto whale alerts, the moment they happen
 nav: Whale alerts
 kind: topic
-updated: 2026-12-17
+updated: 2026-12-18
 lede: A whale trade is one single trade far bigger than normal for that coin. FlowRadar spots them on Binance as they print and can alert you straight away.
 cta_url: /#/whales
 cta_text: Open the live whale feed
@@ -16,8 +16,8 @@ There is no single dollar amount that makes a trade a whale. $200,000 is a norma
 
 A whale trade is a single aggressive trade at or above that size: someone bought or sold at market, all at once. That is different from a big resting order in the order book, which FlowRadar tracks separately as a big order, with whether it was placed, filled or pulled.
 
-![The FlowRadar whale feed: a table of big trades with time, coin, market, side, size and price](/shots/whales.webp 1280x800)
-Example: the whale feed with test data from a local test server, not live market numbers.
+![The FlowRadar whale feed: a table of big trades with time, coin, market, side, size and price](/shots/whales-live.webp 1280x800)
+The live whale feed on 18 December 2026, with the 15 minute whale buy and sell totals above the table.
 
 ## How to read the whale feed, step by step
 

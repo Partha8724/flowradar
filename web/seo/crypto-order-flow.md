@@ -4,7 +4,7 @@ description: See who is buying and who is selling on Binance right now: market b
 h1: Live crypto order flow, for every coin
 nav: Crypto order flow
 kind: topic
-updated: 2026-12-17
+updated: 2026-12-18
 lede: Order flow is the money that hits the market right now. FlowRadar adds up every Binance trade per coin and shows the buying, the selling and the difference, live.
 cta_url: /#/
 cta_text: Open the live scanner
@@ -18,8 +18,8 @@ Order flow is simply that money, counted. Instead of looking only at where the p
 
 FlowRadar reads every trade on Binance as it happens. For each coin it adds up the dollars bought and sold over four time windows (1 minute, 5 minutes, 15 minutes and 1 hour), the difference between them (net flow), the share of volume that was buying, and how the current volume compares with normal for that coin.
 
-![The FlowRadar order flow scanner, showing the coins with the heaviest buying and heaviest selling over 5 minutes](/shots/scanner.webp 1280x800)
-Example: the scanner with test data from a local test server, not live market numbers.
+![The FlowRadar order flow scanner: money bought and sold in 5 minutes, the coins with the heaviest buying and selling, and the live coin table](/shots/scanner-live.webp 1280x800)
+The live scanner on 18 December 2026 (5 minute window, popular coins). Numbers change every second.
 
 ## How to read the scanner, step by step
 

@@ -1283,7 +1283,7 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 
 /* --- live signals --- */
 .sigs { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin: 14px 0 18px; }
-.sig { display: grid; gap: 12px; padding: 18px; border-top: 2px solid var(--hair-2); align-content: start; }
+.sig { display: grid; gap: 12px; padding: 18px; min-width: 0; border-top: 2px solid var(--hair-2); align-content: start; }
 .sig.siglong { border-top-color: color-mix(in srgb, var(--up) 70%, var(--hair)); }
 .sig.sigshort { border-top-color: color-mix(in srgb, var(--down) 70%, var(--hair)); }
 .sighead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1301,7 +1301,8 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .sigbtns { gap: 8px; flex-wrap: wrap; }
 .sigbtns button { width: auto; }
 .sigchart { margin-top: 4px; }
-.sigplot { height: 300px; }
+.sigplot { height: 340px; width: 100%; }
+.sig.sigopen { grid-column: 1 / -1; } /* an open chart gets the whole row instead of spilling over the next card */
 .sigempty { grid-column: 1 / -1; padding: 22px; }
 .appbanner { position: fixed; left: 10px; right: 10px; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 60; display: flex; align-items: center; gap: 10px;
   padding: 10px 12px; border: 1px solid var(--hair-2); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-2); font-size: 13px; }
