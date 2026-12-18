@@ -299,6 +299,7 @@ class TraderDesk:
         self.pos_at: dict[str, int] = {}
         self.read_at = 0  # ms: the last time any account's positions were read
         self.busy_count = 0  # "too many requests" answers in a row
+        self._resume = ""  # the account a round stopped at, so the next round starts there
         self.moves: deque[dict] = deque(maxlen=1000)
         self.followed: dict[str, float] = {}  # addr -> last time a browser asked
         self._detail: dict[str, tuple[float, dict]] = {}
@@ -362,21 +363,38 @@ class TraderDesk:
         async with self._sem:
             state = await self.client.info({"type": "clearinghouseState", "user": addr})
         at = int(time.time() * 1000)
-        self.read_at = at
-        return self.record(addr, positions(state), at)
+        out = self.record(addr, positions(state), at)
+        self._mark_read()
+        return out
+
+    def _mark_read(self) -> None:
+        """read_at is the oldest read among the watched accounts, so accounts left unread keep it old."""
+        ats = [self.pos_at[a] for a in self.watched() if a in self.pos_at]
+        self.read_at = min(ats) if ats else 0
+
+    def _order(self) -> list[str]:
+        """The watch list, starting at the account the last round stopped at, so every account gets its turn."""
+        w = self.watched()
+        if self._resume in w:
+            i = w.index(self._resume)
+            w = w[i:] + w[:i]
+        return w
 
     async def check_all(self, gap: float = CHECK_GAP_SEC) -> int:
-        """Reads the watched accounts one after another, spaced out. Stops the round at "too many requests"."""
+        """Reads the watched accounts one after another, spaced out. Stops the round at "too many requests"
+        and starts the next round at the account it stopped at."""
         n, failed = 0, ""
-        for i, a in enumerate(self.watched()):
+        for i, a in enumerate(self._order()):
             if i and gap:
                 await asyncio.sleep(gap)
             try:
                 n += len(await self._check(a))
             except HLBusy:
+                self._resume = a
                 raise
             except HLError as e:
                 failed = str(e)
+        self._resume = ""
         self.busy_count = 0
         self.error = failed if failed and self.stale() else ""
         return n

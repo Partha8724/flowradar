@@ -204,10 +204,12 @@ class BusyHL(FakeHL):
         super().__init__()
         self.ok = ok
         self.tries = 0
+        self.asked = []
 
     async def info(self, body):
         if body["type"] == "clearinghouseState":
             self.tries += 1
+            self.asked.append(body["user"])
             if self.ok <= 0:
                 raise hl.HLBusy("Hyperliquid is busy (too many requests); trying again shortly")
             self.ok -= 1
@@ -227,6 +229,42 @@ def test_reads_are_spaced_and_stop_at_too_many_requests():
     assert stopped and d.client.tries == 2  # no third read after the refusal
     assert d.read_at > 0 and not d.stale()  # the first read still counts: its positions stay on the page
     assert [d.busy_wait() for _ in range(5)] == [60, 120, 300, 600, 600]
+
+
+def test_a_round_stopped_by_too_many_requests_resumes_where_it_stopped(monkeypatch):
+    async def go():
+        d = TraderDesk(BusyHL(ok=1))
+        d.board = [{"addr": a, "rank": i} for i, a in enumerate((A1, A2, A3), 1)]
+        for _ in range(3):
+            d.client.ok = 1
+            try:
+                await d.check_all(gap=0)
+            except hl.HLBusy:
+                pass
+        return d
+    d = asyncio.run(go())
+    # each round reads one account, then is refused; the next round starts at the refused one
+    assert d.client.asked == [A1, A2, A2, A3, A3, A1]
+    assert set(d.pos) == {A1, A2, A3}  # every account got read
+
+
+def test_read_at_is_the_oldest_read_so_unread_accounts_age_it(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(hl.time, "time", lambda: clock[0])
+
+    async def go():
+        d = TraderDesk(BusyHL(ok=2))
+        d.board = [{"addr": A1, "rank": 1}, {"addr": A2, "rank": 2}]
+        await d.check_all(gap=0)  # both read at t=1000
+        clock[0] = 1000.0 + hl.STALE_SEC + 5
+        d.client.ok = 1
+        try:
+            await d.check_all(gap=0)  # A1 read again, A2 refused
+        except hl.HLBusy:
+            pass
+        return d
+    d = asyncio.run(go())
+    assert d.read_at == 1000 * 1000 and d.stale()  # A2's positions are old, so the page says so
 
 
 def test_an_error_shows_only_once_nothing_could_be_read_for_a_while():
