@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api";
 import { readTraderInBrowser, roundTrips, stops, worstDrop } from "../hlBrowser";
