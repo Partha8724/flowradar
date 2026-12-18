@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { positionSize } from "../pages/Signals";
+import { positionSize } from "../components/SizeCalc";
 import { guardSummary } from "../components/LossGuard";
 import { recordSummary, type RecordView } from "../pages/Record";
 
