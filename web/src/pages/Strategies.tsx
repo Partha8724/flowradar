@@ -6,7 +6,10 @@ import { price } from "../format";
 import { tok } from "../theme";
 
 interface Stats { trades: number; win_rate: number | null; dollar_became: number | null; max_drawdown: number; profit_factor: number | null;
-  hold_became: number | null; hold_max_drawdown: number; from: number | null; to: number | null }
+  hold_became: number | null; hold_max_drawdown: number; from: number | null; to: number | null;
+  avg_win?: number | null; avg_loss?: number | null; avg_trade?: number | null; split?: Split | null }
+interface Part { trades: number; win_rate: number | null; avg_trade: number | null; change: number | null; hold_change: number | null }
+interface Split { cut: number; older: Part; recent: Part }
 interface Signal { time: number; kind: "BUY" | "SELL"; reason: string; price: number }
 interface Status { in_trade: boolean; last_close: number | null; last_time: number | null; entry_time?: number; entry_price?: number; profit?: number;
   take_profit?: number; stop_loss?: number; locked?: boolean; lock_pct?: number; stop_level?: number; channel_exit?: number | null; latest_signal: Signal | null }
@@ -68,7 +71,48 @@ function CoinPicker({ current }: { current?: string }) {
 }
 
 interface BoardCell { in_trade: boolean; profit?: number; signal: Signal | null; win_rate: number | null; became: number | null; trades: number }
-interface BoardView { strategies: { key: string; name: string; group: string; tf: string }[]; coins: { symbol: string; loading: boolean; cells?: Record<string, BoardCell> }[]; error: string }
+interface Reach { coins: number; profit: number; beat_hold: number }
+interface BoardView { strategies: { key: string; name: string; group: string; tf: string; reach?: Reach }[]; coins: { symbol: string; loading: boolean; cells?: Record<string, BoardCell> }[]; error: string }
+
+/** The plain truth next to the backtest: how big the losses are, and whether it still worked in the last 2 years. */
+function HonestCheck({ st }: { st: Stats }) {
+  const notes: string[] = [];
+  if (st.avg_win && st.avg_loss && st.avg_loss > st.avg_win * 1.5) {
+    notes.push(`Wins are small and losses are big: one average loss takes away about ${Math.round(st.avg_loss / st.avg_win)} average wins. A high win rate alone does not mean profit.`);
+  }
+  if ((st.dollar_became ?? 0) < (st.hold_became ?? 0)) notes.push("Over the whole test, just holding the coin made more money than this strategy.");
+  const sp = st.split;
+  if (sp && sp.recent.change !== null && sp.recent.hold_change !== null && sp.recent.change < sp.recent.hold_change) notes.push("In the last 2 years, just holding did better.");
+  if (sp && (sp.recent.avg_trade ?? 0) < 0) notes.push("In the last 2 years the average trade lost money.");
+  if (sp && sp.recent.trades < 5) notes.push(`Only ${sp.recent.trades} trade${sp.recent.trades === 1 ? "" : "s"} in the last 2 years: too few to judge.`);
+  return (
+    <section className="card honestcheck">
+      <h2 className="sectionh" style={{ marginTop: 0 }}>Honest check</h2>
+      <p className="small muted">The settings were chosen by looking at the whole history, which flatters any backtest. The last 2 years show how it did lately.</p>
+      {sp && (
+        <div className="tablewrap" style={{ margin: "10px 0" }}>
+          <table className="grid mini">
+            <thead><tr><th className="left">Part of the test</th><th>Trades</th><th>Win rate</th><th>Per trade</th><th>Strategy</th><th>Just holding</th></tr></thead>
+            <tbody>
+              {([["Older years", sp.older, `to ${day(sp.cut)}`], ["Last 2 years", sp.recent, `from ${day(sp.cut)}`]] as [string, Part, string][]).map(([name, x, when]) => (
+                <tr key={name} style={{ cursor: "default" }}>
+                  <td className="left"><b>{name}</b> <span className="muted small">{when}</span></td>
+                  <td className="num">{x.trades}</td>
+                  <td className="num">{x.win_rate === null ? "—" : `${Math.round(x.win_rate * 100)}%`}</td>
+                  <td className={`num ${(x.avg_trade ?? 0) >= 0 ? "up" : "down"}`}>{pc(x.avg_trade, 2)}</td>
+                  <td className={`num ${(x.change ?? 0) >= 0 ? "up" : "down"}`}><b>{pc(x.change, 0)}</b></td>
+                  <td className="num">{pc(x.hold_change, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {notes.length > 0 ? <ul className="small honestnotes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        : <p className="small">No warning signs in this test. Past results still do not promise future ones.</p>}
+    </section>
+  );
+}
 
 function Board() {
   const [b, setB] = useState<BoardView | null | "error">(null);
@@ -122,10 +166,14 @@ function Board() {
       </div>
       {d && (
         <ol className="stratkey small">
-          {d.strategies.map((s) => <li key={s.key}>{s.name} <span className="muted">({s.group}, {s.tf === "4h" ? "4H" : "1D"})</span></li>)}
+          {d.strategies.map((s) => (
+            <li key={s.key}>{s.name} <span className="muted">({s.group}, {s.tf === "4h" ? "4H" : "1D"})</span>
+              {s.reach && s.reach.coins > 0 && <span className="muted">: made money on <b className="plain">{s.reach.profit} of {s.reach.coins}</b> coins, beat just holding on <b className="plain">{s.reach.beat_hold}</b></span>}
+            </li>
+          ))}
         </ol>
       )}
-      <p className="small muted">Each cell: in a trade (with its profit so far) or flat. Hover a cell for the backtest. Costs: 0.1% fee + 0.05% slippage on every buy and sell.</p>
+      <p className="small muted">The settings were chosen on Bitcoin's history. "Made money on" counts the board coins where the same settings ended with more than $1, a fairer test than one coin. Each cell: in a trade (with its profit so far) or flat. Hover a cell for the backtest. Costs: 0.1% fee + 0.05% slippage on every buy and sell.</p>
       <p className="small muted disclaimer">{DISCLAIMER}</p>
     </div>
   );
@@ -247,9 +295,13 @@ function StrategyPage({ id, symbol }: { id: string; symbol: string }) {
           <div><dt>Max drawdown</dt><dd className="down">{pc(st.max_drawdown, 0)}</dd></div>
           <div><dt>Profit factor</dt><dd>{st.profit_factor ?? "—"}</dd></div>
           <div><dt>Buy and hold: $1 became</dt><dd>{money(st.hold_became)} <span className="small muted">({pc(st.hold_max_drawdown, 0)} max drawdown)</span></dd></div>
+          <div><dt>Average win</dt><dd className="up">{pc(st.avg_win ?? null)}</dd></div>
+          <div><dt>Average loss</dt><dd className="down">{st.avg_loss == null ? "—" : pc(-st.avg_loss)}</dd></div>
+          <div><dt>Average per trade</dt><dd className={(st.avg_trade ?? 0) >= 0 ? "up" : "down"}>{pc(st.avg_trade ?? null, 2)}</dd></div>
         </dl>
       )}
       {st && <p className="small muted">Backtest from {day(st.from)} to {day(st.to)}, with 0.1% fee + 0.05% slippage on every buy and sell.</p>}
+      {st && <HonestCheck st={st} />}
 
       <h2 className="sectionh">Equity: strategy vs buy and hold</h2>
       <EquityChart eq={d.equity} hold={d.hold} />

@@ -11,7 +11,7 @@ export interface BoardRow {
   status?: "ranked" | "warming" | "below_zero";
   trades: number; wins: number; win_rate: number | null; accuracy: number | null; recent_win_rate: number | null;
   pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number; no_losses?: boolean;
-  learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; open: number; curve: [number, number][]; score: number;
+  learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; skipping?: string[]; open: number; curve: [number, number][]; score: number;
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
 export interface ArenaView {
@@ -178,6 +178,11 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 <span>Worst drop <b className="down">{r.trades ? bps(-r.max_dd_bps) : "—"}</b></span>
                 <span title="A small neural-network filter learns from every signal it tested, also the ones it skipped">Learned from <b>{r.learned_from}</b> {r.gate_on ? ", AI filter ON" : ", exploring"}</span>
                 {a.maker && <span title="Limit orders the price never came back to: no trade, no fee">Not filled <b>{r.unfilled ?? 0}</b></span>}
+                {(r.skipping?.length ?? 0) > 0 && (
+                  <span title="Its recent results on these coins lose money after fees, so it only practice-trades them until they recover">
+                    Skipping <b>{r.skipping!.slice(0, 4).map((x) => x.replace(/USDT$/, "")).join(", ")}{r.skipping!.length > 4 ? ` +${r.skipping!.length - 4}` : ""}</b>
+                  </span>
+                )}
               </div>
               <div className="sigchips">
                 {sigs.length === 0 ? <span className="muted small">No signal right now</span> : sigs.slice(0, 4).map(([sym, s]) => (
@@ -215,7 +220,9 @@ export default function BotArena({ following, onFollow }: { following?: string; 
         All suggestions are tested with pretend money. Each bot has its own AI filter (a linear model + neural network team): after 30 results it only takes
         the kind of signals that have been winning, and keeps testing the rest in the background so it keeps learning. Trend and
         breakout bots only trade when the market is trending; the fade bot only when it is choppy. Entries are limit orders at the
-        best price (lower fee) - if the price runs away, there is no trade. Only bots with {min}+ closed trades and a total above zero are
+        best price (lower fee) - if the price runs away, there is no trade. A target fills at the target price, never better, and stops and
+        time exits pay slippage like a real market order. When a bot's last 20 results on a coin lose money after fees, it stops taking
+        trades there and only practice-trades that coin until its results recover. Only bots with {min}+ closed trades and a total above zero are
         ranked, by average profit per trade after fees, adjusted for how many trades they have made. A bot that did well before can still lose - no bot wins
         every trade.
       </p>

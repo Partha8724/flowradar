@@ -1624,3 +1624,7 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
 .seg button { white-space: nowrap; }
 .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .seg::-webkit-scrollbar { display: none; }
+/* strategy page: honest check */
+.honestcheck { margin: 16px 0; }
+.honestnotes { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; color: var(--warn); }
+.stratkey b.plain { color: var(--text); font-weight: 650; }

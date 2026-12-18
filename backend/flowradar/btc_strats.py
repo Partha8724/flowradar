@@ -218,9 +218,14 @@ def stats(r: Result) -> dict:
             m = min(m, v / peak - 1 if peak else 0.0)
         return m
 
-    return {
+    loss_tr = [x["profit"] for x in tr if x["profit"] <= 0]
+    out = {
         "trades": len(tr),
         "win_rate": round(len(wins) / len(tr), 4) if tr else None,
+        # a high win rate means little if the losses are much bigger than the wins: show both sides
+        "avg_win": round(gains / len(wins), 4) if wins else None,
+        "avg_loss": round(-sum(loss_tr) / len(loss_tr), 4) if loss_tr else None,
+        "avg_trade": round(sum(x["profit"] for x in tr) / len(tr), 4) if tr else None,
         "dollar_became": round(r.equity[-1][1], 4) if r.equity else None,
         "max_drawdown": round(dd(r.equity), 4),
         "profit_factor": round(gains / losses, 3) if losses > 0 else None,
@@ -229,6 +234,45 @@ def stats(r: Result) -> dict:
         "from": r.equity[0][0] if r.equity else None,
         "to": r.equity[-1][0] if r.equity else None,
     }
+    out["split"] = split(r)
+    return out
+
+
+RECENT_DAYS = 730  # "last 2 years"
+
+
+def _at(curve: list[tuple[int, float]], t: int) -> float | None:
+    """Value of a curve at the last point at or before time t."""
+    v = None
+    for a, b in curve:
+        if a > t:
+            break
+        v = b
+    return v
+
+
+def split(r: Result) -> dict | None:
+    """The same test cut in two: the older years, and the last 2 years. The settings were chosen by looking at the whole
+    history, so the recent part shows whether the strategy still worked lately, not only long ago."""
+    if not r.equity or not r.hold:
+        return None
+    end = r.equity[-1][0]
+    cut = end - RECENT_DAYS * 86_400_000
+    if r.equity[0][0] >= cut:
+        return None  # less than 2 years of data: nothing to split
+    out = {"cut": cut}
+    for name, t0, t1 in (("older", r.equity[0][0], cut), ("recent", cut, end)):
+        trs = [x for x in r.trades if t0 <= x["entry_time"] < t1] if name == "older" else [x for x in r.trades if x["entry_time"] >= t0]
+        e0, e1 = _at(r.equity, t0), _at(r.equity, t1)
+        h0, h1 = _at(r.hold, t0), _at(r.hold, t1)
+        w = [x for x in trs if x["profit"] > 0]
+        out[name] = {
+            "trades": len(trs), "win_rate": round(len(w) / len(trs), 4) if trs else None,
+            "avg_trade": round(sum(x["profit"] for x in trs) / len(trs), 4) if trs else None,
+            "change": round(e1 / e0 - 1, 4) if e0 and e1 else None,  # what the strategy's money did in this part
+            "hold_change": round(h1 / h0 - 1, 4) if h0 and h1 else None,  # what just holding did in the same time
+        }
+    return out
 
 
 def downsample(curve: list[tuple[int, float]], n: int = 600) -> list[list[float]]:
@@ -464,7 +508,13 @@ class StrategyHub:
                 cells[k] = {"in_trade": r.status.get("in_trade"), "profit": r.status.get("profit"), "signal": r.status.get("latest_signal"),
                             "win_rate": st["win_rate"] if st else None, "became": st["dollar_became"] if st else None, "trades": st["trades"] if st else 0}
             rows.append({"symbol": sym, "loading": False, "cells": cells, "since": (c.info.get("1d") or {}).get("from")})
-        return {"strategies": [{"key": k, "name": s["name"], "group": s["group"], "tf": s["tf"]} for k, s in self.strats.items()],
+        # the settings were picked on Bitcoin: how many of the board coins does each strategy make money on?
+        reach: dict[str, dict] = {}
+        for k in self.strats:
+            done = [c.summary.get(k) for c in (self.coins.get(sym) for sym in self.board_symbols()) if c and c.updated and c.summary.get(k)]
+            reach[k] = {"coins": len(done), "profit": sum(1 for st in done if (st["dollar_became"] or 0) > 1),
+                        "beat_hold": sum(1 for st in done if (st["dollar_became"] or 0) > (st["hold_became"] or 0))}
+        return {"strategies": [{"key": k, "name": s["name"], "group": s["group"], "tf": s["tf"], "reach": reach[k]} for k, s in self.strats.items()],
                 "coins": rows, "error": self.error}
 
 
