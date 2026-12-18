@@ -195,7 +195,7 @@ class FlowRadar:
         self.alerter.start()
         self.ops = OpsNotifier(self.session, telegram_token=self.cfg.telegram_bot_token, telegram_chat=self.cfg.ops_telegram_chat_id,
                                webhook=self.cfg.alert_webhook_url, email=self.cfg.ops_alert_email,
-                               mail_request=self.users._mail_request if self.users.can_email() else None)
+                               mail_request=self.users._mail_request if self.users.can_email else None)
         self.monitor = Monitor(
             markets=lambda: {m: {"symbols": len(c.symbols), "last_message_at": c.last_message_at()} for m, c in self.collectors.items()},
             universe_error=lambda: self.universe_error,
