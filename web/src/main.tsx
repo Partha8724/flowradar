@@ -4,11 +4,13 @@ import App from "./App";
 import { reportErrors } from "./errorlog";
 import { live } from "./store";
 import { takeSeoHome } from "./seoHome";
+import { hideSplash } from "./native";
 import "@fontsource-variable/inter";
 import "./styles.css";
 
 reportErrors(); // first, so even start-up errors are reported
 takeSeoHome(); // before React replaces #root
+window.setTimeout(hideSplash, 300); // Android app: fade the launch screen out once the page is up
 
 // After a new deploy, an open tab can ask for old file names that no longer exist: reload once to get the new ones.
 window.addEventListener("vite:preloadError", (e) => {

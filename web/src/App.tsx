@@ -20,6 +20,7 @@ const Support = lazy(() => import("./pages/Support"));
 const Strategies = lazy(() => import("./pages/Strategies"));
 const Signals = lazy(() => import("./pages/Signals"));
 import AppBanner from "./components/AppBanner";
+import AppUpdate from "./components/AppUpdate";
 import SeoHome from "./components/SeoHome";
 import WhenNear from "./components/WhenNear";
 const Story = lazy(() => import("./components/Story"));
@@ -376,6 +377,7 @@ export default function App() {
       </nav>
       <Toasts />
       <AppBanner />
+      <AppUpdate />
       <Tour />
       <SiteFooter />
     </div>

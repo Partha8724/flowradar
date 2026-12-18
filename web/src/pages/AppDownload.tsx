@@ -1,51 +1,138 @@
 import { useEffect, useState } from "react";
 import { apiGet } from "../api";
+import { RadarMark } from "../components/Brand";
+import { appVersion, compareVersions, inApp } from "../native";
 
 interface AppInfo { url: string; version: string | null; size: number | null; sha256: string | null; signed: boolean | null; built: string | null }
 
 const DOWNLOAD = "https://github.com/Partha8724/flowradar/releases/download/android-latest/FlowRadar.apk";
 const mb = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`;
 
-/** #/app: the one official place to download the Android app, with version, size and SHA-256. */
+/** What changed in the app itself (the live screens inside it update with the website, without a new download). */
+const WHATS_NEW: { version: string; items: string[] }[] = [
+  {
+    version: "1.1",
+    items: [
+      "New FlowRadar logo, app icon and launch screen",
+      "Dark from the first frame: no white flash, dark status and navigation bars",
+      "A short vibration when a whale alert arrives",
+      "Tells you inside the app when a newer version is ready",
+      "New offline screen that reconnects by itself when the server wakes up",
+    ],
+  },
+];
+
+const FEATURES = [
+  ["Live order flow", "Money bought and sold on every coin, refreshed every second."],
+  ["Whale alerts", "Big trades and big wallet moves, with a sound and a vibration."],
+  ["Heatmaps", "Where large orders wait in the order book, live."],
+  ["Signals with reasons", "Entry, stop, targets and how the setup did before."],
+  ["Bots tested in public", "Pretend-money results after fees, losses included."],
+  ["Same account everywhere", "Your plan works in the app and on the website."],
+];
+
+/** #/app: the one official place to download the Android app, with every detail about the file. */
 export default function AppDownload() {
   const [a, setA] = useState<AppInfo | null | "error">(null);
+  const [have, setHave] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  useEffect(() => { apiGet<AppInfo>("/api/app").then(setA).catch(() => setA("error")); }, []);
+  useEffect(() => {
+    apiGet<AppInfo>("/api/app").then(setA).catch(() => setA("error"));
+    appVersion().then(setHave);
+  }, []);
   const info = a && a !== "error" ? a : null;
-  const label = ["Download FlowRadar.apk", [info?.version && `v${info.version}`, info?.size && mb(info.size)].filter(Boolean).join(", ")].filter(Boolean).join(" ");
+  const loading = a === null;
+  const updateReady = have && info?.version && compareVersions(info.version, have) > 0;
+  const facts: [string, string][] = [
+    ["Version", loading ? "Loading" : info?.version ?? "Not published yet"],
+    ["Updated", loading ? "Loading" : info?.built ? new Date(info.built).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "Not known yet"],
+    ["Size", loading ? "Loading" : info?.size ? mb(info.size) : "Not known yet"],
+    ["Needs", "Android 5.1 or newer"],
+    ["Permissions", "Internet only (no contacts, files, location or camera)"],
+    ["Signed with the FlowRadar release key", loading ? "Loading" : info?.signed === true ? "Yes" : info?.signed === false ? "Not yet (test build: Android may warn before installing)" : "Not known yet"],
+    ["Package name", "org.dpdns.flowradar"],
+  ];
   return (
     <div className="page appdl">
-      <div className="pagehead">
-        <div>
-          <h1>Android app</h1>
-          <p>The FlowRadar app for Android phones: the same live site, in its own app.</p>
+      <section className="apphero">
+        <div className="apphero-text">
+          <RadarMark size={64} />
+          <h1>FlowRadar for Android</h1>
+          <p className="lede">The live order flow, whale alerts, heatmaps and signals in their own app, with alerts you can feel.</p>
+          {inApp() ? (
+            <p className="appyou">{updateReady ? <>You have {have}. <b>Version {info?.version} is ready.</b></> : <>You have the latest version{have ? ` (${have})` : ""}.</>}</p>
+          ) : null}
+          {(!inApp() || updateReady) && (
+            <a className="btn-white appdlbtn" href={info?.url || DOWNLOAD} rel="noreferrer">
+              {updateReady ? "Download the update" : "Download for Android"}
+              <span>{[info?.version && `v${info.version}`, info?.size && mb(info.size), "APK"].filter(Boolean).join(", ")}</span>
+            </a>
+          )}
+          <p className="appwarn small"><b>Only download the app from this page.</b> We never send the app by message, email or Telegram.</p>
         </div>
-      </div>
-      <section className="card appcard">
-        <a className="btn-white" href={info?.url || DOWNLOAD} rel="noreferrer">{a === null ? "Download FlowRadar.apk" : label}</a>
-        <p className="appwarn"><b>Only download the app from this page. We never send the app by message.</b></p>
+        <div className="appphone" aria-hidden="true">
+          <div className="appphone-screen">
+            <RadarMark size={92} />
+            <span>FlowRadar</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="appgrid">
+        {FEATURES.map(([t, d]) => (
+          <div key={t} className="card appfeat"><b>{t}</b><p className="muted small">{d}</p></div>
+        ))}
+      </section>
+
+      <section className="card appsection">
+        <h2>App details</h2>
         <dl className="appfacts">
-          <div><dt>Version</dt><dd>{a === null ? "Loading" : info?.version ?? "Not published yet"}</dd></div>
-          <div><dt>Size</dt><dd>{a === null ? "Loading" : info?.size ? mb(info.size) : "Not known yet"}</dd></div>
-          <div><dt>Signed with the FlowRadar release key</dt><dd>{a === null ? "Loading" : info?.signed === true ? "Yes" : info?.signed === false ? "Not yet (test build)" : "Not known yet"}</dd></div>
+          {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>
         <div className="appsha">
-          <span className="small muted">SHA-256 checksum</span>
+          <span className="small muted">SHA-256 checksum of the file</span>
           {info?.sha256 ? (
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               <code>{info.sha256}</code>
               <button className="small" onClick={() => { navigator.clipboard?.writeText(info.sha256 as string); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
             </div>
-          ) : <p className="small muted">{a === null ? "Loading" : "The checksum appears here with the next published build."}</p>}
+          ) : <p className="small muted">{loading ? "Loading" : "The checksum appears here with the next published build."}</p>}
         </div>
       </section>
-      <div className="terms">
-        <h4>Check the file is ours</h4>
-        <p>The checksum of your downloaded file must match the one above exactly. On a computer: <code>sha256sum FlowRadar.apk</code> (Linux),
-          {" "}<code>shasum -a 256 FlowRadar.apk</code> (Mac) or <code>certutil -hashfile FlowRadar.apk SHA256</code> (Windows).</p>
-        <h4>Install</h4>
-        <p>Open the downloaded file on your phone and allow "Install unknown apps" for your browser if Android asks.</p>
-      </div>
+
+      <section className="card appsection">
+        <h2>What's new</h2>
+        {WHATS_NEW.map((w) => (
+          <div key={w.version}>
+            <h3>Version {w.version}</h3>
+            <ul className="storyticks">{w.items.map((i) => <li key={i}>{i}</li>)}</ul>
+          </div>
+        ))}
+        <p className="small muted">The live screens inside the app update together with the website, so new features usually arrive without a new download.</p>
+      </section>
+
+      <section className="cards2 appsteps">
+        <div className="card appsection">
+          <h2>Install</h2>
+          <ol>
+            <li>Tap <b>Download for Android</b> on your phone.</li>
+            <li>Open the downloaded <b>FlowRadar.apk</b> (from the notification or the Downloads folder).</li>
+            <li>If Android asks, allow <b>Install unknown apps</b> for your browser, then go back.</li>
+            <li>Tap <b>Install</b>, then <b>Open</b>.</li>
+          </ol>
+        </div>
+        <div className="card appsection">
+          <h2>Update</h2>
+          <ol>
+            <li>The app tells you when a new version is ready.</li>
+            <li>Download it from this page and install it over the old one.</li>
+            <li>Your plan, starred coins and settings stay.</li>
+          </ol>
+          <h3>Check the file is ours</h3>
+          <p className="small muted">On a computer, the checksum of your file must match the one above:{" "}
+            <code>certutil -hashfile FlowRadar.apk SHA256</code> (Windows), <code>shasum -a 256 FlowRadar.apk</code> (Mac) or <code>sha256sum FlowRadar.apk</code> (Linux).</p>
+        </div>
+      </section>
     </div>
   );
 }
