@@ -53,6 +53,7 @@ class MT5Symbol:
     sell_ticks: int = 0
     book: dict | None = None
     book_time: float = 0.0
+    source: str = "mt5"  # "mt5" (your broker, via mt5_bridge) or a public exchange: "okx", "binance" (pricefeed.py)
     _last_mid: float = 0.0
 
     def add_tick(self, t: dict) -> None:
@@ -123,6 +124,7 @@ class MT5Symbol:
         pip = self.point * 10 if self.point and self.digits in (3, 5) else self.point
         return {
             "symbol": self.symbol,
+            "source": self.source,
             "broker_symbol": self.broker_symbol,
             "description": self.description,
             "category": category_of(self.symbol, self.path),
@@ -180,7 +182,9 @@ class MetalsState:
             for t in msg.get("items", []):
                 sym = t.get("symbol")
                 if sym:
-                    self.get(sym).add_tick(t)
+                    s = self.get(sym)
+                    s.source = t.get("source") or "mt5"  # the MT5 bridge sends none; pricefeed.py names its exchange
+                    s.add_tick(t)
         elif typ == "book":
             s = self.get(msg["symbol"])
             s.book = {"bids": msg.get("bids", []), "asks": msg.get("asks", [])}

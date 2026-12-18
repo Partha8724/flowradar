@@ -44,6 +44,7 @@ from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
 from .mt5desk import MT5Desk
 from .metals import MetalsState
+from .pricefeed import PublicPriceFeed
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
 from .monitor import Monitor, OpsNotifier
@@ -238,6 +239,9 @@ class FlowRadar:
             self.traders = TraderDesk(HLClient(self.session, self.cfg.hl_info_url, self.cfg.hl_board_url))
         self.klines = KlineCache(self.rest)
         self.derivs = DerivsDesk(self.session)
+        # no MT5 broker connected: gold, silver and EUR/USD still come live from OKX and Binance public prices
+        self.pricefeed = PublicPriceFeed(self.session, self.metals, self.rest["spot"] if self.cfg.enable_spot else None) \
+            if self.cfg.public_fx_enabled else None
         self._note: tuple[float, dict] | None = None
         # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
         self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
@@ -305,6 +309,7 @@ class FlowRadar:
         ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + (
             [asyncio.create_task(self.bigtraders.run())] if self.bigtraders else []) + (
             [asyncio.create_task(self.traders.run())] if self.traders else []) + (
+            [asyncio.create_task(self.pricefeed.run())] if self.pricefeed else []) + (
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
@@ -691,6 +696,8 @@ class FlowRadar:
 
     def metals_view(self, series_sec: int = 300) -> dict:
         view = self.metals.view(series_sec)
+        feed = getattr(self, "pricefeed", None)
+        view["public_feed"] = feed.view() if feed else {"on": False, "symbols": [], "venues": [], "errors": {}}
         fut = self.collectors.get("futures")
         spot = self.collectors.get("spot")
         pairs = []
