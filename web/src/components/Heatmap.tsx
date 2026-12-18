@@ -49,8 +49,11 @@ interface Frame {
   bid: Float32Array; ask: Float32Array;
 }
 
-export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly = true, persistSec = 10 }: {
+export interface LiqBand { lo: number; hi: number; score: number; vol_usd?: number }
+
+export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly = true, persistSec = 10, liquidity }: {
   model: FocusModel; base?: string; rangePct: number; whaleUsd: number; realOnly?: boolean; persistSec?: number;
+  liquidity?: LiqBand[]; // estimated high-liquidity zones (stops, liquidations, traded volume) drawn in amber
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -59,8 +62,8 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
   const hover = useRef<Hover | null>(null);
   const frame = useRef<Frame | null>(null);
   const dirty = useRef(true);
-  const opts = useRef({ whaleUsd, realOnly, persistSec, base });
-  opts.current = { whaleUsd, realOnly, persistSec, base };
+  const opts = useRef({ whaleUsd, realOnly, persistSec, base, liquidity });
+  opts.current = { whaleUsd, realOnly, persistSec, base, liquidity };
   const [scaleUsd, setScaleUsd] = useState(0);
   const [live, setLive] = useState(true);
   const [expanded, setExpanded] = useState(false);
@@ -73,7 +76,7 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
     dirty.current = true;
     setLive(view.current.panSec === 0);
   }, [rangePct]);
-  useEffect(() => { dirty.current = true; }, [realOnly, persistSec, whaleUsd, expanded]);
+  useEffect(() => { dirty.current = true; }, [realOnly, persistSec, whaleUsd, expanded, liquidity]);
   useEffect(() => {
     if (!expanded) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && setExpanded(false);
@@ -365,6 +368,51 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
       for (let i = 1; i < ticks; i++) {
         const y = Math.round((plotH * i) / ticks) + 0.5;
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      }
+
+      // ---- estimated high-liquidity zones: an amber glow across the map and a heat strip on the left edge
+      const liq = opts.current.liquidity;
+      if (liq && liq.length) {
+        ctx.save();
+        ctx.font = "600 10px Inter Variable, system-ui";
+        const labelYs: number[] = [];
+        for (const b of [...liq].sort((a, c) => c.score - a.score)) {
+          if (b.score < 0.15 || b.hi < lo || b.lo > hi) continue;
+          const y1 = Math.max(0, yOf(Math.min(b.hi, hi))), y2 = Math.min(plotH, yOf(Math.max(b.lo, lo)));
+          const hh = Math.max(2, y2 - y1);
+          if (b.score >= 0.4) {
+            // zoomed in close, one zone can be taller than the view: then only its edges, not a wash over the orders
+            if (hh <= plotH * 0.35) {
+              ctx.fillStyle = tokA("liq", 0.05 + 0.12 * b.score * b.score);
+              ctx.fillRect(0, y1, plotW, hh);
+            }
+            ctx.strokeStyle = tokA("liq", 0.25 + 0.4 * b.score);
+            ctx.setLineDash([4, 4]);
+            ctx.strokeRect(0.5, y1 + 0.5, plotW - 1, hh - 1);
+            ctx.setLineDash([]);
+            const ly = y1 > 2 ? y1 + 12 : y2 < plotH - 2 ? y2 - 5 : -1; // on a visible edge, never under the buttons
+            if (labelYs.length < 2 && hh >= 6 && ly > 44 && labelYs.every((v) => Math.abs(v - ly) > 20)) {
+              // real amounts only: orders waiting in the live book inside the zone now, and money traded at these prices
+              const book = src.length ? src[src.length - 1] : null;
+              let waiting = 0;
+              if (book) for (const flat of [book.bids, book.asks]) for (let i = 0; i < flat.length; i += 2) if (flat[i] >= b.lo && flat[i] < b.hi) waiting += flat[i] * flat[i + 1];
+              const parts = ["High liquidity"];
+              if (waiting > 0) parts.push(`${usd(waiting)} waiting`);
+              if (b.vol_usd) parts.push(`${usd(b.vol_usd)} traded`);
+              const text = parts.join(" · ");
+              const tw = ctx.measureText(text).width, tx = 14;
+              ctx.fillStyle = tokA("bg", 0.85);
+              roundRect(ctx, tx - 6, ly - 12, tw + 12, 17, 8);
+              ctx.fill();
+              ctx.fillStyle = tokA("liq", 0.95);
+              ctx.fillText(text, tx, ly);
+              labelYs.push(ly);
+            }
+          }
+          ctx.fillStyle = tokA("liq", 0.2 + 0.8 * b.score);
+          ctx.fillRect(0, y1, 6, hh);
+        }
+        ctx.restore();
       }
 
       // ---- price line

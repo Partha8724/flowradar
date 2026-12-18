@@ -211,7 +211,7 @@ class MT5Desk:
         bots = []
         for key, b in self.books.items():
             r = report(b.trades, b.capital, b.bars_seen, b.bars_exposed)
-            bots.append({**b.strategy.view(), "report": r, "open": len(b.positions), "paused": b.paused, "badge": "DEMO" if ok else "PAPER"})
+            bots.append({**b.strategy.view(), "report": r, "open": len(b.positions), "paused": b.paused or b.risk_note, "badge": "DEMO" if ok else "PAPER"})
         v = {"connected": self.ws is not None, "live": ok, "why": why, "stopped": self.stopped, "bots": bots,
              "symbols": {s: {"bars": len(c), "regime": self.regimes.get(s, {}).get("label")} for s, c in self.candles.items()},
              "note": "Paper results use the broker's spread; swap and commission are not included unless MT5_COMMISSION_BPS is set."}

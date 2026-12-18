@@ -39,6 +39,7 @@ from .derivs import DerivsDesk, OkxLiqFeed
 from .journal import journal as build_journal
 from .note import build_note
 from .record import SignalRecord
+from .testrules import FuturesData, PaperRules
 from .tradedb import TradeDB
 from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
@@ -158,6 +159,15 @@ class _Collector(Client):
         self.out.append(loads(obj) if isinstance(obj, str) else obj)
 
 
+def _rss_mb() -> int | None:
+    """Memory the server process uses now, in MB (Linux only)."""
+    try:
+        with open("/proc/self/statm") as fh:
+            return round(int(fh.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1_048_576)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 class FlowRadar:
     def __init__(self, cfg: Settings) -> None:
         self.cfg = cfg
@@ -260,6 +270,9 @@ class FlowRadar:
         self.record.load()
         if self.signals:
             self.signals.record = self.record
+        # the 3 near-miss rules from the big rule search, live with pretend money only (TEST_RULES=0 turns it off)
+        self.testrules = PaperRules(FuturesData(self.session, self.cfg.futures_rest).fetch, self.record_db) \
+            if os.environ.get("TEST_RULES", "1") != "0" else None
         self.btc = StrategyHub(self.rest["spot"], Path(self.cfg.bot_data_dir).parent,
                                symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
                                feed=self.feed) if "spot" in self.rest else None
@@ -304,6 +317,7 @@ class FlowRadar:
                     self.bot.add_runner(aid, *keys)
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
+            asyncio.create_task(self._memory_log_loop()),
             asyncio.create_task(self._tick_loop()),
             asyncio.create_task(self.monitor.run()),
             asyncio.create_task(self._focus_loop()),
@@ -316,6 +330,7 @@ class FlowRadar:
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
         ] + ([asyncio.create_task(self.liq_feed.run())] if self.liq_feed else []) + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
+            [asyncio.create_task(self.testrules.loop())] if self.testrules else []) + (
             [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else [])
 
     async def cleanup(self, app: web.Application) -> None:
@@ -334,6 +349,15 @@ class FlowRadar:
         await self.session.close()
 
     # ---------- loops ----------
+    async def _memory_log_loop(self) -> None:
+        """One log line every 10 minutes with the memory in use, so a slow rise shows in Render's logs before the 512 MB limit."""
+        while True:
+            await asyncio.sleep(600)
+            mb = _rss_mb()
+            if mb is not None:
+                coins = len(self.btc.coins) if getattr(self, "btc", None) else 0
+                (log.warning if mb > 420 else log.info)("memory: %d MB (strategy coins in memory: %d)", mb, coins)
+
     async def _universe_loop(self) -> None:
         while True:
             try:
@@ -859,6 +883,7 @@ class FlowRadar:
             self.monitor.current = self.monitor.problems()
             st = self.monitor.status()
         st["version"] = VERSION
+        st["memory_mb"] = _rss_mb()  # Render's free plan stops the server above 512 MB
         return web.json_response(st, status=200 if st["ok"] else 503, dumps=dumps, headers={"Cache-Control": "no-store"})
 
     async def poll_api(self, request: web.Request) -> web.Response:
@@ -1407,10 +1432,81 @@ class FlowRadar:
         db = getattr(self, "record_db", None)
         return web.json_response(rec.view(limit, permanent=bool(db and db.view()["permanent"])), dumps=dumps)
 
+    async def signals_test_rules_api(self, request: web.Request) -> web.Response:
+        """Public: the 3 test rules (paper only), their public record and the pretend-money bot."""
+        tr = getattr(self, "testrules", None)
+        if not tr:
+            return web.json_response({"off": True, "rules": [], "rows": []}, dumps=dumps)
+        return web.json_response(tr.view(), dumps=dumps)
+
     async def signals_movers_api(self, request: web.Request) -> web.Response:
         if not self.signals:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
         return web.json_response(self.signals.movers(), dumps=dumps)
+
+    async def learn_api(self, request: web.Request) -> web.Response:
+        """Chart school: live candles with patterns, levels, zones, gaps and the liquidity estimate for one coin."""
+        from .learn import PATTERNS, STRUCT_INFO, analyze
+        sym = request.match_info["symbol"].upper()
+        if not sym.endswith("USDT"):
+            sym += "USDT"
+        tf = str(request.query.get("tf") or "1h")
+        if tf not in ("5m", "15m", "1h", "4h", "1d") or self.feed is None:
+            return web.json_response({"error": "Unknown time frame."}, status=400)
+        full = self._access(request).has("learn")  # trial, Lite and Pro: everything; free: candle patterns and support / resistance
+        if not full and sym not in self.payments.free_coins:
+            return self._locked("learn")
+        step = STEP_MS[tf]
+        now_ms = int(time.time() * 1000)
+        cache = self.__dict__.setdefault("_learn_cache", {})
+        hit = cache.get((sym, tf))
+        if hit is None or now_ms - hit[0] > min(60_000, step // 4) or (hit[1]["candles"] and now_ms - hit[1]["candles"][-1][0] >= 2 * step):
+            try:
+                closed = await self.feed.klines(sym, tf, limit=1000)
+            except Exception as e:
+                if hit is None:
+                    return web.json_response({"error": f"Price history is not reachable right now ({str(e)[:80]})."}, status=503)
+                closed = None
+            if closed is not None:
+                closed = [r for r in closed if r[0] + step <= now_ms]  # finished candles only
+                if not closed:
+                    return web.json_response({"error": "No price history for this coin."}, status=404)
+                hit = (now_ms, analyze(closed))
+                cache[(sym, tf)] = hit
+                while len(cache) > 40:  # a few coins and time frames are enough to keep
+                    cache.pop(next(iter(cache)))
+        d = dict(hit[1])
+        # the candle that is still forming, from the live trade feed (or the last price)
+        col = self.collectors.get("spot")
+        f = col.flows.get(sym) if col else None
+        start = now_ms // step * step
+        last = d["candles"][-1] if d["candles"] else None
+        live = None
+        if f is not None and f.last_price > 0:
+            mine = [x for x in f.candles(step // 1000, limit=2) if x[0] * 1000 == start]
+            if mine:
+                x = mine[-1]
+                live = [start, x[1], x[2], x[3], x[4], 0.0, float(x[5])]
+            else:
+                live = [start, f.last_price, f.last_price, f.last_price, f.last_price, 0.0, 0.0]
+            if last is not None and live is not None and last[0] < start and not mine:
+                live[1] = last[4]  # opens where the last candle closed
+                live[2], live[3] = max(live[1], f.last_price), min(live[1], f.last_price)
+        try:  # Binance's own forming candle is exact for every time frame (the live feed only remembers the last hour)
+            for k in await self.klines.get("spot", sym, tf, 2):
+                if (k[0] if k[0] > 1e12 else k[0] * 1000) == start:
+                    live = [start, k[1], k[2], k[3], k[4], 0.0, float(k[5])]
+                    if f is not None and f.last_price > 0:  # newer than Binance's few-seconds cache
+                        live[4] = f.last_price
+                        live[2], live[3] = max(live[2], f.last_price), min(live[3], f.last_price)
+        except Exception:
+            pass  # Binance busy or not reachable: keep the candle built from the live feed
+        d["live"] = live if (last is None or start > last[0]) else None
+        if not full:
+            d.update(zones=[], gaps=[], liquidity={"bands": [], "top": []}, ind=None, limited=True)
+        d.update(symbol=sym, tf=tf, info={"patterns": {k: {"name": v[0], "side": v[1], "meaning": v[2]} for k, v in PATTERNS.items()},
+                                          "structs": {k: {"name": v[0], "meaning": v[1]} for k, v in STRUCT_INFO.items()}})
+        return web.json_response(d, dumps=dumps, headers={"Cache-Control": "no-store"})
 
     async def signals_coin_api(self, request: web.Request) -> web.Response:
         sym = request.match_info["symbol"].upper()
@@ -2001,7 +2097,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/signals", fr.signals_api)
     app.router.add_get("/api/signals/record", fr.signals_record_api)
     app.router.add_get("/api/signals/movers", fr.signals_movers_api)
+    app.router.add_get("/api/signals/test-rules", fr.signals_test_rules_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
+    app.router.add_get("/api/learn/{symbol}", fr.learn_api)
     app.router.add_get("/api/strats", fr.btc_api)
     app.router.add_get("/api/strats/board", fr.strats_board_api)
     app.router.add_get("/api/strats/coins", fr.strats_coins_api)

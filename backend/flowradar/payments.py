@@ -39,6 +39,7 @@ TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 FEATURES: dict[str, dict] = {
     "data": {"name": "All coins live: scanner, heatmaps, whales, big orders, Today", "plan": "lite"},
     "alerts": {"name": "Whale & signal alerts", "plan": "lite"},
+    "learn": {"name": "Chart school: demand & supply, gaps, liquidity finder, every coin", "plan": "lite"},
     "forex": {"name": "Live gold, silver & EUR/USD (every pair with your MT5 broker)", "plan": "pro"},
     "positions": {"name": "Big traders: longs, shorts, liquidations", "plan": "pro"},
     "signals": {"name": "Master Trader & bot live signals", "plan": "pro"},
@@ -349,6 +350,8 @@ class Payments:
         if d and int(d.get("exp", 0)) > now:
             plan = d.get("plan", "")
             feats = set(d.get("f") or (ALL_FEATURES if plan == "trial" else self.plans.get(plan, {}).get("features", [])))
+            if "data" in feats:
+                feats.add("learn")  # licenses sold before Chart school existed carry no "learn": every Lite / Pro has it
             return Access(plan if plan in ("trial", "lite", "pro") else "pro", feats, int(d["exp"]), d.get("id", ""))
         return Access("free", set())
 
