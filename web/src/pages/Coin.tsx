@@ -6,6 +6,7 @@ import CvdChart from "../components/CvdChart";
 import Candles from "../components/Candles";
 import TradePanel from "../components/TradePanel";
 import BigTraders from "../components/BigTraders";
+import FuturesData from "../components/FuturesData";
 import { Paywall, useCan } from "../components/Billing";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
 import { collectingText, pct, price, qty, time, usd } from "../format";
@@ -178,6 +179,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
 
         <div className="sidecol">
         {market === "futures" && !canPositions ? <Paywall feature="positions" compact /> : <BigTraders market={market} symbol={symbol} base={base} p={d?.positions} />}
+        <FuturesData symbol={symbol} />
         <TradePanel market={market} symbol={symbol} base={base} d={d} />
         <section className="card">
           <div className="row between">

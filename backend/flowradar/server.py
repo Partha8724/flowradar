@@ -35,6 +35,9 @@ from .users import UserError, Users
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
+from .derivs import DerivsDesk
+from .journal import journal as build_journal
+from .note import build_note
 from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
 from .mt5desk import MT5Desk
@@ -221,6 +224,8 @@ class FlowRadar:
         if self.cfg.top_traders_enabled:
             self.traders = TraderDesk(HLClient(self.session, self.cfg.hl_info_url, self.cfg.hl_board_url))
         self.klines = KlineCache(self.rest)
+        self.derivs = DerivsDesk(self.session)
+        self._note: tuple[float, dict] | None = None
         # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
         self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
         self._backup_charts: dict[tuple, tuple[float, list, str]] = {}
@@ -999,6 +1004,60 @@ class FlowRadar:
 
     async def forex_preview_api(self, request: web.Request) -> web.Response:
         return web.json_response(self.forex_preview(), dumps=dumps)
+
+    DERIVS_FREE = ("BTCUSDT", "ETHUSDT")
+
+    async def derivs_api(self, request: web.Request) -> web.Response:
+        """Funding, open interest, recent liquidations and a liquidation price ladder for one coin.
+        BTC, ETH and the free coins for everyone; other coins with the positions plan."""
+        sym = request.match_info["symbol"].upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,15}USDT", sym):
+            raise web.HTTPBadRequest(text="symbol must look like BTCUSDT")
+        if sym not in self.DERIVS_FREE and sym not in self.payments.free_coins and not self._access(request).has("positions"):
+            return self._locked("positions")
+        return web.json_response(await self.derivs.get(sym), dumps=dumps)
+
+    def _asset_prices(self) -> dict[str, float]:
+        col = self.collectors.get("spot")
+        if not col:
+            return {}
+        return {s: f.last_price for s, f in col.flows.items() if getattr(f, "last_price", 0)}
+
+    async def journal_api(self, request: web.Request) -> web.Response:
+        """The connected Binance account's own closed trades for the last 1-7 days, with mistake flags. Paid."""
+        if not self._access(request).has("data"):
+            return self._locked("data")
+        market = request.query.get("market", "futures")
+        if market not in ("spot", "futures"):
+            raise web.HTTPBadRequest(text="market must be spot|futures")
+        days = qint(request, "days", 7, 1, 7)
+        t = self._trader(request)
+        try:
+            fills, syms = await t.fills(market, days)
+        except TradeError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        out = build_journal(fills, self._asset_prices(), market)
+        return web.json_response({**out, "market": market, "days": days, "symbols": syms, "fills": len(fills),
+                                  "mode": "live" if t.cfg.trading_mode == "live" else "testnet", "ts": now_ms()}, dumps=dumps)
+
+    async def note_api(self, request: web.Request) -> web.Response:
+        """Today's plain-language note on big-money activity, rebuilt at most every 15 minutes. Free."""
+        if self._note and time.time() - self._note[0] < 900:
+            return web.json_response(self._note[1], dumps=dumps)
+        derivs = {}
+        for sym in self.DERIVS_FREE:
+            try:
+                derivs[sym] = await self.derivs.get(sym)
+            except Exception:
+                pass
+        whales = list(self.whales_delayed)
+        start = int(self.started * 1000)
+        if whales and len(whales) == self.whales_delayed.maxlen:
+            start = max(start, int(whales[0].get("time") or 0))  # older big trades fell out of memory
+        board = self.bigtraders.rows(list(self.cfg.big_traders_symbols)) if self.bigtraders else []
+        note = build_note(whales, board, derivs, now_ms(), start)
+        self._note = (time.time(), note)
+        return web.json_response(note, dumps=dumps)
 
     async def whales_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("data"):
@@ -1812,6 +1871,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/symbol/{market}/{symbol}", fr.symbol)
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)
     app.router.add_get("/api/whales", fr.whales_api)
+    app.router.add_get("/api/derivs/{symbol}", fr.derivs_api)
+    app.router.add_get("/api/trade/journal", fr.journal_api)
+    app.router.add_get("/api/note", fr.note_api)
     app.router.add_get("/api/onchain", fr.onchain_api)
     app.router.add_get("/api/onchain/labels", fr.onchain_labels_api)
     app.router.add_post("/api/onchain/labels", fr.onchain_labels_api)
