@@ -10,7 +10,7 @@ export const SITE = "https://flowradar.dpdns.org";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dist = join(root, "dist");
 const src = join(root, "seo");
-const EMAIL = "support@flowradar.dpdns.org";
+const EMAIL = "supportflowrader@gmail.com";
 
 // ---------- tiny markdown ----------
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -126,7 +126,7 @@ th{color:var(--text3);font-weight:500}.buy{color:var(--up)}.sell{color:var(--dow
 .foot .legal{grid-column:1/-1;color:var(--text3);border-top:1px solid var(--hair);padding-top:18px}.foot .legal a{display:inline;text-decoration:underline}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}`;
 
-const MARK = `<svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-opacity=".6" stroke-width="1.5"/><path d="M16 16 27 9" stroke="#1fc77e" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="16" r="2.4" fill="#1fc77e"/></svg>`;
+const MARK = `<svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="fr-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c1f26"/><stop offset="1" stop-color="#07080a"/></linearGradient><linearGradient id="fr-up" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ee09a"/><stop offset="1" stop-color="#16a866"/></linearGradient><radialGradient id="fr-glow" cx="0.68" cy="0.3" r="0.6"><stop offset="0" stop-color="#1fc77e" stop-opacity=".22"/><stop offset="1" stop-color="#1fc77e" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="15" fill="url(#fr-tile)"/><rect width="64" height="64" rx="15" fill="url(#fr-glow)"/><rect x=".75" y=".75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5"/><circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-opacity=".09" stroke-width="2"/><g stroke-linecap="round" stroke-width="2.4"><line x1="20" y1="34" x2="20" y2="48" stroke="#fff" stroke-opacity=".45"/><rect x="16" y="37" width="8" height="8" rx="2" fill="#fff" fill-opacity=".5"/><line x1="32" y1="23" x2="32" y2="47" stroke="#fff" stroke-opacity=".85"/><rect x="28" y="27" width="8" height="15" rx="2" fill="#fff" fill-opacity=".9"/><line x1="44" y1="11" x2="44" y2="45" stroke="#3ee09a"/><rect x="40" y="15" width="8" height="24" rx="2" fill="url(#fr-up)"/></g></svg>`;
 
 function chrome(pages) {
   const by = (k) => pages.filter((p) => p.meta.kind === k);

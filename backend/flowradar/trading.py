@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 
 import aiohttp
 
+from .guard import GuardBlocked, LossGuard
 from .config import Settings
 from .universe import SymbolInfo
 
@@ -135,6 +136,8 @@ class Trader:
         self._day = ""
         self._count = 0
         self._lock = asyncio.Lock()
+        tl = Path(cfg.trade_log) if cfg.trade_log else None
+        self.guard = LossGuard(tl.with_name(tl.stem + "-guard.json") if tl else None)
 
     @property
     def enabled(self) -> bool:
@@ -149,6 +152,7 @@ class Trader:
             "max_orders_per_day": self.cfg.max_orders_per_day,
             "orders_today": self._count if self._day == self._today() else 0,
             "max_leverage": self.cfg.max_leverage,
+            "guard": self.guard.view(),
             "has_spot_key": bool(self.cfg.binance_api_key),
             "has_futures_key": bool(self.cfg.binance_futures_api_key or self.cfg.binance_api_key),
             "symbols": self.cfg.trade_symbols,
@@ -254,6 +258,12 @@ class Trader:
         if reduce_only:
             params["reduceOnly"] = "true"
 
+        if self.guard.active and not reduce_only:
+            # daily loss limit / cool-down (guard.py): read the account's value right before an opening order
+            try:
+                self.guard.check(market, await self.equity(market))
+            except GuardBlocked as e:
+                raise TradeError(str(e)) from e
         async with self._lock:
             today = self._today()
             if self._day != today:
@@ -281,7 +291,16 @@ class Trader:
             self._log({**entry, "ok": False, "error": str(e)})
             raise
         self._log({**entry, "ok": True, "result": res})
+        if not reduce_only:
+            self.guard.placed(market)
         return {"ok": True, "order": res, "sent": params, "mode": self.cfg.trading_mode}
+
+    async def equity(self, market: str) -> float:
+        """The account's value in USDT for the loss limit: futures wallet + unrealised profit, or all spot balances."""
+        a = await self.account(market)
+        if market == "spot":
+            return float(a["total_usd"])
+        return float(a["wallet"]) + float(a["unrealized"])
 
     async def best_bid_ask(self, market: str, symbol: str) -> tuple[float, float]:
         """Best bid and ask on the server the orders go to."""

@@ -5,7 +5,7 @@ h1: Terms, payments and trading
 crumb: Terms
 kind: legal
 updated: 2026-12-15
-lede: Questions, payments, refunds or receipts: [support@flowradar.dpdns.org](mailto:support@flowradar.dpdns.org). The same terms are shown in the app, where you accept them before connecting a real-money key.
+lede: Questions, payments, refunds or receipts: [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com). The same terms are shown in the app, where you accept them before connecting a real-money key.
 related: /privacy, /pricing, /about
 ---
 ## Paid plans, free trial and refunds
@@ -19,7 +19,7 @@ A plan gives you access to the data and software features listed on the [pricing
 - You pay in USDT on the network you pick (Tron TRC20 or BNB Smart Chain BEP20), to the address shown at checkout.
 - Send the **exact amount** shown, including the decimals. That is how your payment is recognised. Your plan starts automatically once the payment is confirmed on the blockchain, usually within a few minutes.
 - Each checkout amount is valid for 1 hour. Network fees are paid by you. Sending the wrong coin or using the wrong network can lose the money, and blockchain payments cannot be reversed by us.
-- If you paid but your plan did not start, email support@flowradar.dpdns.org with the transaction link and we will check it by hand. Ask at the same address for a payment receipt.
+- If you paid but your plan did not start, email supportflowrader@gmail.com with the transaction link and we will check it by hand. Ask at the same address for a payment receipt.
 
 ### 3. Free trial
 

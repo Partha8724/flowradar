@@ -864,9 +864,7 @@ button.primary.buybtn, button.primary.sellbtn { border-radius: 999px; }
 
 /* --- brand mark --- */
 .brand { gap: 10px; font-size: 16px; font-weight: 700; letter-spacing: -0.025em; }
-.radarmark { display: block; flex: none; position: relative; }
-.radarmark > svg { position: absolute; inset: 0; display: block; }
-.radarmark.spin .beam { transform-origin: 50% 50%; will-change: transform; animation: sweep 4s linear infinite; }
+.radarmark { display: block; flex: none; }
 @keyframes sweep { to { transform: rotate(360deg); } }
 
 /* --- home hero with the live money radar --- */
@@ -1004,7 +1002,6 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
   .display { max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .radarmark.spin .beam { animation: none; }
 }
 .pricing .display { max-width: 16ch; margin-left: auto; margin-right: auto; }
 .pricing .lede { max-width: 52ch; margin-left: auto; margin-right: auto; }
@@ -1236,7 +1233,7 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .appfacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; width: 100%; }
 .appfacts dt { font-size: 12px; color: var(--text-3); }
 .appfacts dd { margin: 4px 0 0; font-weight: 600; }
-.appsha { display: grid; gap: 6px; width: 100%; }
+.appsha { display: grid; gap: 6px; width: 100%; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--hair); }
 .appsha code { overflow-wrap: anywhere; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
 @media (max-width: 560px) { .appfacts { grid-template-columns: minmax(0, 1fr); } }
 /* footer: six columns with Learn */
@@ -1517,3 +1514,113 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 }
 .closedlist .chip, .followstrip .chip { padding: 3px 9px; width: auto; }
 .tradertable button, .tradercard button, .toptraders form button { width: auto; }
+/* Android app: "new version" bar */
+.appupdate { position: fixed; left: 10px; right: 10px; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 61; display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--up) 40%, var(--hair-2)); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-2); font-size: 13px; }
+.appupdate > span { flex: 1; min-width: 0; }
+.appupdate .btn-white { padding: 7px 12px; white-space: nowrap; }
+.appupdate .toast-x { position: static; width: auto; }
+
+/* --- Android app page (pages/AppDownload.tsx) --- */
+.apphero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: clamp(24px, 5vw, 64px); align-items: center; padding: clamp(12px, 3vw, 32px) 0 clamp(24px, 4vw, 48px); }
+.apphero-text { display: grid; gap: 16px; justify-items: start; }
+.apphero h1 { font-family: var(--serif, "Instrument Serif", Georgia, serif); font-weight: 400; font-size: clamp(40px, 6vw, 68px); line-height: 1.02; margin: 4px 0 0; overflow-wrap: break-word; min-width: 0; }
+.apphero .lede { max-width: 46ch; margin: 0; }
+.appdlbtn { display: inline-grid; gap: 2px; padding: 14px 26px; border-radius: 16px; font-size: 17px; font-weight: 650; text-align: left; }
+.appdlbtn span { font-size: 12.5px; font-weight: 500; opacity: 0.7; }
+.appyou { margin: 0; color: var(--text-2); }
+.appphone { justify-self: center; width: min(250px, 70vw); aspect-ratio: 9 / 19; border-radius: 40px; padding: 10px; background: linear-gradient(160deg, #2a2e36, #0c0d10); box-shadow: 0 40px 90px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.appphone-screen { height: 100%; border-radius: 31px; background: radial-gradient(60% 40% at 50% 42%, rgba(31, 199, 126, 0.14), transparent), #060708; display: grid; place-content: center; justify-items: center; gap: 14px; }
+.appphone-screen span { font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+.appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 16px; }
+.appfeat { padding: 16px 18px; }
+.appfeat p { margin: 4px 0 0; }
+.appsection { padding: clamp(18px, 3vw, 28px); margin-bottom: 16px; }
+.appsection h2 { font-size: 20px; margin: 0 0 12px; }
+.appsection h3 { font-size: 15px; margin: 14px 0 8px; }
+.appsection ol { padding-left: 20px; display: grid; gap: 8px; margin: 0; color: var(--text-2); }
+.appsteps { align-items: stretch; }
+.appsteps .appsection { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .apphero { grid-template-columns: minmax(0, 1fr); }
+  .appphone { width: min(190px, 56vw); }
+}
+
+/* =====================================================================================================
+   Premium layer (December 2026): one pass over the shared parts so every page feels like one product.
+   Frosted top bar, header and pages on one width, lit cards, round controls, calm tables.
+   Nothing here changes what a page shows or does.
+   ===================================================================================================== */
+:root {
+  --glass: color-mix(in srgb, var(--bg) 72%, transparent);
+  --card-top: color-mix(in srgb, var(--surface) 97.5%, var(--paper));
+  --card-edge: color-mix(in srgb, var(--paper) 7%, transparent);
+  --glow-page: color-mix(in srgb, var(--up) 5%, transparent);
+  --r-xl: 18px;
+}
+
+/* top bar: frosted glass, the page you are on is a soft pill */
+.topbar {
+  background: var(--glass);
+  -webkit-backdrop-filter: saturate(160%) blur(18px);
+  backdrop-filter: saturate(160%) blur(18px);
+  border-bottom-color: color-mix(in srgb, var(--hair) 80%, transparent);
+}
+@media (min-width: 761px) {
+  .topbar nav { align-items: center; gap: 2px; }
+  .topbar nav a { height: 32px; border-radius: 999px; padding: 0 13px; transition: color 0.15s, background-color 0.15s; }
+  .topbar nav a:hover { background: color-mix(in srgb, var(--paper) 5%, transparent); }
+  .topbar nav a.on { background: color-mix(in srgb, var(--paper) 9%, transparent); color: var(--text); }
+  .topbar nav a.on::after { content: none; }
+}
+
+/* pages sit on the same width as the header, with a faint light at the top */
+main { background: radial-gradient(1200px 420px at 50% -120px, var(--glow-page), transparent 70%) no-repeat; }
+.page { max-width: calc(var(--container) + 48px); }
+
+/* page header: title, one line under it, then a thin rule before the content */
+.pagehead:not(.center) { padding-bottom: 20px; margin-bottom: 22px; border-bottom: 1px solid var(--hair); }
+.pagehead p { line-height: 1.55; }
+
+/* cards: lit from the top edge, one radius everywhere */
+.card {
+  background: linear-gradient(180deg, var(--card-top), var(--surface) 140px);
+  border-color: var(--hair);
+  border-radius: var(--r-xl);
+  box-shadow: inset 0 1px 0 var(--card-edge), 0 1px 2px color-mix(in srgb, var(--ink) 40%, transparent);
+}
+.card .card { background: transparent; }
+.tablewrap { border-radius: var(--r-xl); box-shadow: inset 0 1px 0 var(--card-edge); }
+.empty { border-style: solid; border-color: var(--hair); border-radius: var(--r-xl); background: linear-gradient(180deg, var(--card-top), var(--surface)); }
+
+/* segmented controls and tabs: full pills */
+.seg { border-radius: 999px; padding: 3px; background: color-mix(in srgb, var(--surface) 80%, transparent); }
+.seg button { border-radius: 999px; transition: color 0.15s, background-color 0.15s; }
+
+/* inputs: a little taller and softer */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea {
+  min-height: 40px; border-radius: 12px; background-color: var(--surface-2); border-color: var(--hair-2);
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover, select:hover, textarea:hover { border-color: var(--tone-343943); }
+
+/* tables: quieter header row, rows breathe */
+.grid th { background: color-mix(in srgb, var(--surface) 70%, var(--surface-2)); color: var(--text-3); font-size: 11px; font-weight: 600; }
+.grid td { padding-top: 10px; padding-bottom: 10px; }
+table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; }
+
+/* small pills (status, plan, labels) read as one family */
+.pill { border-radius: 999px; padding: 2px 8px; }
+
+/* footer: same width as everything else */
+.sitefoot, .foot { background: color-mix(in srgb, var(--bg) 60%, var(--surface)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar nav a, .seg button { transition: none; }
+}
+/* forms that hold a few fields stay a readable width instead of stretching across the screen */
+.card.connect { max-width: 640px; }
+.card.connect input, .card.connect button { max-width: none; }
+/* tabs never wrap their words: on narrow screens the row scrolls sideways */
+.seg button { white-space: nowrap; }
+.seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.seg::-webkit-scrollbar { display: none; }

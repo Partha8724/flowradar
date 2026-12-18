@@ -19,7 +19,9 @@ const Terms = lazy(() => import("./pages/Terms"));
 const Support = lazy(() => import("./pages/Support"));
 const Strategies = lazy(() => import("./pages/Strategies"));
 const Signals = lazy(() => import("./pages/Signals"));
+const SignalRecord = lazy(() => import("./pages/Record"));
 import AppBanner from "./components/AppBanner";
+import AppUpdate from "./components/AppUpdate";
 import SeoHome from "./components/SeoHome";
 import WhenNear from "./components/WhenNear";
 const Story = lazy(() => import("./components/Story"));
@@ -291,7 +293,7 @@ export default function App() {
     page = <Terms />;
     active = "";
   } else if (parts[0] === "signals") {
-    page = <Signals />;
+    page = parts[1] === "record" ? <SignalRecord /> : <Signals />;
     active = "signals";
   } else if (parts[0] === "strategies") {
     page = <Strategies parts={parts.slice(1)} />;
@@ -376,6 +378,7 @@ export default function App() {
       </nav>
       <Toasts />
       <AppBanner />
+      <AppUpdate />
       <Tour />
       <SiteFooter />
     </div>

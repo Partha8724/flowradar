@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { IChartApi } from "lightweight-charts";
 import { apiGet } from "../api";
 import CoinIcon from "../components/CoinIcon";
+import SizeCalc from "../components/SizeCalc";
 import Star from "../components/Star";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
@@ -13,7 +14,7 @@ interface Sig {
   flow: { whale_buys: number; whale_sells: number; whale_buy_usd: number; whale_sell_usd: number; hour_bought?: number; hour_sold?: number };
 }
 interface View { updated: number; error: string; lookahead_h: number; coins: number; source?: string; signals: Sig[]; setups: Record<string, { name: string } & Rate> }
-interface Mover { symbol: string; price: number; chg_1d: number; chg_7d: number; vol_x: number; breakout: boolean; near_high: number; history: { n: number; hit20: number; hit50: number } }
+interface Mover { symbol: string; price: number; price_live?: boolean; daily_close?: number; chg_1d: number; chg_7d: number; vol_x: number; breakout: boolean; near_high: number; history: { n: number; hit20: number; hit50: number } }
 interface Movers { rows: Mover[]; pooled: { n: number; hit20: number; hit50: number }; rule: string; error: string }
 interface CoinData { candles: number[][]; vwap: number | null; resistance: number[]; support: number[]; zones: { kind: string; lo: number; hi: number }[]; gaps: { kind: string; lo: number; hi: number }[] }
 
@@ -89,6 +90,8 @@ export default function Signals() {
         {list.map((s) => <SignalCard key={`${s.symbol}-${s.time}-${s.kind}`} s={s} hours={d?.lookahead_h ?? 48} />)}
       </div>
 
+      <p className="small">Every signal shown here is written down the moment it appears, with its result after fees: <a href="#/signals/record">see the full public record</a>. Signals are data, not financial advice.</p>
+
       <p className="small muted">Prefer it automatic? The <a href="#/bot">AI bots</a> trade on their own (demo money first). Signals here are for you to decide: nothing trades by itself.</p>
 
       {d && (
@@ -110,6 +113,7 @@ export default function Signals() {
       <h2 className="sectionh">Big movers for spot</h2>
       {m?.error && <p className="small warnline">{m.error}</p>}
       <p className="small muted">{m?.rule} History: across all these coins it happened {m?.pooled.n ?? "—"} times in the last year; {m && m.pooled.n ? `${Math.round((m.pooled.hit20 / m.pooled.n) * 100)}%` : "—"} of those reached +20% within 30 days and {m && m.pooled.n ? `${Math.round((m.pooled.hit50 / m.pooled.n) * 100)}%` : "—"} reached +50%. The rest did not.</p>
+      {m && m.rows.length > 0 && <p className="small muted">{moversNote(m.rows)}</p>}
       <div className="tablewrap">
         <table className="grid">
           <thead><tr><th className="left">Coin</th><th>Price</th><th>24h</th><th>7 days</th><th>Volume vs normal</th><th className="left">Now</th><th className="left">This coin before (30-day breakouts)</th></tr></thead>
@@ -118,7 +122,7 @@ export default function Signals() {
             {m?.rows.map((r) => (
               <tr key={r.symbol} onClick={() => (location.hash = `#/coin/spot/${r.symbol}`)}>
                 <td className="left"><span className="row" style={{ gap: 8 }}><Star base={base(r.symbol)} /><CoinIcon base={base(r.symbol)} size={18} /><b>{base(r.symbol)}</b></span></td>
-                <td className="num">{price(r.price)}</td>
+                <td className="num" title={r.price_live ? "Live price" : "Last daily close: no live price for this coin right now"}>{price(r.price)}{r.price_live ? "" : " *"}</td>
                 <td className={`num ${r.chg_1d >= 0 ? "up" : "down"}`}>{pc(r.chg_1d)}</td>
                 <td className={`num ${r.chg_7d >= 0 ? "up" : "down"}`}>{pc(r.chg_7d)}</td>
                 <td className="num">{r.vol_x.toFixed(1)}x</td>
@@ -158,6 +162,7 @@ function SignalCard({ s, hours }: { s: Sig; hours: number }) {
         <div><dt>Target 2</dt><dd className="up">{price(s.tp2)} <small>{pct(s.tp2)}</small></dd></div>
       </dl>
       <div className="small sigmeta">Reward to risk {s.rr1}:1 to target 1. Now {price(s.price)} ({pc(s.move, 2)} since the signal).</div>
+      <SizeCalc entry={s.entry} sl={s.sl} tp1={s.tp1} />
       <div className="sigwhy">
         <div className="label">Why this trade</div>
         <ul>{s.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
@@ -230,4 +235,15 @@ function SigChart({ s }: { s: Sig }) {
   }, [d, s]);
   if (d === "error") return <p className="small muted">The chart could not load.</p>;
   return <div className="sigchart"><div ref={box} className="sigplot" /><p className="small muted">Hourly candles. Labelled on the right: entry, stop and targets. Faint lines: the nearest support and resistance (dotted), demand and supply zones (dashed), a fair value gap (yellow) and today's fair value (VWAP, blue).</p></div>;
+}
+
+/** Says which numbers in the movers table are live and which come from the last closed daily candle. */
+export function moversNote(rows: Mover[]): string {
+  const closed = rows.find((r) => r.daily_close)?.daily_close;
+  const day = closed ? new Date(closed - 1).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+  const stale = rows.filter((r) => !r.price_live).length;
+  const live = stale === 0 ? "Price, 24h and 7 days are live." : stale === rows.length
+    ? "Live prices are not reachable right now: prices are the last daily close."
+    : "Price, 24h and 7 days are live, except coins marked * (last daily close).";
+  return `${live} Volume and the breakout check use full days${day ? `, the last one ending ${day} (UTC)` : ""}.`;
 }

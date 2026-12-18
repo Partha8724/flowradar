@@ -66,7 +66,7 @@ jobs:
           SIZE=$(stat -c %s FlowRadar.apk)
           SIGNED=$([ "$HAS_KEY" = "true" ] && echo true || echo false)
           CERT=$(sed 's/.*: //' cert.txt 2>/dev/null || true)
-          printf '{"version":"1.0.%s","build":%s,"size":%s,"sha256":"%s","signed":%s,"cert_sha256":"%s","built":"%s"}\n' \
+          printf '{"version":"1.1.%s","build":%s,"size":%s,"sha256":"%s","signed":%s,"cert_sha256":"%s","built":"%s"}\n' \
             "${{ github.run_number }}" "${{ github.run_number }}" "$SIZE" "$SHA" "$SIGNED" "$CERT" "$(date -u +%Y-%m-%dT%H:%MZ)" > app.json
           cat app.json
       - uses: actions/upload-artifact@v4

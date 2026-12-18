@@ -3,6 +3,7 @@ import type { BigOrderEvent, PositionEvent, WalletMove, WhaleEvent } from "./typ
 import { moveLine, traderName, type TraderMove } from "./topTraders";
 import { price, qty, usd } from "./format";
 import { isStarred } from "./watchlist";
+import { haptic } from "./native";
 
 /** In-browser alerts: toast + sound (+ optional desktop notification) for big trades and big orders. */
 
@@ -132,6 +133,7 @@ function push(t: Omit<Toast, "id" | "time">) {
   toasts = [toast, ...toasts].slice(0, 4);
   emit();
   setTimeout(() => dismiss(toast.id), 9_000);
+  haptic(t.kind); // a tap you can feel in the Android app
   if (settings.sound && Date.now() - lastSoundAt > 400) {
     lastSoundAt = Date.now();
     beep(t.kind);

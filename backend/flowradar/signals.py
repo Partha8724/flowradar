@@ -27,7 +27,8 @@ import logging
 import time
 from dataclasses import dataclass, field
 
-from .candles import CandleFeed
+from .candles import OKX, CandleFeed
+from .util import dumps, fmt_price
 
 log = logging.getLogger("signals")
 H = 3_600_000
@@ -194,7 +195,7 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
         sl = min(lvl - 0.5 * at, l)
         tp = targets("LONG", c, sl)
         if tp:
-            out.append(Setup(t, "LONG", "breakout", c, sl, *tp, [f"Closed above resistance {lvl:.6g}", f"Volume {vol_x:.1f}x normal",
+            out.append(Setup(t, "LONG", "breakout", c, sl, *tp, [f"Closed above resistance {fmt_price(lvl)}", f"Volume {vol_x:.1f}x normal",
                                                                     b_text("Takers bought", buy)]))
     lost = [x for x in sup if c < x <= pc]
     if lost and vol_x >= 1.5 and b_at_most(0.45) and dn_ok:
@@ -202,7 +203,7 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
         sl = max(lvl + 0.5 * at, h)
         tp = targets("SHORT", c, sl)
         if tp:
-            out.append(Setup(t, "SHORT", "breakdown", c, sl, *tp, [f"Closed below support {lvl:.6g}", f"Volume {vol_x:.1f}x normal",
+            out.append(Setup(t, "SHORT", "breakdown", c, sl, *tp, [f"Closed below support {fmt_price(lvl)}", f"Volume {vol_x:.1f}x normal",
                                                                      b_text("Takers sold", None if buy is None else 1 - buy)]))
     live = [s for s in st if s.born <= t - 1 and s.dead >= t and t - s.born <= 240]
     # demand zone / support bounce
@@ -211,7 +212,7 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
             sl = z.lo - 0.3 * at
             tp = targets("LONG", c, sl)
             if tp:
-                out.append(Setup(t, "LONG", "bounce", c, sl, *tp, [f"Touched demand zone {z.lo:.6g}-{z.hi:.6g} and closed above it",
+                out.append(Setup(t, "LONG", "bounce", c, sl, *tp, [f"Touched demand zone {fmt_price(z.lo)}-{fmt_price(z.hi)} and closed above it",
                                                                      b_text("Buyers took", buy)]))
                 break
     for z in [s for s in live if s.kind == "SZ"]:
@@ -219,7 +220,7 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
             sl = z.hi + 0.3 * at
             tp = targets("SHORT", c, sl)
             if tp:
-                out.append(Setup(t, "SHORT", "reject", c, sl, *tp, [f"Touched supply zone {z.lo:.6g}-{z.hi:.6g} and closed below it",
+                out.append(Setup(t, "SHORT", "reject", c, sl, *tp, [f"Touched supply zone {fmt_price(z.lo)}-{fmt_price(z.hi)} and closed below it",
                                                                       b_text("Sellers took", None if buy is None else 1 - buy)]))
                 break
     # fair value gap retests
@@ -230,7 +231,7 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
             sl = g.lo - 0.3 * at
             tp = targets("LONG", c, sl)
             if tp:
-                out.append(Setup(t, "LONG", "fvg", c, sl, *tp, [f"Retested the fair value gap {g.lo:.6g}-{g.hi:.6g}", "Closed above its middle"]))
+                out.append(Setup(t, "LONG", "fvg", c, sl, *tp, [f"Retested the fair value gap {fmt_price(g.lo)}-{fmt_price(g.hi)}", "Closed above its middle"]))
                 break
     for g in [s for s in gaps if s.kind == "SFVG"]:
         mid = (g.lo + g.hi) / 2
@@ -238,7 +239,7 @@ def detect(cs: list[list[float]], st: list[Struct], a: list[float], t: int, ema:
             sl = g.hi + 0.3 * at
             tp = targets("SHORT", c, sl)
             if tp:
-                out.append(Setup(t, "SHORT", "sfvg", c, sl, *tp, [f"Retested the bearish gap {g.lo:.6g}-{g.hi:.6g}", "Closed below its middle"]))
+                out.append(Setup(t, "SHORT", "sfvg", c, sl, *tp, [f"Retested the bearish gap {fmt_price(g.lo)}-{fmt_price(g.hi)}", "Closed below its middle"]))
                 break
     return out
 
@@ -331,6 +332,9 @@ class SignalEngine:
         self.hist: dict[str, list[tuple[Setup, str]]] = {}
         self.struct: dict[str, tuple[list[Struct], list[float]]] = {}
         self.d1_day: dict[str, int] = {}
+        self.d1_tried: dict[str, float] = {}
+        # live prices for coins the live trade streams don't cover: sym -> (last, open 24h ago, unix time)
+        self.tickers: dict[str, tuple[float, float, float]] = {}
         self.error = ""
         self.updated = 0
 
@@ -393,13 +397,75 @@ class SignalEngine:
         st, a, done = history(cs)
         self.struct[sym] = (st, a)
         self.hist[sym] = done
+        rec = getattr(self, "record", None)  # the public signal record (record.py), set by the server
+        if rec is not None:
+            rec.observe(sym, cs, done)
+            rec.update(sym, cs)
+            if rec.pending:
+                await asyncio.to_thread(rec.flush)
 
     async def refresh_daily(self, sym: str) -> None:
-        today = int(time.time() * 1000) // D
-        if self.d1_day.get(sym) == today:
+        """Daily candles, fetched again each new UTC day. A source can lag right after midnight and still miss
+        yesterday's candle: then it asks again every 10 minutes until yesterday is there, so the table never
+        sits a day or two behind."""
+        now = time.time()
+        today = int(now * 1000) // D
+        ds = self.d1.get(sym)
+        complete = bool(ds) and ds[-1][0] >= (today - 1) * D
+        if self.d1_day.get(sym) == today and complete:
             return
+        if ds and now - self.d1_tried.get(sym, 0) < 600:
+            return
+        self.d1_tried[sym] = now
         self.d1[sym] = await self._klines(sym, "1d", 400)
         self.d1_day[sym] = today
+
+    async def refresh_tickers(self, syms: list[str]) -> None:
+        """Live last price and 24h-ago price for coins without a live trade stream here (Binance, else OKX)."""
+        need = [s for s in syms if self._stream_price(s) is None]
+        if not need:
+            return
+        now = time.time()
+        got: dict[str, tuple[float, float, float]] = {}
+        try:
+            if self.rest is None:
+                raise RuntimeError("no Binance")
+            rows = await self.rest.get("/api/v3/ticker/24hr", {"symbols": dumps(need[:100]), "type": "MINI"}, retries=1)
+            for r in rows or []:
+                last, op = float(r.get("lastPrice") or 0), float(r.get("openPrice") or 0)
+                if last > 0:
+                    got[r["symbol"]] = (last, op, now)
+        except Exception:
+            try:
+                d = await self.feed._json(OKX + "/api/v5/market/tickers", {"instType": "SPOT"})
+                want = set(need)
+                for r in d.get("data") or []:
+                    inst = str(r.get("instId", ""))
+                    if not inst.endswith("-USDT"):
+                        continue
+                    sym = inst.replace("-", "")
+                    if sym in want and float(r.get("last") or 0) > 0:
+                        got[sym] = (float(r["last"]), float(r.get("open24h") or 0), now)
+            except Exception as e:  # no live price: the table says the price is from the last daily close
+                log.info("signals: live prices not reachable: %s", str(e)[:120])
+        self.tickers.update(got)
+
+    def _stream_price(self, sym: str) -> tuple[float, float] | None:
+        f = self.flow_fn(sym)
+        last = getattr(f, "last_price", 0.0) if f is not None else 0.0
+        if last and last > 0 and getattr(f, "recent_trades", None):
+            return float(last), float(getattr(f, "open_24h", 0.0) or 0.0)
+        return None
+
+    def live_price(self, sym: str) -> tuple[float, float] | None:
+        """(last price, price 24h ago or 0) from the live trade stream, else a ticker under 5 minutes old."""
+        p = self._stream_price(sym)
+        if p:
+            return p
+        t = self.tickers.get(sym)
+        if t and time.time() - t[2] < 300:
+            return t[0], t[1]
+        return None
 
     async def loop(self) -> None:
         await asyncio.sleep(20)
@@ -415,6 +481,10 @@ class SignalEngine:
                     failed += 1
                     last_err = str(e)[:200]
                 await asyncio.sleep(0.5)
+            try:
+                await self.refresh_tickers(self.top(MOVER_COINS))
+            except Exception as e:
+                log.info("signals: ticker refresh failed: %s", str(e)[:120])
             for sym in self.top(MOVER_COINS):
                 try:
                     fresh = self.d1_day.get(sym) is None
@@ -468,16 +538,17 @@ class SignalEngine:
             for s, r in rows:
                 if now_t - cs[s.t][0] > 24 * H:  # signals of the last 24 hours, live or decided
                     continue
-                last = cs[-1][4]
+                lp = self.live_price(sym)
+                last = lp[0] if lp else cs[-1][4]
                 st = "Active" if r == "open" else {"win": "TP1 reached", "loss": "Stopped out", "expired": "Expired"}[r]
                 rate = self._rate(s.kind, sym)
                 vw = vwap_today(cs)
                 reasons = list(s.reasons)
                 if vw:
-                    reasons.append(f"Price {'above' if s.entry >= vw else 'below'} today's fair value (VWAP {vw:.6g})")
+                    reasons.append(f"Price {'above' if s.entry >= vw else 'below'} today's fair value (VWAP {fmt_price(vw)})")
                 sigs.append({"symbol": sym, "side": s.side, "kind": s.kind, "setup": SETUP_NAMES[s.kind], "time": cs[s.t][0] + H,
                              "entry": s.entry, "sl": s.sl, "tp1": s.tp1, "tp2": s.tp2, "rr1": round(abs(s.tp1 - s.entry) / abs(s.entry - s.sl), 2),
-                             "status": st, "price": last, "move": round((last / s.entry - 1) * (1 if s.side == "LONG" else -1), 4),
+                             "status": st, "price": last, "price_live": bool(lp), "move": round((last / s.entry - 1) * (1 if s.side == "LONG" else -1), 4),
                              "reasons": reasons, "winrate": rate, "spot_ok": s.side == "LONG", "flow": self._flow(sym)})
         sigs.sort(key=lambda x: (x["status"] != "Active", -x["time"]))
         return {"updated": self.updated, "error": self.error, "lookahead_h": LOOKAHEAD, "coins": len(self.h1), "signals": sigs,
@@ -510,16 +581,24 @@ class SignalEngine:
         for sym, ds in self.d1.items():
             if len(ds) < 40:
                 continue
-            c = ds[-1][4]
-            ch1 = c / ds[-2][4] - 1
-            ch7 = c / ds[-8][4] - 1
+            c = ds[-1][4]  # last CLOSED daily candle: the breakout rule is checked on closes
             hh = max(x[2] for x in ds[-31:-1])
             avg = sum(x[5] for x in ds[-21:-1]) / 20
             vol_x = ds[-1][5] / avg if avg else 0.0
             breakout = c > hh and vol_x >= 2
+            lp = self.live_price(sym)
+            if lp:  # price and changes from the live price, like the rest of the site
+                px, open24 = lp
+                ch1 = px / open24 - 1 if open24 else px / c - 1
+                ch7 = px / ds[-7][4] - 1
+            else:
+                px = c
+                ch1 = c / ds[-2][4] - 1
+                ch7 = c / ds[-8][4] - 1
             m = per[sym]
-            rows.append({"symbol": sym, "price": c, "chg_1d": round(ch1, 4), "chg_7d": round(ch7, 4), "vol_x": round(vol_x, 2),
-                         "breakout": breakout, "near_high": round(c / hh - 1, 4),
+            rows.append({"symbol": sym, "price": px, "price_live": bool(lp), "chg_1d": round(ch1, 4), "chg_7d": round(ch7, 4),
+                         "vol_x": round(vol_x, 2), "breakout": breakout, "near_high": round(px / hh - 1, 4),
+                         "daily_close": int(ds[-1][0]) + D,
                          "history": {"n": m["n"], "hit20": m["hit20"], "hit50": m["hit50"]}})
         rows.sort(key=lambda r: (not r["breakout"], -(r["chg_7d"] + r["vol_x"] * 0.02)))
         return {"updated": self.updated, "error": self.error, "rows": rows[:40], "pooled": pooled, "source": SOURCE_NAMES.get(self.source, ""),

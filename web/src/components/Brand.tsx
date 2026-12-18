@@ -1,34 +1,25 @@
-/** The FlowRadar mark: radar rings, a sweeping beam and one buy (green) + one sell (red) blip.
- * Three stacked layers so only the beam layer turns: a CSS transform on its own <svg> runs on the graphics card,
- * while turning a group inside an SVG would repaint on the main thread all the time and slow every page. */
-export function RadarMark({ size = 26, spin = true }: { size?: number; spin?: boolean }) {
-  const box = { width: size, height: size };
+import { useId } from "react";
+
+/** The FlowRadar logo: three rising candles (the last one green) inside a faint radar ring, on a graphite tile.
+ * The same design as web/public/icon.svg and the app icon (web/scripts/brand/make_brand.py makes those files). */
+export function RadarMark({ size = 26 }: { size?: number; spin?: boolean }) {
+  const id = useId().replace(/:/g, "");
   return (
-    <span className={`radarmark ${spin ? "spin" : ""}`} style={box} aria-hidden="true">
-      <svg width={size} height={size} viewBox="0 0 64 64">
-        <rect width="64" height="64" rx="16" style={{ fill: "var(--mark-bg)" }} />
-        <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" fill="none" style={{ stroke: "var(--hair-2)" }} strokeWidth="1.5" />
-        <g fill="none" style={{ stroke: "var(--paper)" }} strokeOpacity="0.16" strokeWidth="1.4">
-          <circle cx="32" cy="32" r="22" />
-          <circle cx="32" cy="32" r="14" />
-          <circle cx="32" cy="32" r="6" />
-        </g>
-      </svg>
-      <svg className="beam" width={size} height={size} viewBox="0 0 64 64">
-        <defs>
-          <linearGradient id="rm-beam" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" style={{ stopColor: "var(--paper)" }} stopOpacity="0" />
-            <stop offset="1" style={{ stopColor: "var(--paper)" }} stopOpacity="0.55" />
-          </linearGradient>
-        </defs>
-        <path d="M32 32 L54 32 A22 22 0 0 0 47.6 16.4 Z" fill="url(#rm-beam)" />
-        <line x1="32" y1="32" x2="54" y2="32" style={{ stroke: "var(--paper)" }} strokeWidth="1.6" strokeLinecap="round" />
-      </svg>
-      <svg width={size} height={size} viewBox="0 0 64 64">
-        <circle cx="44" cy="22" r="3.4" style={{ fill: "var(--up)" }} />
-        <circle cx="22" cy="43" r="2.8" style={{ fill: "var(--down)" }} />
-        <circle cx="32" cy="32" r="1.8" style={{ fill: "var(--paper)" }} />
-      </svg>
-    </span>
+    <svg className="radarmark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <defs>
+        <linearGradient id={`${id}t`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1c1f26" /><stop offset="1" stopColor="#07080a" /></linearGradient>
+        <linearGradient id={`${id}u`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3ee09a" /><stop offset="1" stopColor="#16a866" /></linearGradient>
+        <radialGradient id={`${id}g`} cx="0.68" cy="0.3" r="0.6"><stop offset="0" stopColor="#1fc77e" stopOpacity=".22" /><stop offset="1" stopColor="#1fc77e" stopOpacity="0" /></radialGradient>
+      </defs>
+      <rect width="64" height="64" rx="15" fill={`url(#${id}t)`} />
+      <rect width="64" height="64" rx="15" fill={`url(#${id}g)`} />
+      <rect x=".75" y=".75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#fff" strokeOpacity=".1" strokeWidth="1.5" />
+      <circle cx="32" cy="32" r="22" fill="none" stroke="#fff" strokeOpacity=".09" strokeWidth="2" />
+      <g strokeLinecap="round" strokeWidth="2.4">
+        <line x1="20" y1="34" x2="20" y2="48" stroke="#fff" strokeOpacity=".45" /><rect x="16" y="37" width="8" height="8" rx="2" fill="#fff" fillOpacity=".5" />
+        <line x1="32" y1="23" x2="32" y2="47" stroke="#fff" strokeOpacity=".85" /><rect x="28" y="27" width="8" height="15" rx="2" fill="#fff" fillOpacity=".9" />
+        <line x1="44" y1="11" x2="44" y2="45" stroke="#3ee09a" /><rect x="40" y="15" width="8" height="24" rx="2" fill={`url(#${id}u)`} />
+      </g>
+    </svg>
   );
 }

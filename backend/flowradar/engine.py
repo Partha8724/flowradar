@@ -73,7 +73,12 @@ class SymbolFlow:
         self.windows = {k: _Window(v) for k, v in WINDOWS.items()}
         self.history: deque[Bucket] = deque(maxlen=HISTORY_SEC)
         self.current: Bucket | None = None
-        self.recent_trades: deque[tuple] = deque(maxlen=400)  # (time_ms, price, qty, is_buy, usd)
+        self.recent_trades: deque[tuple] = deque(maxlen=400)  # (time_ms, price, qty, is_buy, usd, trade_id)
+        # Binance aggregate-trade ids already counted. The same trade can arrive twice when two stream
+        # connections overlap (a reconnect or a coin-list change): counting it again would double the volume.
+        self._seen_ids: deque[int] = deque(maxlen=4000)
+        self._seen_set: set[int] = set()
+        self._next_id = 0  # ids for trades that come without an exchange id (tests, other sources)
 
     @property
     def data_since(self) -> float:
@@ -153,8 +158,26 @@ class SymbolFlow:
                 w.buckets.append(cur)
         return cur
 
-    def add_trade(self, t_ms: int, price: float, qty: float, is_buy: bool, whale_usd: float) -> bool:
-        """Returns True if the trade is a whale trade."""
+    def seen_trade(self, trade_id: int) -> bool:
+        """True if this exchange trade id was already counted; otherwise remembers it."""
+        if trade_id in self._seen_set:
+            return True
+        if len(self._seen_ids) == self._seen_ids.maxlen:
+            self._seen_set.discard(self._seen_ids[0])
+        self._seen_ids.append(trade_id)
+        self._seen_set.add(trade_id)
+        return False
+
+    def add_trade(self, t_ms: int, price: float, qty: float, is_buy: bool, whale_usd: float, trade_id: int | None = None) -> bool:
+        """Returns True if the trade is a whale trade. A trade id that was already counted is ignored."""
+        if trade_id is not None:
+            if self.seen_trade(trade_id):
+                return False
+            if trade_id > self._next_id:
+                self._next_id = trade_id  # a trade with no id still gets a larger one than every real id
+        else:
+            self._next_id += 1
+            trade_id = self._next_id
         usd = price * qty
         sec = t_ms // 1000
         b = self._bucket(sec)
@@ -193,8 +216,15 @@ class SymbolFlow:
             # the bucket may belong to a window only if it is still inside it
             for f, v in tot_updates:
                 w.tot[f] += v
-        self.recent_trades.append((t_ms, price, qty, is_buy, round(usd, 2)))
+        self.recent_trades.append((t_ms, price, qty, is_buy, round(usd, 2), trade_id))
         return is_whale
+
+    def trades_after(self, cursor: int) -> list[tuple]:
+        """Recent trades newer than the cursor (a trade id). A cursor that is a time in ms (from a page
+        loaded before trade ids were sent) is read as a time instead."""
+        if cursor > 100_000_000_000:  # a millisecond time, not an id
+            return [t for t in self.recent_trades if t[0] > cursor]
+        return [t for t in self.recent_trades if t[5] > cursor]
 
     def tick(self, now_sec: int | None = None) -> None:
         now_sec = int(time.time()) if now_sec is None else now_sec

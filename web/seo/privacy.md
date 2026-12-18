@@ -20,8 +20,8 @@ related: /terms, /about, /pricing
 
 ## Having your data removed
 
-To have your data removed, disconnect your API key on the Trade page and clear this site's data in your browser, or email [support@flowradar.dpdns.org](mailto:support@flowradar.dpdns.org).
+To have your data removed, disconnect your API key on the Trade page and clear this site's data in your browser, or email [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com).
 
 ## Questions about privacy
 
-Write to [support@flowradar.dpdns.org](mailto:support@flowradar.dpdns.org). The full [Terms](/terms) also apply.
+Write to [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com). The full [Terms](/terms) also apply.

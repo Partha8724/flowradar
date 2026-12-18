@@ -21,6 +21,8 @@ from urllib.parse import unquote, urlparse
 
 log = logging.getLogger("flowradar.tradedb")
 
+SIGNAL_COLS = ("key", "published", "symbol", "side", "kind", "candle", "entry", "sl", "tp1", "tp2", "prev_hash", "hash",
+               "result", "closed", "exit", "ret_pct", "r")
 COLS = ("bot", "symbol", "side", "entry", "exit", "opened", "closed", "net_bps", "win", "right_dir", "reason", "why", "tier")
 
 
@@ -94,6 +96,11 @@ class TradeDB:
             win INTEGER, right_dir INTEGER, reason TEXT, why TEXT, tier TEXT)""")
         self._exec("CREATE INDEX IF NOT EXISTS arena_trades_closed ON arena_trades (closed)")
         self._exec("CREATE TABLE IF NOT EXISTS kv (name TEXT PRIMARY KEY, value TEXT, updated BIGINT)")
+        # the public signal record: rows are only added, and the result is filled in once (see record.py)
+        self._exec(f"""CREATE TABLE IF NOT EXISTS signal_record (id {pk}, key TEXT NOT NULL UNIQUE, published BIGINT NOT NULL,
+            symbol TEXT, side TEXT, kind TEXT, candle BIGINT, entry DOUBLE PRECISION, sl DOUBLE PRECISION, tp1 DOUBLE PRECISION,
+            tp2 DOUBLE PRECISION, prev_hash TEXT, hash TEXT, result TEXT, closed BIGINT, exit DOUBLE PRECISION,
+            ret_pct DOUBLE PRECISION, r DOUBLE PRECISION)""")
 
     # ---------- trades ----------
     def add_trades(self, rows: list[dict]) -> None:
@@ -107,6 +114,28 @@ class TradeDB:
             return []
         rows = self._exec(f"SELECT {','.join(COLS)} FROM arena_trades ORDER BY closed, id", fetch=True)
         return [dict(zip(COLS, r)) for r in rows]
+
+    # ---------- public signal record ----------
+    def signal_add(self, row: dict) -> None:
+        if not self.ok:
+            return
+        cols = [c for c in SIGNAL_COLS if c not in ("result", "closed", "exit", "ret_pct", "r")]
+        verb = "INSERT INTO" if self.kind == "postgres" else "INSERT OR IGNORE INTO"
+        tail = " ON CONFLICT (key) DO NOTHING" if self.kind == "postgres" else ""
+        self._exec(f"{verb} signal_record ({','.join(cols)}) VALUES ({','.join('?' * len(cols))}){tail}", tuple(row[c] for c in cols))
+
+    def signal_result(self, row: dict) -> None:
+        """Fills in a result once; a row that already has one is never changed."""
+        if not self.ok:
+            return
+        self._exec("UPDATE signal_record SET result = ?, closed = ?, exit = ?, ret_pct = ?, r = ? WHERE key = ? AND result IS NULL",
+                   (row["result"], row["closed"], row["exit"], row["ret_pct"], row["r"], row["key"]))
+
+    def signal_rows(self) -> list[dict]:
+        if not self.ok:
+            return []
+        rows = self._exec(f"SELECT {','.join(SIGNAL_COLS)} FROM signal_record ORDER BY id", fetch=True)
+        return [dict(zip(SIGNAL_COLS, r)) for r in rows]
 
     # ---------- learned state (brain.json / arena.json) ----------
     def put(self, name: str, value: str) -> None:
