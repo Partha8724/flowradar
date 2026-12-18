@@ -196,6 +196,7 @@ class Settings:
     free_coins: list[str] = field(default_factory=lambda: _env_list("FREE_COINS", "BTCUSDT,ETHUSDT"))
     # --- customer accounts: email + password, codes sent by email (needs DATABASE_URL on Render) ---
     accounts_enabled: bool = field(default_factory=lambda: _env("ACCOUNTS_ENABLED", "0") == "1")
+    brevo_api_key: str = field(default_factory=lambda: _env("BREVO_API_KEY", ""))  # https://brevo.com, free 300 emails/day; used first
     resend_api_key: str = field(default_factory=lambda: _env("RESEND_API_KEY", ""))  # https://resend.com, sending access only
     mail_from: str = field(default_factory=lambda: _env("MAIL_FROM", ""))  # e.g. FlowRadar <login@flowradar.dpdns.org>
     plans_json: str = field(default_factory=lambda: _env("PLANS", ""))  # optional, e.g. {"pro":{"price":7.99}}

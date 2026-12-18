@@ -15,6 +15,7 @@ import logging
 import re
 import secrets
 import time
+from email.utils import parseaddr
 from typing import Any
 
 import aiohttp
@@ -77,9 +78,10 @@ _DUMMY = _hash_pw(secrets.token_hex(8))  # checked when the email is unknown, so
 
 class Users:
     def __init__(self, database_url: str, sqlite_path: Any, session: aiohttp.ClientSession | None,
-                 resend_key: str = "", mail_from: str = "", enabled: bool = True) -> None:
+                 resend_key: str = "", mail_from: str = "", enabled: bool = True, brevo_key: str = "") -> None:
         self.db = TradeDB(database_url, sqlite_path)  # its own connection, so bot writes never slow a sign-in
         self.session, self.resend_key, self.mail_from = session, resend_key.strip(), mail_from.strip()
+        self.brevo_key = brevo_key.strip()  # Brevo wins when both keys are set
         self.enabled = enabled and self.db.ok
         self._fails: dict[str, list[float]] = {}
         self._sends: dict[str, list[float]] = {}
@@ -89,7 +91,19 @@ class Users:
 
     @property
     def can_email(self) -> bool:
-        return bool(self.resend_key and self.mail_from)
+        return bool((self.brevo_key or self.resend_key) and self.mail_from)
+
+    def _mail_request(self, email: str, subject: str, text: str) -> tuple[str, dict, dict]:
+        """URL, headers and JSON for one plain-text email, through Brevo if its key is set, otherwise Resend."""
+        if self.brevo_key:
+            name, addr = parseaddr(self.mail_from)  # "FlowRadar <login@x.org>" or a bare address
+            sender = {"email": addr or self.mail_from}
+            if name:
+                sender["name"] = name
+            return ("https://api.brevo.com/v3/smtp/email", {"api-key": self.brevo_key, "accept": "application/json"},
+                    {"sender": sender, "to": [{"email": email}], "subject": subject, "textContent": text})
+        return ("https://api.resend.com/emails", {"Authorization": f"Bearer {self.resend_key}"},
+                {"from": self.mail_from, "to": [email], "subject": subject, "text": text})
 
     # ---------- database ----------
     def _schema(self) -> None:
@@ -168,9 +182,8 @@ class Users:
         what = "confirm your email" if purpose == "verify" else "set a new password"
         text = (f"Your FlowRadar code is {code}\n\nType it on FlowRadar to {what}. It works for {CODE_MINUTES} minutes.\n\n"
                 "If you didn't ask for this, you can ignore this email. Nobody from FlowRadar will ever ask you for this code.")
-        async with self.session.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {self.resend_key}"},
-                                     json={"from": self.mail_from, "to": [email], "subject": subject, "text": text},
-                                     timeout=aiohttp.ClientTimeout(total=15)) as r:
+        url, headers, body = self._mail_request(email, subject, text)
+        async with self.session.post(url, headers=headers, json=body, timeout=aiohttp.ClientTimeout(total=15)) as r:
             if r.status >= 300:
                 log.error("code email to %s failed: HTTP %s %s", email[:3] + "***", r.status, (await r.text())[:200])
                 raise UserError("We couldn't send the email just now. Try again in a minute.")

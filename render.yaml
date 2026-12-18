@@ -63,9 +63,11 @@ services:
         sync: false
       - key: ACCOUNTS_ENABLED      # 1 = customers can create an email account (needs DATABASE_URL on Render)
         value: "0"
-      - key: RESEND_API_KEY        # https://resend.com API key (sending access) for the 6-digit sign-in codes
+      - key: BREVO_API_KEY         # https://brevo.com API key for the 6-digit sign-in codes (free: 300 emails a day)
         sync: false
-      - key: MAIL_FROM             # e.g. FlowRadar <login@flowradar.dpdns.org> (domain verified in Resend)
+      - key: RESEND_API_KEY        # or a https://resend.com API key instead (needs a domain you own)
+        sync: false
+      - key: MAIL_FROM             # e.g. FlowRadar <login@flowradar.dpdns.org> (a sender or domain verified in Brevo)
         sync: false
       - key: BACKUP_GITHUB_TOKEN   # optional: GitHub token with only "Gists" permission - keeps bot results after restarts
         sync: false
