@@ -101,6 +101,10 @@ class Signer:
         return d if d.get("k") == kind else None
 
 
+PAID_LOG_KEY = "payments_log"
+PAID_LOG_MAX = 5000
+
+
 @dataclass
 class Access:
     tier: str  # owner | pro | lite | trial | free
@@ -130,7 +134,17 @@ class Payments:
                 log.warning("business settings unreadable (%s)", e)
         self._trial_ips: dict[str, list[float]] = {}
         self._check_cache: dict[str, tuple[float, list[dict]]] = {}
-        self.paid_log: list[dict] = []  # payments seen since start (also in the server log)
+        self.paid_log: list[dict] = []  # every payment seen: kept in the database (Postgres with DATABASE_URL), also in the server log
+        self._db = None
+        try:
+            from .tradedb import TradeDB
+            if data_dir or getattr(cfg, "database_url", ""):
+                self._db = TradeDB(getattr(cfg, "database_url", "") or "", Path(data_dir or ".") / "flowradar.db")
+            raw = self._db.get(PAID_LOG_KEY) if self._db is not None else None
+            if raw:
+                self.paid_log = json.loads(raw)
+        except Exception as e:  # never stop the server over the payment history
+            log.warning("payment history not loaded: %s", e)
         self._apply()
 
     def _apply(self) -> None:
@@ -296,8 +310,11 @@ class Payments:
             if int(r.get("status", 0)) not in (1, 6):  # 1 = success, 6 = credited (not yet withdrawable)
                 continue
             net = {"TRX": "trc20", "BSC": "bep20"}.get(str(r.get("network", "")).upper(), str(r.get("network", "")).lower())
-            out.append({"hash": str(r.get("txId") or r.get("id") or ""), "amount": float(r.get("amount", 0)),
-                        "time": int(r.get("insertTime", 0)) / 1000, "net": net})
+            tx = str(r.get("txId") or "")
+            internal = not tx or tx.lower().startswith("off-chain") or "internal" in tx.lower()
+            out.append({"hash": tx or str(r.get("id") or ""), "amount": float(r.get("amount", 0)),
+                        "time": int(r.get("insertTime", 0)) / 1000, "net": net, "from": "",
+                        "to": str(r.get("address") or ""), "source": "binance-internal" if internal else "binance"})
         self._check_cache["binance"] = (time.time(), out)
         return out
 
@@ -402,6 +419,21 @@ class Payments:
                 "network_name": net["name"], "address": net["address"], "amount": d["amt"], "expires": d["exp"] * 1000,
                 "days": p["days"]}
 
+    def _save_paid(self) -> None:
+        if self._db is None:
+            return
+        try:
+            self._db.put(PAID_LOG_KEY, json.dumps(self.paid_log[-PAID_LOG_MAX:]))
+        except Exception as e:
+            log.error("could not save the payment history: %s", e)
+
+    def note_payment_user(self, tx: str, email: str) -> None:
+        """Remember which account paid (shown to the owner only)."""
+        for e in self.paid_log:
+            if e["tx"] == tx and e.get("email") != email:
+                e["email"] = email
+                self._save_paid()
+
     async def check_invoice(self, token: str) -> dict:
         d = self.signer.verify(token, "inv")
         if not d:
@@ -431,9 +463,11 @@ class Payments:
                 p = self.plans[d["plan"]]
                 lic, ld = self.issue(d["plan"], float(p["days"]), note=f"tx {tx['hash'][:10]}", extend_from=int(d.get("ext") or 0))
                 entry = {"time": int(now * 1000), "plan": d["plan"], "amount": d["amt"], "network": d["net"], "tx": tx["hash"],
-                         "license": ld["id"], "until": ld["exp"]}
+                         "license": ld["id"], "until": ld["exp"], "from": tx.get("from", ""), "to": tx.get("to") or d["addr"],
+                         "wallet": d["addr"], "source": tx.get("source", "blockchain"), "user": d.get("u", ""), "invoice": d["id"]}
                 if not any(e["tx"] == tx["hash"] for e in self.paid_log):
                     self.paid_log.append(entry)
+                    self._save_paid()
                     log.warning("PAYMENT received: %s USDT (%s) tx %s -> %s license %s", d["amt"], d["net"], tx["hash"], d["plan"], ld["id"])
                 return {"paid": True, "license": lic, "until": ld["exp"] * 1000, "plan": d["plan"], "tx": tx["hash"],
                         "user": d.get("u", "")}
@@ -467,7 +501,7 @@ class Payments:
                 continue
             dec = int((t.get("token_info") or {}).get("decimals", 6))
             out.append({"hash": t.get("transaction_id", ""), "amount": int(t.get("value", "0")) / 10 ** dec,
-                        "time": int(t.get("block_timestamp", 0)) / 1000})
+                        "time": int(t.get("block_timestamp", 0)) / 1000, "from": t.get("from") or "", "to": addr, "source": "blockchain"})
         return out
 
     async def _bsc(self, addr: str) -> list[dict]:
@@ -487,6 +521,8 @@ class Payments:
         }])
         out = []
         for lg in logs:
+            topics = lg.get("topics") or []
+            payer = ("0x" + topics[1][-40:]) if len(topics) > 1 and isinstance(topics[1], str) else ""
             out.append({"hash": lg.get("transactionHash", ""), "amount": int(lg.get("data", "0x0"), 16) / 1e18,
-                        "time": time.time()})  # recent blocks only -> treat as "now" (the lookback window is under an hour)
+                        "time": time.time(), "from": payer, "to": addr, "source": "blockchain"})  # recent blocks only -> treat as "now" (the lookback window is under an hour)
         return out

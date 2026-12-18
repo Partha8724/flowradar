@@ -1451,3 +1451,9 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
   .c3 { --w: 10px; }
   .c3d-stage { gap: 7px; height: 190px; }
 }
+
+/* owner: payments report */
+.paysum { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
+.paysum > div { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--hair); border-radius: 12px; background: var(--surface-2); }
+.paysum b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.payreport input, .payreport select { width: auto; min-width: 160px; }

@@ -1006,6 +1006,7 @@ class FlowRadar:
                 if user and ld:
                     await self.users.save_license(user, res["license"], ld, self.payments.access(user["license"]).exp)
                     res["saved_to_account"] = True
+                    self.payments.note_payment_user(res.get("tx", ""), user["email"])
             except Exception as e:  # never lose a payment over this: the key is still returned to the browser
                 log.error("could not save paid license to account %s: %s", uid[:6], e)
         return web.json_response({"ok": True, **res})
@@ -1191,7 +1192,8 @@ class FlowRadar:
     async def billing_admin(self, request: web.Request) -> web.Response:
         if not self._is_owner(request):
             return web.json_response({"error": "Owner login needed."}, status=403)
-        return web.json_response({**self.payments.public_state(), "payments": self.payments.paid_log[-200:][::-1],
+        return web.json_response({**self.payments.public_state(), "payments": self.payments.paid_log[-1000:][::-1],
+                                  "payments_kept": self.payments._db is not None and bool(self.cfg.database_url),
                                   "secret_set": bool(self.cfg.license_secret),
                                   "online": sum(1 for _ in self.clients),
                                   "online_paid": sum(1 for c in list(self.clients) if c.access.tier in ("lite", "pro")),

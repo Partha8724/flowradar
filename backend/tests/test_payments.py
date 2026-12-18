@@ -99,7 +99,7 @@ async def test_tron_and_bsc_parsing():
     async def fake_get(method, url, **kw):
         if "trongrid" in url:
             return {"data": [
-                {"transaction_id": "t1", "to": ADDR, "value": "9993700", "block_timestamp": 1_800_000_000_000,
+                {"transaction_id": "t1", "from": "TPayer1", "to": ADDR, "value": "9993700", "block_timestamp": 1_800_000_000_000,
                  "token_info": {"address": USDT_TRC20_CONTRACT, "decimals": 6}},
                 {"transaction_id": "fake", "to": ADDR, "value": "9993700", "block_timestamp": 1_800_000_000_000,
                  "token_info": {"address": "TFakeUSDT", "decimals": 6}},  # a fake token must be ignored
@@ -107,12 +107,14 @@ async def test_tron_and_bsc_parsing():
         body = kw["json"]
         if body["method"] == "eth_blockNumber":
             return {"result": hex(1000)}
-        return {"result": [{"transactionHash": "b1", "data": hex(int(5.5 * 10**18))}]}
+        return {"result": [{"transactionHash": "b1", "data": hex(int(5.5 * 10**18)),
+                            "topics": ["0xddf2", "0x" + "0" * 24 + "ab" * 20, "0x" + "0" * 24 + "11" * 20]}]}
     p._get_json = fake_get
     tr = await p._tron(ADDR, 0)
-    assert tr == [{"hash": "t1", "amount": 9.9937, "time": 1_800_000_000.0}]
+    assert tr == [{"hash": "t1", "amount": 9.9937, "time": 1_800_000_000.0, "from": "TPayer1", "to": ADDR, "source": "blockchain"}]
     bs = await p._bsc("0x1111111111111111111111111111111111111111")
     assert bs[0]["hash"] == "b1" and abs(bs[0]["amount"] - 5.5) < 1e-9
+    assert bs[0]["from"] == "0x" + "ab" * 20 and bs[0]["to"] == "0x1111111111111111111111111111111111111111"  # payer from the Transfer log
 
 
 async def test_server_gates_data_by_plan(tmp_path):
@@ -199,3 +201,27 @@ async def test_owner_settings_and_binance_deposits(tmp_path):
     p._incoming = chain_down
     r = await p.check_invoice(inv["invoice"])
     assert r["paid"] and p.access(r["license"]).tier == "pro"
+
+
+async def test_payment_history_records_wallets_and_survives_restart(tmp_path):
+    p = Payments(cfg_on(), data_dir=str(tmp_path))
+    inv = p.create_invoice("lite", "trc20", user_id="u123")
+    amt = float(inv["amount"])
+
+    async def fake_tron(addr, since):
+        return [{"hash": "cc33", "amount": amt, "time": time.time(), "from": "TPayerWallet111", "to": addr, "source": "blockchain"}]
+    p._tron = fake_tron
+    r = await p.check_invoice(inv["invoice"])
+    assert r["paid"] is True and r["user"] == "u123"
+    e = p.paid_log[-1]
+    assert (e["from"], e["to"], e["wallet"], e["user"], e["source"]) == ("TPayerWallet111", ADDR, ADDR, "u123", "blockchain")
+    p.note_payment_user("cc33", "buyer@example.com")
+    # a restart (new object, same folder) keeps the history, the payer and the account email
+    p2 = Payments(cfg_on(), data_dir=str(tmp_path))
+    assert [(x["tx"], x["from"], x.get("email")) for x in p2.paid_log] == [("cc33", "TPayerWallet111", "buyer@example.com")]
+
+
+def test_no_database_file_without_a_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Payments(cfg_on())
+    assert not (tmp_path / "flowradar.db").exists()

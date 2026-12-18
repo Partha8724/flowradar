@@ -528,7 +528,7 @@ function TwoStep() {
 
 /** #/admin - owner only: payments, give licenses */
 export function AdminPage() {
-  const [d, setD] = useState<(Billing & { payments: { time: number; plan: string; amount: string; network: string; tx: string; license: string; until: number }[]; secret_set: boolean; online: number; online_paid: number; online_trial: number }) | null>(null);
+  const [d, setD] = useState<(Billing & { payments: PaidRow[]; payments_kept?: boolean; secret_set: boolean; online: number; online_paid: number; online_trial: number }) | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [plan, setPlan] = useState("pro");
   const [days, setDays] = useState(30);
@@ -549,10 +549,11 @@ export function AdminPage() {
       {d.enabled && d.networks.length === 0 && <div className="softbanner" style={{ margin: "0 0 14px" }}>Add your wallet address below - until then customers can only start the free trial.</div>}
       <div className="stats">
         <div className="card stat"><div className="label">Online now</div><div className="value">{d.online}</div><div className="foot2">{d.online_paid} paid, {d.online_trial} on trial</div></div>
-        <div className="card stat"><div className="label">Paid since restart</div><div className="value up">{income.toFixed(2)} USDT</div><div className="foot2">{d.payments.length} payments (full history: your wallet)</div></div>
+        <div className="card stat"><div className="label">Paid, all time</div><div className="value up">{income.toFixed(2)} USDT</div><div className="foot2">{d.payments.length} payments{d.payments_kept ? ", kept in your database" : ", since the last restart (add DATABASE_URL to keep them)"}</div></div>
         <div className="card stat"><div className="label">Wallets</div><div className="value" style={{ fontSize: 15 }}>{d.networks.map((n) => n.key.toUpperCase()).join(" + ") || "none"}</div><div className="foot2">{d.networks.map((n) => n.address.slice(0, 6) + "…" + n.address.slice(-4)).join(", ")}</div></div>
         <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(", ")}</div><div className="foot2">{d.trial_days}-day trial, free coins: {d.free_coins.join(", ")}</div></div>
       </div>
+      <PaymentsReport rows={d.payments} />
       <PaymentSettings onSaved={load} />
       <TwoStep />
       <div className="cards2" style={{ marginTop: 14 }}>
@@ -570,16 +571,85 @@ export function AdminPage() {
           }}>Create license key</button>
           {made && <><textarea readOnly className="lickey" value={made} /><Copy text={made} label="Copy key" /><div className="muted small">Send this key to the customer: Pricing → "I have a license key".</div></>}
         </section>
-        <section className="card">
-          <h3>Payments received</h3>
-          {d.payments.length === 0 ? <div className="muted small">No payments since the server started. Every payment is also on the blockchain in your wallet.</div> :
-            <table className="grid mini"><thead><tr><th className="left">Time</th><th>Plan</th><th>USDT</th><th>Net</th><th className="left">Tx</th></tr></thead>
-              <tbody>{d.payments.map((p) => (
-                <tr key={p.tx} style={{ cursor: "default" }}><td className="left">{new Date(p.time).toLocaleString()}</td><td>{p.plan}</td><td className="up">{p.amount}</td><td>{p.network}</td>
-                  <td className="left"><a href={p.network === "trc20" ? `https://tronscan.org/#/transaction/${p.tx}` : `https://bscscan.com/tx/${p.tx}`} target="_blank" rel="noreferrer">{p.tx.slice(0, 10)}…</a></td></tr>
-              ))}</tbody></table>}
-        </section>
+
       </div>
     </div>
+  );
+}
+
+
+interface PaidRow {
+  time: number; plan: string; amount: string; network: string; tx: string; license: string; until: number;
+  from?: string; to?: string; wallet?: string; source?: string; user?: string; email?: string;
+}
+
+const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
+const addrUrl = (net: string, a: string) => (net === "trc20" ? `https://tronscan.org/#/address/${a}` : `https://bscscan.com/address/${a}`);
+const txUrl = (net: string, tx: string) => (net === "trc20" ? `https://tronscan.org/#/transaction/${tx}` : `https://bscscan.com/tx/${tx}`);
+
+/** Owner only: every payment, who paid, from which wallet, into which of your wallets, with totals and a CSV. */
+function PaymentsReport({ rows }: { rows: PaidRow[] }) {
+  const [plan, setPlan] = useState("all");
+  const [net, setNet] = useState("all");
+  const [q, setQ] = useState("");
+  const list = rows.filter((r) => (plan === "all" || r.plan === plan) && (net === "all" || r.network === net)
+    && (!q || [r.email, r.from, r.tx, r.to].some((x) => (x ?? "").toLowerCase().includes(q.toLowerCase()))));
+  const sum = (xs: PaidRow[]) => xs.reduce((s, r) => s + Number(r.amount), 0);
+  const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
+  const groups = (key: (r: PaidRow) => string) => {
+    const m = new Map<string, PaidRow[]>();
+    rows.forEach((r) => m.set(key(r), [...(m.get(key(r)) ?? []), r]));
+    return [...m.entries()].sort((a, b) => sum(b[1]) - sum(a[1]));
+  };
+  const csv = () => {
+    const head = ["time_utc", "customer_email", "plan", "usdt", "network", "from_wallet", "to_wallet", "source", "tx", "license_until_utc"];
+    const lines = list.map((r) => [new Date(r.time).toISOString(), r.email ?? "", r.plan, r.amount, r.network, r.from ?? "", r.to ?? r.wallet ?? "",
+      r.source ?? "", r.tx, r.until ? new Date(r.until * 1000).toISOString() : ""].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
+    const url = URL.createObjectURL(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = `flowradar-payments-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <section className="card payreport" style={{ margin: "14px 0" }}>
+      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Payments received</h3>
+        <button onClick={csv} disabled={!list.length}>Download CSV</button>
+      </div>
+      <div className="paysum">
+        <div><span className="muted small">This month</span><b className="up">{sum(rows.filter((r) => r.time >= month.getTime())).toFixed(2)} USDT</b></div>
+        {groups((r) => r.plan).map(([k, xs]) => <div key={k}><span className="muted small">{k} plan</span><b>{sum(xs).toFixed(2)} USDT</b><span className="muted small">{xs.length} payment{xs.length === 1 ? "" : "s"}</span></div>)}
+        {groups((r) => `${r.network}|${r.to || r.wallet || ""}`).map(([k, xs]) => {
+          const [n, w] = k.split("|");
+          return <div key={k}><span className="muted small">Into {n.toUpperCase()} {w ? short(w) : ""}</span><b>{sum(xs).toFixed(2)} USDT</b><span className="muted small">{xs.length} payment{xs.length === 1 ? "" : "s"}</span></div>;
+        })}
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap", margin: "10px 0" }}>
+        <select aria-label="Plan" value={plan} onChange={(e) => setPlan(e.target.value)}><option value="all">All plans</option>{[...new Set(rows.map((r) => r.plan))].map((p) => <option key={p}>{p}</option>)}</select>
+        <select aria-label="Network" value={net} onChange={(e) => setNet(e.target.value)}><option value="all">All networks</option>{[...new Set(rows.map((r) => r.network))].map((n) => <option key={n} value={n}>{n.toUpperCase()}</option>)}</select>
+        <input aria-label="Search" placeholder="Search email, wallet or tx" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {!rows.length ? <div className="muted small">No payments yet. Every payment also stays on the blockchain in your wallet.</div> : (
+        <div className="tablewrap">
+          <table className="grid mini">
+            <thead><tr><th className="left">Time</th><th className="left">Customer</th><th>Plan</th><th>USDT</th><th>Network</th><th className="left">From wallet</th><th className="left">To your wallet</th><th className="left">Tx</th><th>Plan until</th></tr></thead>
+            <tbody>{list.map((r) => (
+              <tr key={r.tx} style={{ cursor: "default" }}>
+                <td className="left">{new Date(r.time).toLocaleString()}</td>
+                <td className="left">{r.email ?? <span className="muted">no account</span>}</td>
+                <td>{r.plan}</td>
+                <td className="up">{r.amount}</td>
+                <td>{r.network.toUpperCase()}</td>
+                <td className="left">{r.from ? <a href={addrUrl(r.network, r.from)} target="_blank" rel="noreferrer" title={r.from}>{short(r.from)}</a>
+                  : <span className="muted">{r.source === "binance-internal" ? "Binance transfer" : r.source === "binance" ? "via Binance" : "not recorded"}</span>}</td>
+                <td className="left">{(r.to || r.wallet) ? <a href={addrUrl(r.network, r.to || r.wallet || "")} target="_blank" rel="noreferrer" title={r.to || r.wallet}>{short(r.to || r.wallet || "")}</a> : "-"}</td>
+                <td className="left">{r.source === "binance-internal" ? <span className="muted">{short(r.tx)}</span> : <a href={txUrl(r.network, r.tx)} target="_blank" rel="noreferrer">{short(r.tx)}</a>}</td>
+                <td>{r.until ? new Date(r.until * 1000).toLocaleDateString() : "-"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      <div className="muted small" style={{ marginTop: 8 }}>Payments from before this update show only time, plan, amount and tx. Visible to you only.</div>
+    </section>
   );
 }
