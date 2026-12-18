@@ -393,6 +393,12 @@ class SignalEngine:
         st, a, done = history(cs)
         self.struct[sym] = (st, a)
         self.hist[sym] = done
+        rec = getattr(self, "record", None)  # the public signal record (record.py), set by the server
+        if rec is not None:
+            rec.observe(sym, cs, done)
+            rec.update(sym, cs)
+            if rec.pending:
+                await asyncio.to_thread(rec.flush)
 
     async def refresh_daily(self, sym: str) -> None:
         today = int(time.time() * 1000) // D

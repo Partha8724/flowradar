@@ -35,6 +35,8 @@ from .users import UserError, Users
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
+from .record import SignalRecord
+from .tradedb import TradeDB
 from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
 from .mt5desk import MT5Desk
@@ -231,6 +233,11 @@ class FlowRadar:
         self.signals = SignalEngine(self.rest["spot"], lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
                                     flow_fn=lambda sym: self.collectors["spot"].flows.get(sym) if "spot" in self.collectors else None,
                                     whales_fn=lambda: list(self.whales_delayed), feed=self.feed) if "spot" in self.rest else None
+        self.record_db = TradeDB(self.cfg.database_url, Path(self.cfg.bot_data_dir).parent / "flowradar.db")
+        self.record = SignalRecord(self.record_db)
+        self.record.load()
+        if self.signals:
+            self.signals.record = self.record
         self.btc = StrategyHub(self.rest["spot"], Path(self.cfg.bot_data_dir).parent,
                                symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
                                feed=self.feed) if "spot" in self.rest else None
@@ -1126,6 +1133,22 @@ class FlowRadar:
             return bad
         return await self._trade(self._trader(request).place(body))
 
+    async def trade_guard(self, request: web.Request) -> web.Response:
+        """Daily loss limit and cool-down for this browser's connected key (or the owner's): GET reads, POST sets."""
+        async def run() -> dict:
+            t = self._trader(request)
+            if request.method == "POST":
+                b = await _json(request)
+                try:
+                    loss, cool = float(b.get("daily_loss_usd") or 0), float(b.get("cooldown_min") or 0)
+                except (TypeError, ValueError):
+                    raise TradeError("Enter numbers for the loss limit and the cool-down.") from None
+                if loss < 0 or cool < 0 or loss > 1e9:
+                    raise TradeError("The loss limit and cool-down can't be negative.")
+                return {"ok": True, "guard": t.guard.set(loss, cool)}
+            return {"guard": t.guard.view()}
+        return await self._trade(run())
+
     async def trade_cancel(self, request: web.Request) -> web.Response:
         b = await _json(request)
         return await self._trade(self._trader(request).cancel(b.get("market", ""), str(b.get("symbol", "")).upper(), b.get("order_id", 0)))
@@ -1276,6 +1299,18 @@ class FlowRadar:
         if not self.signals:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
         return web.json_response(self.signals.view(), dumps=dumps)
+
+    async def signals_record_api(self, request: web.Request) -> web.Response:
+        """Public: every signal since the record began, with its result after costs. Never edited or deleted."""
+        rec = getattr(self, "record", None)
+        if rec is None:
+            return web.json_response({"error": "The signal record is not running on this server."}, status=503)
+        try:
+            limit = max(1, min(5000, int(request.query.get("limit", "200"))))
+        except ValueError:
+            limit = 200
+        db = getattr(self, "record_db", None)
+        return web.json_response(rec.view(limit, permanent=bool(db and db.view()["permanent"])), dumps=dumps)
 
     async def signals_movers_api(self, request: web.Request) -> web.Response:
         if not self.signals:
@@ -1834,6 +1869,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/trade/account", fr.trade_account)
     app.router.add_get("/api/trade/orders", fr.trade_orders)
     app.router.add_post("/api/trade/order", fr.trade_order)
+    app.router.add_get("/api/trade/guard", fr.trade_guard)
+    app.router.add_post("/api/trade/guard", fr.trade_guard)
     app.router.add_post("/api/trade/cancel", fr.trade_cancel)
     app.router.add_post("/api/trade/close", fr.trade_close)
     app.router.add_post("/api/trade/leverage", fr.trade_leverage)
@@ -1863,6 +1900,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/btc/{key}", fr.btc_detail_api)
     app.router.add_post("/api/btc/{key}/params", fr.btc_params_api)
     app.router.add_get("/api/signals", fr.signals_api)
+    app.router.add_get("/api/signals/record", fr.signals_record_api)
     app.router.add_get("/api/signals/movers", fr.signals_movers_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
     app.router.add_get("/api/strats", fr.btc_api)

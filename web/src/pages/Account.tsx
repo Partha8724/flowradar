@@ -3,6 +3,7 @@ import { apiGet, apiPost } from "../api";
 import { ModeBanner, MoneySwitch, useTradeStatus } from "../components/TradePanel";
 import ConnectBinance from "../components/ConnectBinance";
 import ConnectReal from "../components/ConnectReal";
+import LossGuard from "../components/LossGuard";
 import { getTradeMode, type AccountKind } from "../api";
 import { price, qty, time, usd, word } from "../format";
 import type { Market } from "../types";
@@ -109,6 +110,7 @@ export default function Account() {
       <ModeBanner st={st} />
       <div className="muted small" style={{ margin: "8px 0 12px" }}>Orders today: {st.orders_today} / {st.max_orders_per_day}, max leverage {st.max_leverage}x, updates every 5s</div>
       {msg && <div className="card small" style={{ marginBottom: 12 }}>{msg}</div>}
+      {st.enabled && <LossGuard key={mode} />}
       <div className="cards2">
         <section className="card">
           <h3>Spot balances {spot && <span className="muted small">≈ {usd(spot.total_usd)}</span>}</h3>
