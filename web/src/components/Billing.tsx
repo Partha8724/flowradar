@@ -342,7 +342,7 @@ export function PricingPage() {
       </div>
       {msg && <div className="down small" style={{ textAlign: "center", marginTop: 10 }}>{msg}</div>}
       <p className="planwords">
-        <b>Without a plan:</b> live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, the Today page and the Bot Arena results, free.{" "}
+        <b>Without a plan:</b> live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, the Today page, the Bot Arena results and Chart school basics (candle patterns, support and resistance), free.{" "}
         <b>The {b.trial_days}-day trial</b> {b.accounts
           ? "needs no wallet and no payment: create a free account and start it with one tap, once per account."
           : "needs no wallet, no payment, no email and no account: one tap starts it, once per browser and network."}

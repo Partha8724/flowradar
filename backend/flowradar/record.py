@@ -143,7 +143,7 @@ class SignalRecord:
             self.pending.pop(0)
 
     def verify(self) -> bool:
-        prev = GENESIS if not self.rows else self.rows[0]["prev_hash"]
+        prev = GENESIS  # the chain must start at the genesis hash, or rows cut from the front would go unnoticed
         for r in self.rows:
             if r["prev_hash"] != prev or chain_hash(prev, r) != r["hash"]:
                 return False

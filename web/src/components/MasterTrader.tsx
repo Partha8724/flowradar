@@ -33,6 +33,9 @@ export default function MasterTraderPanel({ following, onFollow }: { following?:
             <summary>How it decides</summary>
             <p className="muted"><b>Hold</b> means strong agreement with the trend: full size, big target, the stop moves to break-even, held up to 2 hours.
             {" "}<b>Quick</b> means normal agreement or against the trend: half size, small target, out within 10 minutes.</p>
+            <p className="muted">Results are counted like real orders: a target fills at the target price, never better; stops pay slippage;
+            fees come off every trade. On a coin where its last 20 results lose money after fees, the master only practice-trades until they recover.
+            {(row?.skipping?.length ?? 0) > 0 && <> Skipping now: <b>{row!.skipping!.map((x: string) => x.replace(/USDT$/, "")).join(", ")}</b>.</>}</p>
           </details>
         </div>
         {following === "master"

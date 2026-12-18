@@ -3,6 +3,8 @@
 Fills come from the key connected in this browser (demo or real): every futures fill of the last days, and spot
 fills for the coins you hold plus the biggest coins. Fills are grouped into round trips per coin: a trip opens
 when the position leaves zero and closes when it is back at zero (a flip closes one trip and opens the next).
+In hedge mode the long and the short side of a coin are kept apart. A position already open when the window starts
+(read from the account) is not a trip: fills that close it are skipped, because its entry price is unknown.
 Profit uses the average entry price of the trip, minus the fees Binance charged. Nothing here is estimated.
 
 Flags (each says what happened, not what you should do):
@@ -45,28 +47,78 @@ def fee_usd(f: dict, prices: dict[str, float]) -> float:
 def _closes_older(f: dict, market: str) -> bool:
     """A fill that closes a position opened before the window we can read (skipped, its entry is unknown)."""
     if market == "spot":
-        return not (bool(f["isBuyer"]) if "isBuyer" in f else str(f.get("side", "")).upper() == "BUY")
+        return not is_buy(f)
     return abs(float(f.get("realizedPnl") or 0)) > 0
 
 
-def build_trips(fills: list[dict], prices: dict[str, float] | None = None, market: str = "futures") -> list[dict]:
-    """fills: Binance fills (symbol, isBuyer or side, price, qty, commission, commissionAsset, time), any order."""
+def is_buy(f: dict) -> bool:
+    if "isBuyer" in f:
+        return bool(f["isBuyer"])
+    if "buyer" in f:
+        return bool(f["buyer"])
+    return str(f.get("side", "")).upper() == "BUY"
+
+
+def pos_key(f: dict) -> str:
+    """The position a fill belongs to: the coin, or the coin and side in futures hedge mode."""
+    ps = str(f.get("positionSide") or "").upper()
+    return f"{f['symbol']}|{ps}" if ps in ("LONG", "SHORT") else f["symbol"]
+
+
+def start_positions(fills: list[dict], now_pos: dict[str, float], market: str = "futures") -> dict[str, float]:
+    """Each position when the window started: what it is now minus what the fills in the window changed.
+    now_pos: signed amount now per pos_key (spot: coins held per symbol). A spot fee paid in the coin itself
+    also lowers what you hold."""
+    change: dict[str, float] = {}
+    for f in fills:
+        k = pos_key(f)
+        q = float(f["qty"]) * (1 if is_buy(f) else -1)
+        if market == "spot" and str(f.get("commissionAsset") or "").upper() == f["symbol"].removesuffix("USDT"):
+            q -= float(f.get("commission") or 0)
+        change[k] = change.get(k, 0.0) + q
+    out = {}
+    for k in set(change) | set(now_pos):
+        v = float(now_pos.get(k, 0.0)) - change.get(k, 0.0)
+        if market == "spot" or k.endswith("|LONG"):
+            v = max(0.0, v)  # holdings can't go below zero; deposits or transfers can make the sum look like it
+        elif k.endswith("|SHORT"):
+            v = min(0.0, v)
+        out[k] = 0.0 if abs(v) <= EPS * max(1.0, abs(float(now_pos.get(k, 0.0)))) else v
+    return out
+
+
+def build_trips(fills: list[dict], prices: dict[str, float] | None = None, market: str = "futures",
+                start: dict[str, float] | None = None) -> list[dict]:
+    """fills: Binance fills (symbol, isBuyer or side, price, qty, commission, commissionAsset, time), any order.
+    start: the signed position per pos_key when the window started, if known (see start_positions)."""
     prices = prices or {}
     trips: list[dict] = []
-    by_sym: dict[str, list[dict]] = {}
+    by_key: dict[str, list[dict]] = {}
     for f in fills:
-        by_sym.setdefault(f["symbol"], []).append(f)
-    for sym, fs in by_sym.items():
+        by_key.setdefault(pos_key(f), []).append(f)
+    for key, fs in by_key.items():
+        sym = fs[0]["symbol"]
         fs.sort(key=lambda f: (int(f["time"]), int(f.get("id") or 0)))
-        while fs and _closes_older(fs[0], market):
-            fs = fs[1:]
+        if start is None:  # unknown: skip leading fills that look like they close an older position
+            while fs and _closes_older(fs[0], market):
+                fs = fs[1:]
+        pre = float((start or {}).get(key, 0.0))  # the part of the position opened before the window
         pos = 0.0
         cur: dict | None = None
         for f in fs:
-            buy = bool(f["isBuyer"]) if "isBuyer" in f else str(f.get("side", "")).upper() == "BUY"
+            buy = is_buy(f)
             px, qty, t = float(f["price"]), float(f["qty"]), int(f["time"])
             fee = fee_usd(f, prices)
             signed = qty if buy else -qty
+            if abs(pre) > EPS and cur is None:
+                if signed * pre < 0:  # closes some of the older position: no known entry, so no trip
+                    q = min(abs(signed), abs(pre))
+                    fee *= 1 - q / abs(signed)
+                    pre += q if pre < 0 else -q
+                    signed += q if signed < 0 else -q
+                else:  # adds to the older position: still part of it
+                    pre += signed
+                    signed = 0.0
             while abs(signed) > EPS:
                 if cur is None:
                     if market == "spot" and signed < 0:
@@ -159,8 +211,9 @@ def summary(trips: list[dict]) -> dict:
     }
 
 
-def journal(fills: list[dict], prices: dict[str, float] | None = None, market: str = "futures") -> dict:
-    trips = flag(build_trips(fills, prices, market))
+def journal(fills: list[dict], prices: dict[str, float] | None = None, market: str = "futures",
+            start: dict[str, float] | None = None) -> dict:
+    trips = flag(build_trips(fills, prices, market, start))
     out = [{**{k: t[k] for k in ("symbol", "side", "opened", "closed", "fills", "flags")},
             "entry": round(t["avg"], 8), "exit": t.get("exit"), "max_usd": round(t["max_usd"], 2),
             "gross": t["gross"], "fees": t["fees"], "net": t["net"]} for t in reversed(trips)]

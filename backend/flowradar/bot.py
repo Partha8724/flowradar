@@ -191,6 +191,18 @@ def build_features(f: SymbolFlow, book: tuple[list, list] | None, pos: dict | No
 
 
 # ---------------------------------------------------------------- model
+
+def _avg_fill(order: dict, last: float) -> float:
+    """Average fill price of a Binance order answer, or 0 when it is missing or clearly wrong (more than 5% from the market)."""
+    try:
+        qty = float(order.get("executedQty") or 0)
+        avg = float(order.get("avgPrice") or 0) or (float(order.get("cummulativeQuoteQty") or 0) / qty if qty else 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    if avg <= 0 or (last > 0 and abs(avg / last - 1) > 0.05):
+        return 0.0
+    return avg
+
 class OnlineModel:
     """Logistic regression trained one sample at a time, with running feature scaling."""
 
@@ -905,9 +917,12 @@ class Runner:
             self._error(sym, f"close ({m}): amount {pos.qty} is below Binance's smallest step - left as dust in the account")
         try:
             if qty > 0:
-                await self.trader.place({"market": m, "symbol": sym, "type": "MARKET",
-                                         "side": "SELL" if pos.side == "LONG" else "BUY", "qty": qty,
-                                         "reduce_only": m == "futures"})
+                res = await self.trader.place({"market": m, "symbol": sym, "type": "MARKET",
+                                               "side": "SELL" if pos.side == "LONG" else "BUY", "qty": qty,
+                                               "reduce_only": m == "futures"})
+                fill = _avg_fill((res or {}).get("order") or {}, px)
+                if fill:
+                    px = fill  # the price Binance really filled, not the last price on screen
         except TradeError as e:
             msg = str(e)
             if not ("ReduceOnly" in msg or "-2022" in msg or "position" in msg.lower() or "insufficient balance" in msg.lower()):
