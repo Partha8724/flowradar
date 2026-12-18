@@ -1,4 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
+import { startFollowing } from "./topTraders";
+import { onTraderMove } from "./alerts";
 import { useLive } from "./store";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { RadarMark } from "./components/Brand";
@@ -270,6 +272,7 @@ function NotFound() {
 
 export default function App() {
   const hash = useHash();
+  useEffect(() => startFollowing(onTraderMove), []); // alerts for followed top traders, on every page
   const billing = useBilling();
   const auth = useLive((s) => s.auth);
   const parts = hash.replace(/^#\/?/, "").split("/");

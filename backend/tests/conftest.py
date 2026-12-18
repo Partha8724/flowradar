@@ -3,3 +3,4 @@ import os
 
 os.environ.setdefault("ONCHAIN_ENABLED", "0")
 os.environ.setdefault("BIG_TRADERS_ENABLED", "0")  # tests never ask the real Binance for top-trader ratios
+os.environ.setdefault("TOP_TRADERS_ENABLED", "0")  # nor the real Hyperliquid for top traders

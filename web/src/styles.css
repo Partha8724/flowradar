@@ -1487,3 +1487,33 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 @media (prefers-reduced-motion: reduce) {
   .livebadge.on i, .mfticker li { animation: none; }
 }
+
+/* ---------- top traders to follow (Hyperliquid) ---------- */
+.toptraders { display: grid; gap: 14px; }
+.toptraders h3 { margin: 0 0 2px; }
+.toptraders h4 { margin: 14px 0 6px; font-size: 13px; }
+.row.gap { gap: 8px; align-items: center; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.linklike { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.linklike:hover b, .linklike:hover { text-decoration: underline; }
+.copybtn, .followbtn { width: auto; padding: 5px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
+.copybtn.on { background: var(--up-soft); color: var(--up); }
+.followbtn.on { background: var(--up-soft); color: var(--up); border-color: transparent; }
+.followbtn.small { padding: 3px 8px; }
+.followwrap { display: inline-flex; flex-direction: column; gap: 4px; }
+.statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 8px 0 4px; }
+.statgrid > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.statgrid b { font-size: 18px; }
+.tradertable tr.sel td { background: var(--surface-2); }
+.tradertable td, .traderpos td { vertical-align: top; }
+.closedlist { display: flex; flex-wrap: wrap; gap: 6px; }
+.closedlist .chip { font-size: 12px; }
+.filllist { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 3px; }
+.movefeed { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.followstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 4px; }
+@media (max-width: 640px) {
+  .statgrid { grid-template-columns: 1fr 1fr; }
+  .statgrid b { font-size: 15px; }
+}
+.closedlist .chip, .followstrip .chip { padding: 3px 9px; width: auto; }
+.tradertable button, .tradercard button, .toptraders form button { width: auto; }

@@ -89,6 +89,46 @@ async def fake():
         return web.json_response(out)
     for path in ("/futures/data/topLongShortPositionRatio", "/futures/data/topLongShortAccountRatio", "/futures/data/globalLongShortAccountRatio"):
         app.router.add_get(path, ratio)
+    # FAKE Hyperliquid: leaderboard + accounts whose positions change at random (shape of Hyperliquid's answers)
+    HL = {f"0x{i:040x}": {} for i in range(1, 41)}
+    def hl_tick():
+        for a, ps in HL.items():
+            if random.random() < 0.15:
+                coin = random.choice(["BTC", "ETH", "SOL", "XRP", "kPEPE", "DOGE"])
+                ps[coin] = 0 if coin in ps and random.random() < 0.4 else ps.get(coin, 0) + random.choice([-1, 1]) * random.uniform(0.5, 3)
+                if not ps[coin]: del ps[coin]
+    async def hl_board(r):
+        rows = []
+        for i, a in enumerate(HL):
+            m = 2_000_000 / (i + 1); rnd = random.Random(i)
+            rows.append({"ethAddress": a, "accountValue": str(rnd.uniform(3e5, 2e7)), "displayName": f"Fake trader {i + 1}" if i % 3 == 0 else None, "prize": 0,
+                         "windowPerformances": [["day", {"pnl": str(m / 30), "roi": "0.004", "vlm": "1e6"}], ["week", {"pnl": str(m / 4), "roi": "0.03", "vlm": "5e6"}],
+                                                ["month", {"pnl": str(m), "roi": str(0.1 + rnd.random()), "vlm": "2e7"}], ["allTime", {"pnl": str(m * 6), "roi": "2.1", "vlm": "9e8"}]]})
+        return web.json_response({"leaderboardRows": rows})
+    MID = {"BTC": 97000.0, "ETH": 3500.0, "SOL": 210.0, "XRP": 2.4, "kPEPE": 0.02, "DOGE": 0.4}
+    async def hl_info(r):
+        d = await r.json(); t = d["type"]; a = d.get("user", ""); ps = HL.get(a, {})
+        if t == "clearinghouseState":
+            hl_tick()
+            return web.json_response({"assetPositions": [{"type": "oneWay", "position": {"coin": c, "szi": str(sz * 10 / MID[c] * 1000 if c != "BTC" else sz), "entryPx": str(MID[c] * 0.99),
+                "positionValue": str(abs(sz * 10 / MID[c] * 1000 if c != "BTC" else sz) * MID[c]), "unrealizedPnl": "1234.5", "returnOnEquity": "0.08", "liquidationPx": str(MID[c] * (0.8 if sz > 0 else 1.2)),
+                "leverage": {"type": "cross", "value": 10}, "marginUsed": "1000"}} for c, sz in ps.items()], "marginSummary": {"accountValue": "2500000"}, "time": 1})
+        if t == "frontendOpenOrders":
+            return web.json_response([{"coin": c, "isTrigger": True, "reduceOnly": True, "triggerPx": str(MID[c] * (0.95 if sz > 0 else 1.05)), "orderType": "Stop Market"} for c, sz in ps.items()])
+        if t == "userFills":
+            now = int(time.time() * 1000); out = []
+            for k in range(40):
+                c = ["BTC", "ETH", "SOL"][k % 3]; closing = k % 2 == 0
+                out.append({"coin": c, "px": str(MID[c]), "sz": "1", "side": "A" if closing else "B", "time": now - k * 3_600_000, "startPosition": "1" if closing else "0",
+                            "dir": "Close Long" if closing else "Open Long", "closedPnl": str(random.choice([1, -1]) * 500) if closing else "0", "fee": "2"})
+            return web.json_response(out)
+        if t == "portfolio":
+            now = int(time.time() * 1000)
+            return web.json_response([["month", {"accountValueHistory": [[now - i * 86_400_000, str(2e6 + i * 1e4)] for i in range(30, -1, -1)],
+                                                 "pnlHistory": [[now - i * 86_400_000, str(math.sin(i / 4) * 1e5 + (30 - i) * 2e4)] for i in range(30, -1, -1)]}]])
+        return web.json_response({})
+    app.router.add_get("/hl/leaderboard", hl_board)
+    app.router.add_post("/hl/info", hl_info)
     for p in ("/stream", "/public/stream", "/market/stream"):
         app.router.add_get(p, ws)
     rn = web.AppRunner(app); await rn.setup(); await web.TCPSite(rn, "127.0.0.1", 9911).start()
@@ -100,7 +140,7 @@ async def main():
     cfg.spot_rest = cfg.futures_rest = b; cfg.spot_ws = wsb
     cfg.futures_ws_public = wsb + "/public"; cfg.futures_ws_market = wsb + "/market"
     cfg.web_dist = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "web" / "dist"); cfg.whale_min_usd = 50_000; cfg.whale_max_usd = 100_000
-    cfg.focus_spot = ["BTCUSDT"]; cfg.big_traders_enabled = True; cfg.app_password = "owner-password-123"; cfg.public_view = True; cfg.payments_enabled = True; cfg.license_secret = "x"*32; cfg.usdt_trc20_address = "TRQhbd2HEz1JBSDq8Lj7h62EvdNoZTwhzn"; cfg.bot_data_dir = __import__("tempfile").mkdtemp(prefix="fr-fake-") + "/bot"
+    cfg.focus_spot = ["BTCUSDT"]; cfg.big_traders_enabled = True; cfg.top_traders_enabled = True; cfg.hl_info_url = b + "/hl/info"; cfg.hl_board_url = b + "/hl/leaderboard"; cfg.app_password = "owner-password-123"; cfg.public_view = True; cfg.payments_enabled = True; cfg.license_secret = "x"*32; cfg.usdt_trc20_address = "TRQhbd2HEz1JBSDq8Lj7h62EvdNoZTwhzn"; cfg.bot_data_dir = __import__("tempfile").mkdtemp(prefix="fr-fake-") + "/bot"
     for k in ("trading_enabled",):
         if hasattr(cfg, k): setattr(cfg, k, False)
     app = build_app(cfg); rn = web.AppRunner(app); await rn.setup(); await web.TCPSite(rn, "127.0.0.1", 8090).start()

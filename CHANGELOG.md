@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-18: top traders to follow
+
+- **Top traders to follow** (`#/whales/traders`): the most profitable accounts worth $250K+ on Hyperliquid, where
+  every account is public. List from Hyperliquid's leaderboard (every 15 min); each trader's card shows account value,
+  profit and return over 7 days, 30 days and all time, win rate from their real fills (a trade counts when the position
+  goes back to zero, fees included), worst drop in 30 days (trading profit only), open positions with entry, leverage,
+  stop / take-profit orders and liquidation price, latest closed trades and fills (`hltraders.py`).
+- **Follow and alerts:** positions of the top 25 and of every followed trader are read every 20 seconds; each change
+  (opened, added, cut, closed, flipped) is an in-app alert with sound / desktop notification for the traders you follow.
+- **Copy** puts a position's details (side, coin, entry, leverage, stop, take profit, liquidation, trader) on the
+  clipboard, with links to the coin on Binance and Hyperliquid. Users place the trade themselves; nothing trades by itself.
+- Free: full cards for the top 5 and following 1 trader. Pro: every card and any address. Alerts plan: follow 20.
+- `/api/traders`, `/api/traders/{address}`, `/api/traders/moves`; `TOP_TRADERS_ENABLED`, `HL_INFO_URL`, `HL_BOARD_URL`.
+  `tools/hl_live_check.py` reads the real Hyperliquid data through the same code.
+
 ## 2026-12-18: big traders and live big-money flow
 
 - **Big traders board** (`#/whales/bigtraders`): for each coin, Binance USD-M futures top traders' long share by
