@@ -11,6 +11,17 @@ const mb = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`;
 /** What changed in the app itself (the live screens inside it update with the website, without a new download). */
 const WHATS_NEW: { version: string; items: string[] }[] = [
   {
+    version: "1.2",
+    items: [
+      "Chart school: live candles with every pattern, support, resistance, demand & supply zone and gap named and explained",
+      "Liquidity finder: a heatmap of where stop orders and liquidations probably wait",
+      "High-liquidity zones on every coin's money heatmap",
+      "More honest bot results: targets fill at the target price, stops pay slippage",
+      "Strategy pages show average win and loss, and the last 2 years on their own",
+      "A premium look on every screen, and less memory use so the server stays up",
+    ],
+  },
+  {
     version: "1.1",
     items: [
       "New FlowRadar logo, app icon and launch screen",

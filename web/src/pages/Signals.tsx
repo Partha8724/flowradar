@@ -4,6 +4,7 @@ import { apiGet } from "../api";
 import CoinIcon from "../components/CoinIcon";
 import SizeCalc from "../components/SizeCalc";
 import Star from "../components/Star";
+import TestRules from "../components/TestRules";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
 
@@ -92,6 +93,8 @@ export default function Signals() {
 
       <p className="small">Every signal shown here is written down the moment it appears, with its result after fees: <a href="#/signals/record">see the full public record</a>. Signals are data, not financial advice.</p>
 
+      <p className="small"><b>An honest note.</b> We tested about 245,000 trading rules built on “big money” data and checked each one on months it had never seen. Most lost money after fees, and none was proven to beat chance. No signal here is a sure thing: use a stop, size each trade so a loss costs at most 1% of your account (the size calculator on each card does this), and judge a setup by its public record, not by one win.</p>
+
       <p className="small muted">Prefer it automatic? The <a href="#/bot">AI bots</a> trade on their own (demo money first). Signals here are for you to decide: nothing trades by itself.</p>
 
       {d && (
@@ -109,6 +112,8 @@ export default function Signals() {
           <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Average per trade is in R: 1R is the distance from entry to the stop, so +0.20R means a trade made a fifth of what it risked, on average, after 0.1% fee and 0.05% slippage on entry and exit. A setup with a low win rate can still lose money even when its targets are bigger than its stops. Measured on the last ~3 weeks of hourly candles of every top coin.{d.source && d.source !== "Binance" ? " Binance is not reachable from this server right now, so history comes from a backup exchange: for hours the server did not measure itself, the buyers-versus-sellers check is skipped." : ""}</p>
         </>
       )}
+
+      <TestRules />
 
       <h2 className="sectionh">Big movers for spot</h2>
       {m?.error && <p className="small warnline">{m.error}</p>}

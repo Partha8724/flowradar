@@ -7,6 +7,7 @@ and m == False means an aggressive market BUY.
 from __future__ import annotations
 
 import time
+from array import array
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -32,6 +33,24 @@ class Bucket:
     open: float = 0.0  # first / highest / lowest trade price in this second
     high: float = 0.0
     low: float = 0.0
+
+
+_ALL = ("sec", "buy_q", "sell_q", "buy_b", "sell_b", "trades", "whale_buys", "whale_sells", "whale_buy_q", "whale_sell_q",
+        "close", "cvd", "open", "high", "low")
+_INTS = {"sec", "trades", "whale_buys", "whale_sells"}
+
+
+class FrozenBucket(array):
+    """A finished second, packed into one block of numbers. Reads like a Bucket (b.buy_q, b.sec ...) but takes about a
+    fifth of the memory: an hour of seconds for 200 coins would not fit a small server as separate objects."""
+    __slots__ = ()
+
+    def __new__(cls, b: "Bucket") -> "FrozenBucket":
+        return super().__new__(cls, "d", [float(getattr(b, f)) for f in _ALL])
+
+
+for _i, _f in enumerate(_ALL):
+    setattr(FrozenBucket, _f, property((lambda i: lambda self: int(self[i]))(_i) if _f in _INTS else (lambda i: lambda self: self[i])(_i)))
 
 
 _FIELDS = ("buy_q", "sell_q", "buy_b", "sell_b", "trades", "whale_buys", "whale_sells", "whale_buy_q", "whale_sell_q")
@@ -76,7 +95,7 @@ class SymbolFlow:
         self.recent_trades: deque[tuple] = deque(maxlen=400)  # (time_ms, price, qty, is_buy, usd, trade_id)
         # Binance aggregate-trade ids already counted. The same trade can arrive twice when two stream
         # connections overlap (a reconnect or a coin-list change): counting it again would double the volume.
-        self._seen_ids: deque[int] = deque(maxlen=4000)
+        self._seen_ids: deque[int] = deque(maxlen=1500)
         self._seen_set: set[int] = set()
         self._next_id = 0  # ids for trades that come without an exchange id (tests, other sources)
 
@@ -100,8 +119,8 @@ class SymbolFlow:
             return 0
         added = 0
         for m in reversed(rows):  # newest first, each pushed to the front so the buckets stay in time order
-            b = Bucket(sec=int(m["sec"]), buy_q=m["buy_q"], sell_q=m["sell_q"], buy_b=m["buy_b"], sell_b=m["sell_b"],
-                       trades=int(m["trades"]), close=m["c"], open=m["o"], high=m["h"], low=m["l"])
+            b = FrozenBucket(Bucket(sec=int(m["sec"]), buy_q=m["buy_q"], sell_q=m["sell_q"], buy_b=m["buy_b"], sell_b=m["sell_b"],
+                                    trades=int(m["trades"]), close=m["c"], open=m["o"], high=m["h"], low=m["l"]))
             for w in self.windows.values():
                 if b.sec > now - w.seconds:
                     w.buckets.appendleft(b)
@@ -151,6 +170,13 @@ class SymbolFlow:
         if cur is not None and sec < cur.sec:
             return cur  # late event: count it in the current second, keeps buckets ordered
         if cur is None or cur.sec != sec:
+            if cur is not None:  # the previous second is finished: pack it to save memory
+                fb = FrozenBucket(cur)
+                if self.history and self.history[-1] is cur:
+                    self.history[-1] = fb
+                for w in self.windows.values():
+                    if w.buckets and w.buckets[-1] is cur:
+                        w.buckets[-1] = fb
             cur = Bucket(sec=sec, close=self.last_price, cvd=self.cvd)
             self.current = cur
             self.history.append(cur)

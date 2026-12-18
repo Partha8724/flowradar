@@ -5,7 +5,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
-from flowradar.derivs import DerivsDesk, ladder, parse_okx_liqs
+from flowradar.derivs import DerivsDesk, OkxLiqFeed, ladder, parse_okx_liqs
 from flowradar.journal import build_trips, flag, journal, summary
 from flowradar.note import build_note, usd
 
@@ -59,9 +59,6 @@ async def _fake_exchanges(binance_status=451):
             return web.json_response({"data": rows})
         if path.endswith("/instruments"):
             return web.json_response({"data": [{"ctVal": "0.01"}]})
-        if path.endswith("/liquidation-orders"):
-            now = int(time.time() * 1000)
-            return web.json_response({"data": [{"details": [{"bkPx": "100000", "sz": "100", "ts": str(now - 1000), "posSide": "long"}]}]})
         return web.json_response({}, status=404)
 
     app = web.Application()
@@ -80,7 +77,11 @@ async def test_falls_back_to_okx_when_binance_refuses_and_caches():
     runner, base, hits = await _fake_exchanges()
     try:
         async with aiohttp.ClientSession() as s:
-            desk = DerivsDesk(s, binance=base, okx=base)
+            feed = OkxLiqFeed(s)  # stands in for OKX's liquidation WebSocket
+            now = int(time.time() * 1000)
+            feed.since = now - 60_000
+            feed.add({"data": [{"instId": "BTC-USDT-SWAP", "details": [{"bkPx": "100000", "sz": "100", "ts": str(now - 1000), "posSide": "long"}]}]}, now)
+            desk = DerivsDesk(s, binance=base, okx=base, liq_feed=feed)
             d = await desk.get("BTCUSDT")
             assert d["source"] == "OKX" and "error" not in d
             assert d["funding"] == 0.0001 and d["oi_usd"] == 5_000_000_000
@@ -193,7 +194,7 @@ def test_note_from_real_inputs_only():
     board = [{"symbol": "ETHUSDT", "base": "ETH", "top_pos_long": 61.2, "chg_24h": 4.5, "all_long": 55.0},
              {"symbol": "BTCUSDT", "base": "BTC", "top_pos_long": 50.0, "chg_24h": 0.2}]
     derivs = {"BTCUSDT": {"source": "OKX", "funding": 0.0001, "oi_usd": 5e9, "oi_chg_24h": -0.021,
-                          "liquidations": {"count": 3, "long_24h": 1.5e6, "short_24h": 2e5, "oldest": NOW - 7_200_000}},
+                          "liquidations": {"count": 3, "long_24h": 1.5e6, "short_24h": 2e5, "from": NOW - 7_200_000}},
               "ETHUSDT": {"error": "not reachable"}}
     n = build_note(whales, board, derivs, NOW, started=NOW - 10 * 86_400_000)
     text = " ".join(n["lines"])
