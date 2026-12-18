@@ -273,6 +273,8 @@ class FlowRadar:
                 await self.backup.save()
         for c in self.collectors.values():
             await c.stop()
+        if getattr(self, "users", None):
+            await self.users.drain()  # code emails still being sent need the session
         await self.session.close()
 
     # ---------- loops ----------

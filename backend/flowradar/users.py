@@ -152,6 +152,11 @@ class Users:
         self._jobs.add(t)
         t.add_done_callback(self._jobs.discard)
 
+    async def drain(self, timeout: float = 15) -> None:
+        """Wait for code emails still being sent, so a restart doesn't cut them off."""
+        if self._jobs:
+            await asyncio.wait(list(self._jobs), timeout=timeout)
+
     async def _send_code(self, email: str, purpose: str, ip: str, reserved: bool = False) -> None:
         if not reserved:
             self._reserve_send(email, ip)
@@ -222,7 +227,10 @@ class Users:
         await self._q("DELETE FROM users WHERE verified = 0 AND created < ?", (now - 7 * 86400,))  # old unconfirmed sign-ups
         u = await self._user_by_email(email)
         if u and u["verified"]:
-            return  # same answer as a new sign-up, so nobody can test which emails have accounts
+            # One write here too, like a new sign-up, so the answer takes the same time and nobody can
+            # test which emails have accounts. It changes nothing.
+            await self._q("UPDATE users SET created = created WHERE id = ?", (u["id"],))
+            return
         if u:
             await self._q("UPDATE users SET pw = ? WHERE id = ?", (h, u["id"]))
         else:
