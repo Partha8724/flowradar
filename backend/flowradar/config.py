@@ -194,6 +194,10 @@ class Settings:
     bsc_lookback_blocks: int = field(default_factory=lambda: _env_int("BSC_LOOKBACK_BLOCKS", 3000))
     trial_days: float = field(default_factory=lambda: _env_float("TRIAL_DAYS", 3))
     free_coins: list[str] = field(default_factory=lambda: _env_list("FREE_COINS", "BTCUSDT,ETHUSDT"))
+    # --- customer accounts: email + password, codes sent by email (needs DATABASE_URL on Render) ---
+    accounts_enabled: bool = field(default_factory=lambda: _env("ACCOUNTS_ENABLED", "0") == "1")
+    resend_api_key: str = field(default_factory=lambda: _env("RESEND_API_KEY", ""))  # https://resend.com, sending access only
+    mail_from: str = field(default_factory=lambda: _env("MAIL_FROM", ""))  # e.g. FlowRadar <login@flowradar.dpdns.org>
     plans_json: str = field(default_factory=lambda: _env("PLANS", ""))  # optional, e.g. {"pro":{"price":7.99}}
 
     trade_symbols: list[str] = field(default_factory=lambda: _env_list("TRADE_SYMBOLS", ""))  # empty = any tracked coin

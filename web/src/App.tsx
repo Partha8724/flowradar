@@ -9,6 +9,7 @@ import Login from "./pages/Login";
 const Coin = lazy(() => import("./pages/Coin"));
 const Whales = lazy(() => import("./pages/Whales"));
 const Metals = lazy(() => import("./pages/Metals"));
+const SignIn = lazy(() => import("./pages/SignIn"));
 const Today = lazy(() => import("./pages/Today"));
 const Account = lazy(() => import("./pages/Account"));
 const BotPage = lazy(() => import("./pages/Bot"));
@@ -152,6 +153,14 @@ function ProblemBanner() {
       <div className="small">It retries every 30 seconds. Check <a href="/api/health" target="_blank" rel="noreferrer">/api/health</a> for details.</div>
     </div>
   );
+}
+
+/** "Sign in" for visitors, their email for signed-in customers (only when accounts are switched on). */
+function UserButton() {
+  const billing = useBilling();
+  if (!billing?.accounts) return null;
+  const u = billing.user;
+  return <a className="small linkbtn" href={u ? "#/me" : "#/signin"}>{u ? u.email.split("@")[0] : "Sign in"}</a>;
 }
 
 function LogoutButton() {
@@ -300,6 +309,9 @@ export default function App() {
   } else if (parts[0] === "account") {
     page = <Account />;
     active = "account";
+  } else if (parts[0].startsWith("signin") || parts[0] === "me") {
+    page = <SignIn />;
+    active = "";
   } else if (parts[0] === "today") {
     page = <Today />;
     active = "today";
@@ -337,6 +349,7 @@ export default function App() {
         </nav>
         <div className="right">
           <a className={`helpbtn ${parts[0] === "help" || parts[0] === "support" ? "on" : ""}`} href="#/help" aria-label="Help, 24/7"><Icon name="help" size={16} /><span>Help</span></a>
+          <UserButton />
           <PlanBadge />
           <AlertBell />
           <StatusDot />

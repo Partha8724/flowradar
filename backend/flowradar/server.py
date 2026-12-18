@@ -29,6 +29,7 @@ from .backup import from_env as backup_from_env
 from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
 from .accounts import AccountStore
+from .users import UserError, Users
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
@@ -173,6 +174,12 @@ class FlowRadar:
         if self.payments.enabled:
             log.warning("Subscriptions ON: plans %s, %s-day trial, networks %s", list(self.payments.plans),
                         self.payments.trial_days, [n["key"] for n in self.payments.networks()])
+        # customer accounts: on Render's free plan only with an outside Postgres (its disk is wiped on restart)
+        self.users = Users(self.cfg.database_url, Path(self.cfg.bot_data_dir).parent / "flowradar.db", self.session,
+                           self.cfg.resend_api_key, self.cfg.mail_from,
+                           enabled=self.cfg.accounts_enabled and bool(self.cfg.database_url or not os.environ.get("RENDER")))
+        if self.cfg.accounts_enabled and not self.users.enabled:
+            log.error("ACCOUNTS_ENABLED=1 but accounts are off: set DATABASE_URL to a Postgres database")
         self.alerter.start()
         self.backup = backup_from_env(self.session, Path(self.cfg.bot_data_dir), self.cfg)
         await self.backup.restore()  # before the bot loads its files
@@ -945,21 +952,36 @@ class FlowRadar:
         return web.json_response({"error": "This is part of the paid plans.", "locked": True, "feature": feature}, status=402)
 
     async def billing_api(self, request: web.Request) -> web.Response:
-        return web.json_response({**self.payments.public_state(), "access": self._access(request).view(),
-                                  "trial_available": self.payments.trial_available(client_ip(request), request.headers.get("X-FR-License"))})
+        user = await self._user(request)
+        trial = self.payments.trial_available(client_ip(request), request.headers.get("X-FR-License"))
+        if user and user["trial_used"]:
+            trial = False
+        return web.json_response({**self.payments.public_state(), "access": self._access(request).view(), "trial_available": trial,
+                                  "accounts": self.users.enabled, "user": Users.public(user) if user else None})
 
     async def billing_trial(self, request: web.Request) -> web.Response:
         ip = client_ip(request)
+        user = await self._user(request)
+        if self.users.enabled:  # with accounts on: one trial per confirmed email
+            if not user:
+                return web.json_response({"ok": False, "signin": True, "error": "Create a free account or sign in to start your free trial."}, status=401)
+            if user["trial_used"]:
+                return web.json_response({"ok": False, "error": "This account has already used its free trial. Choose a plan to continue."}, status=400)
         try:
             lic, d = self.payments.start_trial(ip, request.headers.get("X-FR-License"))
         except ValueError as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)
+        if user:
+            await self.users.mark_trial(user)
+            await self.users.save_license(user, lic, d)
         return web.json_response({"ok": True, "license": lic, "until": d["exp"] * 1000})
 
     async def billing_invoice(self, request: web.Request) -> web.Response:
         b = await _json(request)
+        user = await self._user(request)
         try:
-            inv = self.payments.create_invoice(str(b.get("plan", "")), str(b.get("network", "")), request.headers.get("X-FR-License"))
+            inv = self.payments.create_invoice(str(b.get("plan", "")), str(b.get("network", "")), request.headers.get("X-FR-License"),
+                                               user_id=user["id"] if user else "")
         except ValueError as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)
         return web.json_response({"ok": True, **inv})
@@ -973,7 +995,84 @@ class FlowRadar:
         except Exception as e:  # blockchain API trouble - the customer just tries again
             log.warning("payment check failed: %s", e)
             return web.json_response({"ok": False, "paid": False, "retry": True, "error": f"Could not reach the blockchain right now ({e}). Trying again…"})
+        uid = res.pop("user", "")
+        if res.get("paid") and uid and self.users.enabled:  # paid while signed in: the plan goes on the account
+            try:
+                user = await self.users.get(uid)
+                ld = self.payments.signer.verify(res["license"], "lic")
+                if user and ld:
+                    await self.users.save_license(user, res["license"], ld, self.payments.access(user["license"]).exp)
+                    res["saved_to_account"] = True
+            except Exception as e:  # never lose a payment over this: the key is still returned to the browser
+                log.error("could not save paid license to account %s: %s", uid[:6], e)
         return web.json_response({"ok": True, **res})
+
+    # ---------- customer accounts ----------
+    async def _user(self, request: web.Request) -> dict | None:
+        if not self.users.enabled:
+            return None
+        try:
+            return await self.users.user_for(request.headers.get("X-FR-User"))
+        except Exception as e:  # database asleep or down: act as signed out, never break the page
+            log.warning("account lookup failed: %s", e)
+            return None
+
+    async def _signed_in(self, request: web.Request, token: str, user: dict) -> web.Response:
+        # a key already in this browser (bought before accounts existed) is linked automatically
+        lic = request.headers.get("X-FR-License")
+        ld = self.payments.signer.verify(lic, "lic")
+        if ld:
+            try:
+                await self.users.save_license(user, lic, ld, self.payments.access(user.get("license")).exp)
+            except UserError:
+                pass  # linked to another account: leave it alone
+        user = await self.users.get(user["id"]) or user
+        best = user.get("license") or ""
+        return web.json_response({"ok": True, "token": token, "user": Users.public(user), "license": best,
+                                  "access": self.payments.access(best).view()})
+
+    async def user_api(self, request: web.Request) -> web.Response:
+        action = request.match_info.get("action", "me")
+        if not self.users.enabled:
+            return web.json_response({"ok": False, "error": "Accounts are not switched on yet."}, status=503)
+        b = await _json(request) if request.method == "POST" else {}
+        ip = client_ip(request)
+        email, pw, code = str(b.get("email", "")), str(b.get("password", "")), str(b.get("code", ""))
+        try:
+            if action == "signup":
+                await self.users.sign_up(email, pw, ip)
+                return web.json_response({"ok": True, "next": "code"})
+            if action == "verify":
+                return await self._signed_in(request, *await self.users.verify(email, code, ip))
+            if action == "signin":
+                r = await self.users.sign_in(email, pw, ip)
+                return web.json_response({"ok": True, "next": "code"}) if r is None else await self._signed_in(request, *r)
+            if action == "forgot":
+                await self.users.forgot(email, ip)
+                return web.json_response({"ok": True, "next": "code"})
+            if action == "reset":
+                return await self._signed_in(request, *await self.users.reset(email, code, pw, ip))
+            token = request.headers.get("X-FR-User", "")
+            user = await self.users.user_for(token)
+            if not user:
+                return web.json_response({"ok": False, "error": "Please sign in."}, status=401)
+            if action == "me":
+                lic = user.get("license") or ""
+                return web.json_response({"ok": True, "user": Users.public(user), "license": lic, "access": self.payments.access(lic).view()})
+            if action == "signout":
+                await self.users.sign_out(token, everywhere=bool(b.get("everywhere")))
+                return web.json_response({"ok": True})
+            if action == "password":
+                await self.users.change_password(user, str(b.get("old", "")), str(b.get("new", "")), token)
+                return web.json_response({"ok": True})
+            if action == "link":
+                return await self._signed_in(request, token, user)
+            return web.json_response({"ok": False, "error": "Unknown action."}, status=404)
+        except UserError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        except Exception as e:
+            log.exception("account %s failed: %s", action, e)
+            return web.json_response({"ok": False, "error": "Something went wrong. Try again in a minute."}, status=500)
 
     # ---------- live signals ----------
     async def signals_api(self, request: web.Request) -> web.Response:
@@ -1392,7 +1491,7 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
         if origin:  # only our own sites may read API answers from a browser (others: the browser blocks it)
             resp.headers["Access-Control-Allow-Origin"] = origin
             resp.headers["Vary"] = "Origin"
-        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-FR-Account, X-FR-License"
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-FR-Account, X-FR-License, X-FR-User"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
         if isinstance(resp, web.Response) and resp.body is not None and len(resp.body) > 1024:
             resp.enable_compression()
@@ -1421,8 +1520,8 @@ async def require_login(request: web.Request, handler):  # type: ignore[no-untyp
             needs = False  # the visitor's own DEMO key (added on the website) - no password needed
         else:
             needs = True  # the server owner's keys from .env: password (if one is set)
-    elif fr.cfg.public_view:
-        needs = False  # public mode: anyone can view
+    elif fr.cfg.public_view or path.startswith("/api/user/"):
+        needs = False  # public mode: anyone can view (customer sign-in has its own checks)
     else:
         needs = (path.startswith("/api/") and path not in PUBLIC_API) or path == "/ws"
     if needs and request.method != "OPTIONS" and not fr.auth.check(_token(request)):
@@ -1536,6 +1635,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/arena", fr.arena_api)
     app.router.add_post("/api/accounts", fr.account_add)
     app.router.add_get("/api/terms", fr.terms_api)
+    app.router.add_get("/api/user/me", fr.user_api)
+    app.router.add_post("/api/user/{action}", fr.user_api)
     app.router.add_get("/api/billing", fr.billing_api)
     app.router.add_post("/api/billing/trial", fr.billing_trial)
     app.router.add_post("/api/billing/invoice", fr.billing_invoice)

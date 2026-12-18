@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiGet, apiPost, getLicense, getToken, setLicense } from "../api";
+import { ApiError, apiGet, apiPost, getLicense, getToken, setLicense } from "../api";
 import { apiUrl, useLive } from "../store";
 import { Icon } from "./Icon";
 import Login from "../pages/Login";
@@ -14,6 +14,8 @@ export interface Billing {
   features?: FeatureInfo[];
   /** the server's one answer to "can this visitor still start a free trial?" */
   trial_available?: boolean;
+  accounts?: boolean; // email accounts switched on (ACCOUNTS_ENABLED + database)
+  user?: { email: string; verified: boolean; trial_used: boolean } | null;
   access: { tier: string; features: string[]; exp: number; id: string };
 }
 
@@ -36,9 +38,11 @@ export function useBilling(): Billing | null {
     if (!cache) loadBilling();
     const on = () => loadBilling();
     window.addEventListener("fr-license", on);
+    window.addEventListener("fr-user", on); // signed in or out: reload who is signed in
     return () => {
       subs.delete(setB);
       window.removeEventListener("fr-license", on);
+      window.removeEventListener("fr-user", on);
     };
   }, []);
   return b;
@@ -110,9 +114,14 @@ export async function startTrial(): Promise<string | null> {
   try {
     const j = await apiPost<{ ok: boolean; license?: string; error?: string }>("/api/billing/trial", {});
     if (!j.ok || !j.license) return j.error ?? "Could not start the trial";
+    window.dispatchEvent(new Event("fr-user")); // the account now shows its trial as used
     setLicense(j.license);
     return null;
   } catch (e) {
+    if ((e as ApiError).status === 401) {
+      location.hash = "#/signin?next=trial"; // accounts are on: a free account comes first
+      return null;
+    }
     return String((e as Error).message);
   }
 }
@@ -199,7 +208,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
     if (!inv || done) return;
     const check = async () => {
       try {
-        const j = await apiPost<{ ok: boolean; paid?: boolean; license?: string; until?: number; error?: string; retry?: boolean }>("/api/billing/check", { invoice: inv.invoice });
+        const j = await apiPost<{ ok: boolean; paid?: boolean; license?: string; until?: number; error?: string; retry?: boolean; saved_to_account?: boolean }>("/api/billing/check", { invoice: inv.invoice });
         if (j.paid && j.license) {
           setLicense(j.license);
           setDone({ license: j.license, until: j.until ?? 0 });
