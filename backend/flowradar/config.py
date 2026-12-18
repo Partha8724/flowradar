@@ -108,6 +108,10 @@ class Settings:
     telegram_chat_id: str = field(default_factory=lambda: _env("TELEGRAM_CHAT_ID", ""))
     alert_whale_usd: float = field(default_factory=lambda: _env_float("ALERT_WHALE_USD", 1_000_000))
     alert_cooldown_sec: int = field(default_factory=lambda: _env_int("ALERT_COOLDOWN_SEC", 900))
+    # --- owner alerts when the site breaks (all optional, see monitor.py) ---
+    ops_telegram_chat_id: str = field(default_factory=lambda: _env("OPS_TELEGRAM_CHAT_ID", ""))
+    alert_webhook_url: str = field(default_factory=lambda: _env("ALERT_WEBHOOK_URL", ""))
+    ops_alert_email: str = field(default_factory=lambda: _env("OPS_ALERT_EMAIL", ""))
 
     # --- login (protects the whole site + trading) ---
     app_password: str = field(default_factory=lambda: _env("APP_PASSWORD", ""))

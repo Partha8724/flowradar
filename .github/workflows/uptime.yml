@@ -1,0 +1,69 @@
+name: Uptime check
+
+# Free uptime alert with no extra account: every 10 minutes GitHub opens the live site's deep health check.
+# If it fails twice, 60 seconds apart, this opens a GitHub issue labelled "site-down" (GitHub emails you about new issues
+# in your own repository). When the site is healthy again it comments and closes the issue.
+# Change the address in SITE below if the domain changes. GitHub can run scheduled jobs a few minutes late,
+# and pauses them in a repository with no commits for 60 days (one click on "Enable workflow" turns it back on).
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+env:
+  SITE: https://flowradar.dpdns.org
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Open the health check (two tries, 60 s apart)
+        id: probe
+        shell: bash
+        run: |
+          ok=0
+          for i in 1 2; do
+            # the time in the address skips any cached copy; the free server can take ~60 s to wake up
+            code=$(curl -s -o body.json -w '%{http_code}' --max-time 90 "$SITE/healthz/deep?t=$(date +%s)" || echo 000)
+            echo "try $i: HTTP $code $(head -c 300 body.json 2>/dev/null)"
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 60
+          done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "body=$(head -c 300 body.json 2>/dev/null | tr -d '\n\r`')" >> "$GITHUB_OUTPUT"
+
+      - name: Open or close the site-down issue
+        uses: actions/github-script@v7
+        env:
+          OK: ${{ steps.probe.outputs.ok }}
+          CODE: ${{ steps.probe.outputs.code }}
+          BODY: ${{ steps.probe.outputs.body }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const open = await github.rest.issues.listForRepo({ owner, repo, state: "open", labels: "site-down", per_page: 1 });
+            const issue = open.data[0];
+            const when = new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC";
+            if (process.env.OK === "1") {
+              if (issue) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `Back up at ${when}.` });
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed" });
+              }
+              return;
+            }
+            const detail = `HTTP ${process.env.CODE} from ${process.env.SITE}/healthz/deep at ${when}.\n\nAnswer: \`${process.env.BODY || "(none)"}\``;
+            if (!issue) {  // one issue (one email) per outage, not one every 10 minutes
+              await github.rest.issues.create({ owner, repo, title: "FlowRadar site is down or degraded", labels: ["site-down"],
+                body: `${detail}\n\n503 means the server runs but something inside stopped (the answer names it: data:spot = live prices stopped, universe = the coin list can't load). 000 or 5xx from Cloudflare means the server did not answer. Check the Render logs. This issue closes by itself when the site is healthy again.` });
+            }
+            core.warning(`site check failed: HTTP ${process.env.CODE}`);

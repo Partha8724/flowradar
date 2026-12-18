@@ -40,6 +40,31 @@ Want it awake 24/7? Create a free monitor at **https://cron-job.org** that opens
 Render → your **flowradar** service → **Environment** → edit a value → **Save, rebuild and deploy**.
 Useful ones: `TOP_N` (more coins = more CPU), `PUBLIC_VIEW` (`0` = password needed to view), `MAX_CLIENTS`.
 
+## Get told when the site breaks (free)
+
+FlowRadar checks itself every 30 seconds: live prices still arriving, the coin list loaded, Signals price
+history answering, and bursts of server or browser errors. A problem that lasts about a minute is sent to
+you once, and again when it's fixed. Set any of these in Render → **Environment** (all optional):
+
+| Setting | What to put |
+|---|---|
+| `OPS_TELEGRAM_CHAT_ID` | Your own chat id. Message your bot once, then open `https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getUpdates` and copy `chat.id`. Needs `TELEGRAM_BOT_TOKEN`. Don't use the public alerts channel. |
+| `ALERT_WEBHOOK_URL` | A Discord channel webhook (Channel settings → Integrations → Webhooks → New → Copy URL) or a Slack incoming webhook. |
+| `OPS_ALERT_EMAIL` | Your email. Uses the `BREVO_API_KEY` or `RESEND_API_KEY` the sign-in codes already use. |
+
+With none set, alerts still go to the Render log as lines starting with `ALERT`.
+
+These only work while the server runs. To hear about a site that is completely down too:
+
+* **GitHub (already set up):** the "Uptime check" workflow opens `/healthz/deep` every 10 minutes and opens
+  an issue labelled `site-down` when it fails twice in a row, then closes it when the site is back. GitHub
+  emails you about new issues if you watch the repository. To pause it: Actions → Uptime check → Disable.
+* **UptimeRobot or Better Stack (free account):** add an HTTP monitor for
+  `https://flowradar.dpdns.org/healthz/deep`, every 5 minutes, alert by email or the app.
+
+`/healthz/deep` answers 503 only when visitors would see no live prices or no coins. `/healthz` stays a plain
+"ok" for Render, so a Binance outage never makes Render restart the server.
+
 ## Gold/forex from MT5 with Render
 
 On your Windows PC, in `mt5_bridge\.env`:

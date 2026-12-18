@@ -274,7 +274,8 @@ class MarketCollector:
                 return
             is_buy = not d["m"]  # m = buyer is maker -> taker was the seller
             thr = self.whale_threshold(f)
-            if f.add_trade(int(d["T"]), price, qty, is_buy, thr):
+            tid = d.get("a")
+            if f.add_trade(int(d["T"]), price, qty, is_buy, thr, int(tid) if tid is not None else None):
                 self.on_whale({
                     "market": self.market, "symbol": sym, "side": "BUY" if is_buy else "SELL",
                     "price": price, "qty": qty, "usd": round(price * qty), "time": int(d["T"]),
@@ -406,6 +407,10 @@ class MarketCollector:
         else:
             out["book"] = None
         return out
+
+    def last_message_at(self) -> float:
+        """Unix time of the newest message on any of this market's trade/ticker streams (0 = none yet)."""
+        return max((c.last_message_at for c in self.clients), default=0.0)
 
     def stats(self) -> dict:
         return {
