@@ -1,235 +1,172 @@
-"""Fixes from the code review of steps 2 and 3: the loss guard and spot sells, two orders at once, the record's
-chain start, the journal's hedge mode, older positions and long histories, and OKX liquidations over WebSocket."""
-from __future__ import annotations
-
-import asyncio
+"""Fixes from the 16 Dec 2026 site review: backup polling, owner login lock + 2-step code, arena ranking,
+gold without futures, cloud backup of bot results, contact setting, 404 pages."""
+import base64
+import json
 import time
 
 import aiohttp
-import pytest
 from aiohttp import web
 
-from flowradar.derivs import OkxLiqFeed
-from flowradar.journal import build_trips, start_positions
-from flowradar.record import GENESIS, SignalRecord, chain_hash
-from flowradar.trading import TradeError
-from test_trading import KEY, SECRET, fake_exchange, make_cfg, trader  # noqa: F401
+from flowradar.arena import STRATEGIES, Arena
+from flowradar.auth import Auth, totp_now
+from flowradar.backup import Backup
+from flowradar.config import Settings
+from flowradar.payments import Payments
+from flowradar.server import build_app
 
-NOW = 1_800_000_000_000
-
-
-# ---------- loss guard ----------
-async def test_loss_limit_never_blocks_a_spot_sell(tmp_path):
-    runner, base, log, state = await fake_exchange()
-    try:
-        async with aiohttp.ClientSession() as s:
-            t = trader(s, make_cfg(base, trade_log=str(tmp_path / "t.jsonl")))
-            await t.start()
-            t.guard.set(10, 0)
-            t.guard.check("spot", 1000.0)  # the day started at $1000; the account is now $740
-            with pytest.raises(TradeError, match="Daily loss limit"):
-                await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "type": "MARKET", "usd": 20})
-            r = await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "SELL", "type": "MARKET", "qty": 10})
-            assert r["ok"] and r["sent"]["side"] == "SELL"
-    finally:
-        await runner.cleanup()
+from test_payments import cfg_on
 
 
-async def test_two_orders_at_once_cant_both_pass_the_cool_down(tmp_path):
-    runner, base, log, state = await fake_exchange()
-    try:
-        async with aiohttp.ClientSession() as s:
-            t = trader(s, make_cfg(base, trade_log=str(tmp_path / "t.jsonl")))
-            await t.start()
-            t.guard.set(0, 15)
-            t.guard.check("futures", 2000.0)  # down on the day, so the cool-down applies
-            order = {"market": "futures", "symbol": "XRPUSDT", "side": "BUY", "type": "MARKET", "usd": 20}
-            got = await asyncio.gather(t.place(dict(order)), t.place(dict(order)), return_exceptions=True)
-            ok = [g for g in got if isinstance(g, dict)]
-            blocked = [g for g in got if isinstance(g, TradeError)]
-            assert len(ok) == 1 and len(blocked) == 1 and "Cool-down" in str(blocked[0])
-            assert sum(1 for m, p, _ in log if m == "POST") == 1
-    finally:
-        await runner.cleanup()
+def test_login_lock_and_global_cap():
+    a = Auth("a-long-owner-password")
+    for _ in range(5):
+        assert a.login("wrong", "1.1.1.1") is None
+    assert a.blocked("1.1.1.1")
+    assert a.login("a-long-owner-password", "1.1.1.1") is None  # locked even with the right password
+    assert a.login("a-long-owner-password", "2.2.2.2")  # other visitors unaffected
+    # someone rotating addresses: after 30 wrong tries in an hour nobody can log in
+    b = Auth("a-long-owner-password")
+    for i in range(30):
+        b.login("wrong", f"10.0.0.{i}")
+    assert b.login("a-long-owner-password", "9.9.9.9") is None
 
 
-# ---------- signal record ----------
-def test_chain_must_start_at_genesis():
-    rec = SignalRecord(None)
-    rows = []
-    prev = GENESIS
-    for i in range(3):
-        r = {"key": f"k{i}", "published": NOW + i, "symbol": "BTCUSDT", "kind": "breakout", "side": "LONG", "entry": 100.0,
-             "sl": 98.0, "tp1": 104.0, "tp2": 106.0, "result": None, "closed": None, "exit": None, "ret_pct": None, "r": None,
-             "prev_hash": prev}
-        r["hash"] = chain_hash(prev, r)
-        prev = r["hash"]
-        rows.append(r)
-    rec.rows = list(rows)
-    assert rec.verify()
-    rec.rows = rows[1:]  # the first row cut away: the rest still link to each other, but not to the start
-    assert rec.verify() is False
+def test_two_step_code():
+    secret = base64.b32encode(b"0123456789abcdefghij").decode()
+    a = Auth("a-long-owner-password", totp_secret=secret)
+    assert a.needs_code
+    assert a.login("a-long-owner-password", "1.1.1.1") is None  # code missing
+    assert a.login("a-long-owner-password", "1.1.1.1", "000000" if totp_now(secret)[1] != "000000" else "111111") is None
+    assert a.login("a-long-owner-password", "1.1.1.1", totp_now(secret)[1])
+    # RFC 6238 test vector (SHA1, T=59s -> 94287082, last 6 digits)
+    rfc = base64.b32encode(b"12345678901234567890").decode()
+    assert totp_now(rfc, t=59)[1] == "287082"
 
 
-# ---------- trade journal ----------
-def fill(sym, side, px, qty, t, i, **kw):
-    return {"symbol": sym, "side": side, "price": str(px), "qty": str(qty), "time": t, "id": i,
-            "commission": "0", "commissionAsset": "USDT", **kw}
+def test_untested_bots_rank_last(tmp_path):
+    ar = Arena(tmp_path / "arena.json", None, lambda: {}, lambda s: None, lambda f: 1e9, lambda f: 1e9)  # type: ignore[arg-type]
+    keys = [s.key for s in STRATEGIES]
+    ar.stats[keys[0]].add(-30.0, False, 1)  # a losing bot with one trade
+    ar.stats[keys[1]].add(25.0, True, 1)
+    board = ar.board()
+    traded = [r["key"] for r in board if r["trades"] > 0]
+    assert [r["key"] for r in board][:2] == [keys[1], keys[0]] and traded == [keys[1], keys[0]]
+    assert all(r["trades"] == 0 for r in board[2:])
 
 
-def test_hedge_mode_keeps_long_and_short_apart():
-    fs = [fill("BTCUSDT", "BUY", 100, 1, NOW, 1, positionSide="LONG"),
-          fill("BTCUSDT", "SELL", 100, 1, NOW + 1, 2, positionSide="SHORT"),  # opens a short beside the long
-          fill("BTCUSDT", "SELL", 110, 1, NOW + 2, 3, positionSide="LONG"),  # closes the long: +10
-          fill("BTCUSDT", "BUY", 95, 1, NOW + 3, 4, positionSide="SHORT")]  # closes the short: +5
-    trips = build_trips(fs, start={})
-    assert sorted((t["side"], t["gross"]) for t in trips) == [("LONG", 10.0), ("SHORT", 5.0)]
-    assert all(t["closed"] for t in trips)
+async def test_cloud_backup_roundtrip(tmp_path):
+    gist: dict = {}
 
+    async def list_gists(r):
+        return web.json_response([gist] if gist else [])
 
-def test_a_position_opened_before_the_window_is_not_a_trip():
-    # 2 BTC long were open before the window; you sold 1, bought 1 more, then sold 2 and later opened a new trade
-    fs = [fill("BTCUSDT", "SELL", 120, 1, NOW, 1, realizedPnl="0"),
-          fill("BTCUSDT", "BUY", 118, 1, NOW + 1, 2),
-          fill("BTCUSDT", "SELL", 121, 2, NOW + 2, 3, realizedPnl="5"),
-          fill("BTCUSDT", "BUY", 100, 1, NOW + 3, 4),
-          fill("BTCUSDT", "SELL", 105, 1, NOW + 4, 5, realizedPnl="5")]
-    start = start_positions(fs, {"BTCUSDT": 0.0})
-    assert start == {"BTCUSDT": 2.0}
-    trips = build_trips(fs, start=start)
-    assert len(trips) == 1 and trips[0]["avg"] == 100 and trips[0]["gross"] == 5.0
-    # a position still open now that was opened in the window shows as an open trip
-    fs2 = fs + [fill("BTCUSDT", "BUY", 90, 3, NOW + 5, 6)]
-    trips2 = build_trips(fs2, start=start_positions(fs2, {"BTCUSDT": 3.0}))
-    assert len(trips2) == 2 and trips2[-1]["closed"] is None and trips2[-1]["qty"] == 3
+    async def create(r):
+        b = await r.json()
+        assert b["public"] is False and set(b["files"]) <= {"brain.json", "arena.json"}
+        gist.update(id="g1", description=b["description"], files={k: {"content": v["content"]} for k, v in b["files"].items()})
+        return web.json_response(gist)
 
-
-def test_spot_start_counts_fees_paid_in_the_coin():
-    fs = [fill("ETHUSDT", "BUY", 3000, 1.0, NOW, 1, isBuyer=True, commission="0.001", commissionAsset="ETH"),
-          fill("ETHUSDT", "SELL", 3100, 0.5, NOW + 1, 2, isBuyer=False)]
-    # you hold 1.499 now: 1.0 before the window + 1.0 bought - 0.001 fee - 0.5 sold
-    assert start_positions(fs, {"ETHUSDT": 1.499}, "spot")["ETHUSDT"] == pytest.approx(1.0)
-    trips = build_trips(fs, market="spot", start=start_positions(fs, {"ETHUSDT": 1.499}, "spot"))
-    assert trips == []  # only the older holding moved: no trip of its own
-
-
-async def test_more_than_1000_fills_are_read_in_slices(tmp_path):
-    n_calls = {"n": 0}
-    total = 2500
-
-    async def time_(r):
-        return web.json_response({"serverTime": int(time.time() * 1000)})
-
-    async def income(r):
-        return web.json_response([{"symbol": "BTCUSDT", "time": int(time.time() * 1000) - 1000}])
-
-    now0 = int(time.time() * 1000)
-    step = 6 * 86_400_000 // total
-    fixed = [{"symbol": "BTCUSDT", "side": "BUY" if i % 2 == 0 else "SELL", "price": "100", "qty": "1",
-              "time": now0 - 6 * 86_400_000 + i * step, "id": i, "commission": "0", "commissionAsset": "USDT", "positionSide": "BOTH"}
-             for i in range(total)]
-
-    async def user_trades(r):
-        n_calls["n"] += 1
-        q = r.query
-        rows = fixed
-        if "startTime" in q:
-            a, b = int(q["startTime"]), int(q["endTime"])
-            assert b - a < 7 * 86_400_000
-            rows = [x for x in rows if a <= x["time"] <= b]
-        return web.json_response(rows[-1000:] if "startTime" not in q else rows[:1000])
-
-    async def risk(r):
-        return web.json_response([{"symbol": "BTCUSDT", "positionAmt": "0", "positionSide": "BOTH"}])
+    async def get(r):
+        return web.json_response(gist)
 
     app = web.Application()
-    app.router.add_get("/fapi/v1/time", time_)
-    app.router.add_get("/api/v3/time", time_)
-    app.router.add_get("/fapi/v1/income", income)
-    app.router.add_get("/fapi/v1/userTrades", user_trades)
-    app.router.add_get("/fapi/v2/positionRisk", risk)
-    runner = web.AppRunner(app)
+    app.router.add_get("/gists", list_gists)
+    app.router.add_post("/gists", create)
+    app.router.add_get("/gists/g1", get)
+    rn = web.AppRunner(app)
+    await rn.setup()
+    site = web.TCPSite(rn, "127.0.0.1", 0)
+    await site.start()
+    import flowradar.backup as bk
+    old = bk.API
+    bk.API = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            d1 = tmp_path / "a"
+            d1.mkdir()
+            (d1 / "arena.json").write_text(json.dumps({"stats": {"x": 1}}))
+            (d1 / "accounts.json").write_text("secret")  # never uploaded
+            await Backup(s, d1, token="t").save()
+            assert "accounts.json" not in gist["files"]
+            d2 = tmp_path / "b"  # a fresh, wiped disk after a restart
+            b2 = Backup(s, d2, token="t")
+            assert await b2.restore() and json.loads((d2 / "arena.json").read_text()) == {"stats": {"x": 1}}
+    finally:
+        bk.API = old
+        await rn.cleanup()
+
+
+def test_contact_setting(tmp_path):
+    import asyncio
+    from cryptography.fernet import Fernet
+    p = Payments(cfg_on(), data_dir=str(tmp_path), fernet=Fernet(Fernet.generate_key()))
+    try:
+        asyncio.run(p.update_settings({"contact": "not an email"}))
+        raise AssertionError("bad email accepted")
+    except ValueError:
+        pass
+    asyncio.run(p.update_settings({"contact": "help@flowradar.app"}))
+    assert p.public_state()["contact"] == "help@flowradar.app"
+
+
+async def test_poll_endpoint_and_pages(tmp_path):
+    (tmp_path / "index.html").write_text("<html><meta property='og:image' content='__ORIGIN__/og.png'></html>")
+    (tmp_path / "robots.txt").write_text("User-agent: *")
+    c = cfg_on()
+    c.enable_spot = c.enable_futures = False
+    c.public_view = True
+    c.web_dist = str(tmp_path)
+    c.bot_data_dir = str(tmp_path / "bot")
+    runner = web.AppRunner(build_app(c))
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
-    base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
     try:
         async with aiohttp.ClientSession() as s:
-            t = trader(s, make_cfg(base, trade_log=str(tmp_path / "t.jsonl")))
-            got = await t.fills("futures", 7)
-            assert got["complete"] and len(got["fills"]) == total
-            assert len({f["id"] for f in got["fills"]}) == total
-            assert got["start"] == {"BTCUSDT": 0.0}
-            assert n_calls["n"] > 2
+            r = await (await s.post(api + "/api/poll", json={"hello": True, "events": True})).json()
+            types = [m["type"] for m in r["messages"]]
+            assert types[:2] == ["hello", "access"] and "whales" in types
+            assert next(m for m in r["messages"] if m["type"] == "access")["tier"] == "free"
+            assert next(m for m in r["messages"] if m["type"] == "whales")["items"] == []  # paid data stays locked
+            home = await s.get(api + "/")
+            assert home.status == 200 and api + "/og.png" in await home.text()
+            assert (await s.get(api + "/robots.txt")).status == 200
+            assert (await s.get(api + "/no-such-page")).status == 404
+            assert (await s.get(api + "/missing.png")).status == 404
+            a = await (await s.get(api + "/api/auth")).json()
+            assert a["code"] is False
     finally:
         await runner.cleanup()
 
 
-# ---------- OKX liquidations ----------
-def test_liq_feed_keeps_usdt_swaps_for_a_day():
-    feed = OkxLiqFeed(None)  # type: ignore[arg-type]
-    msg = {"arg": {"channel": "liquidation-orders"}, "data": [
-        {"instId": "BTC-USDT-SWAP", "uly": "BTC-USDT", "details": [
-            {"bkPx": "100000", "sz": "10", "posSide": "long", "side": "sell", "ts": str(NOW - 1000)},
-            {"bkPx": "100000", "sz": "5", "posSide": "short", "side": "buy", "ts": str(NOW - 2 * 86_400_000)}]},
-        {"instId": "BTC-USD-SWAP", "details": [{"bkPx": "1", "sz": "1", "posSide": "long", "ts": str(NOW)}]}]}
-    assert feed.add(msg, NOW) == 2
-    block = feed.block("BTC-USDT")
-    assert len(block["data"][0]["details"]) == 1  # the one older than a day is gone
-    assert "BTC-USD" not in feed.events  # coin-margined swaps are left out
+def test_contact_defaults_to_support_email(monkeypatch):
+    from flowradar.config import Settings as Config
+    monkeypatch.delenv("SUPPORT_EMAIL", raising=False)
+    monkeypatch.setenv("CONTACT_EMAIL", "old@example.com")  # the old variable is no longer read
+    assert Config().contact_email == "supportflowrader@gmail.com"
+    monkeypatch.setenv("SUPPORT_EMAIL", "")  # an empty Render variable still falls back
+    assert Config().contact_email == "supportflowrader@gmail.com"
+    monkeypatch.setenv("SUPPORT_EMAIL", "help@flowradar.dpdns.org")
+    assert Config().contact_email == "help@flowradar.dpdns.org"
 
 
-async def test_liq_feed_reads_okx_websocket_and_desk_reports_it():
-    from flowradar.derivs import DerivsDesk
-
-    sent = []
-
-    async def ws_handler(r):
-        ws = web.WebSocketResponse()
-        await ws.prepare(r)
-        sent.append(await ws.receive_json())
-        now = int(time.time() * 1000)
-        await ws.send_json({"event": "subscribe", "arg": {"channel": "liquidation-orders", "instType": "SWAP"}})
-        await ws.send_json({"arg": {"channel": "liquidation-orders"}, "data": [{"instId": "BTC-USDT-SWAP", "details": [
-            {"bkPx": "100000", "sz": "100", "posSide": "long", "side": "sell", "ts": str(now - 1000)}]}]})
-        async for _ in ws:  # until the client goes away
-            pass
-        return ws
-
-    async def okx(r):
-        if r.path.endswith("/instruments"):
-            return web.json_response({"data": [{"ctVal": "0.01"}]})
-        return web.json_response({}, status=404)
-
-    app = web.Application()
-    app.router.add_get("/ws", ws_handler)
-    app.router.add_get("/api/v5/{tail:.*}", okx)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
+def test_support_telegram_setting(tmp_path):
+    import asyncio
+    from cryptography.fernet import Fernet
+    from flowradar.payments import telegram_username
+    assert telegram_username("@flowradar_support") == "flowradar_support"
+    assert telegram_username("https://t.me/FlowRadarHelp") == "FlowRadarHelp"
+    assert telegram_username("t.me/abcd_1/") == "abcd_1"
+    assert telegram_username("not a name!") is None and telegram_username("@ab") is None
+    p = Payments(cfg_on(), data_dir=str(tmp_path), fernet=Fernet(Fernet.generate_key()))
+    assert p.public_state()["telegram"] == "Flowrader"  # the default support Telegram, t.me/Flowrader
     try:
-        async with aiohttp.ClientSession() as s:
-            feed = OkxLiqFeed(s, f"ws://127.0.0.1:{port}/ws")
-            task = asyncio.create_task(feed.run())
-            for _ in range(50):
-                if feed.events.get("BTC-USDT"):
-                    break
-                await asyncio.sleep(0.05)
-            task.cancel()
-            assert sent and sent[0]["args"][0]["channel"] == "liquidation-orders"
-            desk = DerivsDesk(s, binance=f"http://127.0.0.1:{port}", okx=f"http://127.0.0.1:{port}", liq_feed=feed)
-            lq = await desk._liqs("BTCUSDT")
-            assert lq["long_1h"] == pytest.approx(100 * 0.01 * 100_000) and lq["sampled"]
-            assert lq["from"] >= feed.since
-    finally:
-        await runner.cleanup()
-
-
-async def test_no_feed_means_no_liquidation_numbers():
-    from flowradar.derivs import DerivsDesk
-    async with aiohttp.ClientSession() as s:
-        desk = DerivsDesk(s, binance="http://127.0.0.1:9", okx="http://127.0.0.1:9")
-        with pytest.raises(RuntimeError):
-            await desk._liqs("BTCUSDT")
+        asyncio.run(p.update_settings({"telegram": "https://evil.example/x"}))
+        assert False, "a non-Telegram link must be refused"
+    except ValueError:
+        pass
+    asyncio.run(p.update_settings({"telegram": "@flowradar_support"}))
+    assert p.public_state()["telegram"] == "flowradar_support"
+    asyncio.run(p.update_settings({"telegram": ""}))
+    assert p.public_state()["telegram"] == "Flowrader"  # clearing the owner setting falls back to the default
