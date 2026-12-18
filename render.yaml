@@ -71,6 +71,12 @@ services:
         sync: false
       - key: BACKUP_GITHUB_TOKEN   # optional: GitHub token with only "Gists" permission - keeps bot results after restarts
         sync: false
+      - key: OPS_TELEGRAM_CHAT_ID  # optional: YOUR Telegram chat id for "site has a problem" alerts (uses TELEGRAM_BOT_TOKEN)
+        sync: false
+      - key: ALERT_WEBHOOK_URL     # optional: a Discord or Slack incoming-webhook URL for the same alerts
+        sync: false
+      - key: OPS_ALERT_EMAIL       # optional: an email for the same alerts (sent with the Brevo / Resend key above)
+        sync: false
       - key: KEEP_AWAKE            # FlowRadar visits itself every 10 min so the free server doesn't fall asleep
         value: "1"
       - key: TRADING_ENABLED

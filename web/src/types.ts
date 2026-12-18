@@ -104,7 +104,7 @@ export interface WhaleEvent {
 }
 
 export type Level = [number, number];
-export type Trade = [number, number, number, boolean, number]; // time, price, qty, isBuy, usd
+export type Trade = [number, number, number, boolean, number, number?]; // time, price, qty, isBuy, usd, exchange trade id
 
 export interface SymbolDetail {
   market: Market;

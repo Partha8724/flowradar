@@ -28,6 +28,7 @@ from typing import Any, Callable
 from .bot import I_ER, I_FLOW10, I_FLOW60, I_NEAR, I_RET300, I_TREND, I_VOL5, NF, Brain, minute_closes, ema
 from .ml import Head
 from .engine import SymbolFlow
+from .util import fmt_price
 
 log = logging.getLogger("flowradar.arena")
 
@@ -234,9 +235,9 @@ class Breakout(Strategy):
         if er < 0.35:
             return None  # market-mood filter: breakouts only when the market is trending cleanly
         if px > hi and spike > 1.0 and flow60 > 0.25:
-            return Signal("LONG", min(1.0, flow60 + 0.3), f"broke 15m high {hi:g} on {math.expm1(spike):.1f}x volume", 45, 25, 900)
+            return Signal("LONG", min(1.0, flow60 + 0.3), f"broke 15m high {fmt_price(hi)} on {math.expm1(spike):.1f}x volume", 45, 25, 900)
         if px < lo and spike > 1.0 and flow60 < -0.25:
-            return Signal("SHORT", min(1.0, -flow60 + 0.3), f"broke 15m low {lo:g} on {math.expm1(spike):.1f}x volume", 45, 25, 900)
+            return Signal("SHORT", min(1.0, -flow60 + 0.3), f"broke 15m low {fmt_price(lo)} on {math.expm1(spike):.1f}x volume", 45, 25, 900)
         return None
 
 
@@ -379,9 +380,9 @@ class MasterTrader(Strategy):
         ds = (px - sup) / px * 1e4 if sup else 1e9
         dr = (res - px) / px * 1e4 if res else 1e9
         if ds <= 35 and dr >= 2 * ds:
-            votes["levels"] = ("LONG", f"near support {sup:g} ({sname}), room to {res:g}" if res else f"near support {sup:g} ({sname})")
+            votes["levels"] = ("LONG", f"near support {fmt_price(sup)} ({sname}), room to {fmt_price(res)}" if res else f"near support {fmt_price(sup)} ({sname})")
         elif dr <= 35 and ds >= 2 * dr:
-            votes["levels"] = ("SHORT", f"near resistance {res:g} ({rname}), room to {sup:g}" if sup else f"near resistance {res:g} ({rname})")
+            votes["levels"] = ("SHORT", f"near resistance {fmt_price(res)} ({rname}), room to {fmt_price(sup)}" if sup else f"near resistance {fmt_price(res)} ({rname})")
         else:
             votes["levels"] = ("", "in the middle of the range")
 

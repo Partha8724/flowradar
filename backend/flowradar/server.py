@@ -41,7 +41,8 @@ from .mt5desk import MT5Desk
 from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
-from .util import dumps, loads, now_ms, setup_logging
+from .monitor import Monitor, OpsNotifier
+from .util import dumps, fmt_price, loads, now_ms, setup_logging
 
 # the browser may ask Binance itself for the big traders data when Binance refuses this server (read-only, public)
 BINANCE_FUTURES_DATA = "https://fapi.binance.com"
@@ -192,6 +193,16 @@ class FlowRadar:
         if self.cfg.accounts_enabled and not self.users.enabled:
             log.error("ACCOUNTS_ENABLED=1 but accounts are off: set DATABASE_URL to a Postgres database")
         self.alerter.start()
+        self.ops = OpsNotifier(self.session, telegram_token=self.cfg.telegram_bot_token, telegram_chat=self.cfg.ops_telegram_chat_id,
+                               webhook=self.cfg.alert_webhook_url, email=self.cfg.ops_alert_email,
+                               mail_request=self.users._mail_request if self.users.can_email() else None)
+        self.monitor = Monitor(
+            markets=lambda: {m: {"symbols": len(c.symbols), "last_message_at": c.last_message_at()} for m, c in self.collectors.items()},
+            universe_error=lambda: self.universe_error,
+            signals_error=lambda: (self.signals.error if getattr(self, "signals", None) else ""),
+            notify=self.ops, started=self.started)
+        logging.getLogger().addHandler(self.monitor.errors)
+        log.info("Owner alerts: %s", ", ".join(self.ops.channels) or "server log only (set OPS_TELEGRAM_CHAT_ID, ALERT_WEBHOOK_URL or OPS_ALERT_EMAIL)")
         self.backup = backup_from_env(self.session, Path(self.cfg.bot_data_dir), self.cfg)
         await self.backup.restore()  # before the bot loads its files
         self.rest = {
@@ -276,6 +287,7 @@ class FlowRadar:
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
             asyncio.create_task(self._tick_loop()),
+            asyncio.create_task(self.monitor.run()),
             asyncio.create_task(self._focus_loop()),
             asyncio.create_task(self.backup.run(before_save=self.bot.save if self.bot else None)),
         ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + (
@@ -290,6 +302,8 @@ class FlowRadar:
     async def cleanup(self, app: web.Application) -> None:
         for t in self._tasks:
             t.cancel()
+        if getattr(self, "monitor", None):
+            logging.getLogger().removeHandler(self.monitor.errors)
         if getattr(self, "bot", None):
             self.bot.save()
             if getattr(self, "backup", None) and self.backup.enabled:
@@ -705,9 +719,9 @@ class FlowRadar:
             cl.focus = None
             return
         f = col.flows[sym]
-        trades = [t for t in f.recent_trades if t[0] > cl.focus_last_trade]
+        trades = f.trades_after(cl.focus_last_trade)
         if trades:
-            cl.focus_last_trade = trades[-1][0]
+            cl.focus_last_trade = max(t[5] for t in trades)
         cvd = [p for p in f.cvd_series(5) if p[0] > cl.focus_last_sec]
         if cvd:
             cl.focus_last_sec = cvd[-1][0] - 1  # resend the still-open second
@@ -771,7 +785,7 @@ class FlowRadar:
                 "trades": list(f.recent_trades),
             })
             if f.recent_trades:
-                cl.focus_last_trade = f.recent_trades[-1][0]
+                cl.focus_last_trade = max(t[5] for t in f.recent_trades)
         elif op == "today":
             m = d.get("market")
             cl.today = m if m in self.collectors else None
@@ -798,6 +812,8 @@ class FlowRadar:
         if len(hits) >= 10:  # at most 10 reports a minute per visitor
             return web.json_response({"ok": False}, status=429)
         self._clientlog_hits[ip] = hits + [now]
+        if getattr(self, "monitor", None):
+            self.monitor.browser_error(ip, now)
         if len(self._clientlog_hits) > 5000:
             self._clientlog_hits.clear()
         try:
@@ -813,6 +829,16 @@ class FlowRadar:
         """Tiny, public uptime check (for UptimeRobot / Render): 200 when the server runs and has market data."""
         live = any(c.symbols for c in self.collectors.values())
         return web.json_response({"ok": True, "market_data": live, "version": VERSION})
+
+    async def healthz_deep(self, request: web.Request) -> web.Response:
+        """Uptime check that also fails when live data, the coin list or Signals stop (503 + problem names).
+        Only names, never error text: safe to be public."""
+        st = self.monitor.status() if getattr(self, "monitor", None) else {"ok": True, "problems": [], "checked_at": 0}
+        if not st["checked_at"] and getattr(self, "monitor", None):  # first minutes after a start: check now
+            self.monitor.current = self.monitor.problems()
+            st = self.monitor.status()
+        st["version"] = VERSION
+        return web.json_response(st, status=200 if st["ok"] else 503, dumps=dumps, headers={"Cache-Control": "no-store"})
 
     async def poll_api(self, request: web.Request) -> web.Response:
         """Backup for browsers/networks that block WebSockets: returns the same messages the live socket would send.
@@ -1793,7 +1819,7 @@ def whales_html(preview: dict, now: float | None = None) -> str:
         buy = w.get("side") == "BUY"
         rows.append(f'<tr><td>{t}</td><td>{_h(str(w["symbol"]).removesuffix("USDT"))}</td><td>{_h(w.get("market", "").title())}</td>'
                     f'<td class="{"buy" if buy else "sell"}">{"Market buy" if buy else "Market sell"}</td>'
-                    f'<td>{_fmt_usd(w["usd"])}</td><td>{w["price"]:g}</td></tr>')
+                    f'<td>{_fmt_usd(w["usd"])}</td><td>{fmt_price(w["price"])}</td></tr>')
     stamp = time.strftime("%d %b %Y, %H:%M UTC", time.gmtime(time.time() if now is None else now))
     return ('<table><caption class="sr">Latest whale trades</caption><thead><tr><th>Time (UTC)</th><th>Coin</th><th>Market</th>'
             '<th>Side</th><th>Size</th><th>Price</th></tr></thead><tbody>' + "".join(rows) + '</tbody></table>'
@@ -1808,6 +1834,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.on_cleanup.append(fr.cleanup)
     app.router.add_get("/api/health", fr.health)
     app.router.add_get("/healthz", fr.healthz)
+    app.router.add_get("/healthz/deep", fr.healthz_deep)
     app.router.add_get("/api/scanner", fr.scanner)
     app.router.add_get("/api/symbol/{market}/{symbol}", fr.symbol)
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)
