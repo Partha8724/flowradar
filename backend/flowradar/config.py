@@ -199,6 +199,10 @@ class Settings:
     bsc_lookback_blocks: int = field(default_factory=lambda: _env_int("BSC_LOOKBACK_BLOCKS", 3000))
     trial_days: float = field(default_factory=lambda: _env_float("TRIAL_DAYS", 3))
     free_coins: list[str] = field(default_factory=lambda: _env_list("FREE_COINS", "BTCUSDT,ETHUSDT"))
+    # big traders board: Binance top-trader long/short (USD-M futures, 5-minute data) for these coins
+    big_traders_enabled: bool = field(default_factory=lambda: _env("BIG_TRADERS_ENABLED", "1") == "1")
+    big_traders_symbols: list[str] = field(default_factory=lambda: _env_list(
+        "BIG_TRADERS_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT,ADAUSDT,LINKUSDT,AVAXUSDT,SUIUSDT,LTCUSDT,TRXUSDT"))
     # --- customer accounts: email + password, codes sent by email (needs DATABASE_URL on Render) ---
     accounts_enabled: bool = field(default_factory=lambda: _env("ACCOUNTS_ENABLED", "0") == "1")
     brevo_api_key: str = field(default_factory=lambda: _env("BREVO_API_KEY", ""))  # https://brevo.com, free 300 emails/day; used first

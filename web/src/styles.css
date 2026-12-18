@@ -1458,3 +1458,32 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .paysum b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .payreport input, .payreport select { width: auto; min-width: 160px; }
 .chainstat { display: inline-flex; gap: 12px; flex-wrap: wrap; }
+
+/* ---------- big money, live (MoneyFlow) + big traders board ---------- */
+.moneyflow h3, .bigboard h3 { margin: 0 0 2px; }
+.mfhead { align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.mfcanvas { position: relative; width: 100%; min-height: 260px; }
+.mfcanvas canvas { display: block; }
+.mfover { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 0 24px; pointer-events: none; }
+.mftotals { margin-top: 6px; }
+.mftable { margin-top: 10px; }
+.mfticker { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 3px; }
+.mfticker li { animation: rowin 0.3s ease-out; }
+.mfhow { margin-top: 10px; }
+.mfhow summary { cursor: pointer; }
+.mfhow p { margin: 6px 0 0; }
+.mfdash { margin: 8px 0 28px; }
+.bigtraders-page { display: grid; gap: 16px; }
+.livebadge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+.livebadge.on { background: var(--up-soft); color: var(--up); }
+.livebadge.on i { width: 7px; height: 7px; border-radius: 50%; background: var(--up); animation: pulse-dot 1.6s infinite; }
+.livebadge.off { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.bttable .btpos { min-width: 190px; }
+.btspark polyline { fill: none; stroke-width: 1.6; stroke-linejoin: round; }
+.btspark .top.up { stroke: var(--up); }
+.btspark .top.down { stroke: var(--down); }
+.btspark .crowd { stroke: var(--text-3); stroke-dasharray: 3 3; stroke-width: 1.2; }
+.btfoot { margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .livebadge.on i, .mfticker li { animation: none; }
+}

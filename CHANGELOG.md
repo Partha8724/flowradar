@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-18: big traders and live big-money flow
+
+- **Big traders board** (`#/whales/bigtraders`): for each coin, Binance USD-M futures top traders' long share by
+  position size and by accounts, all traders' long share, the gap between big traders and the crowd, 1h and 24h change
+  and a 24-hour line. Server reads `/futures/data/*` every 5 minutes (`bigtraders.py`). Where Binance refuses the
+  server (HTTP 451), the visitor's browser reads the same public endpoints directly. BTC and ETH free, other coins Pro.
+- **Live big-money flow** on that tab and on the dashboard: each dot is one real big trade from the whale stream,
+  buys flowing into a coin and sells flowing out. It never shows money moving coin to coin, because exchange data
+  cannot show that. Live / last-update badge, and a plain offline or empty message instead of numbers.
+  New `/api/flow`, `/api/bigtraders` and WS op `flow` (also in `/api/poll`).
+
 ## 2026-12-17: price history backups
 
 - **Signals, strategies and charts no longer stop when Binance refuses the server** (HTTP 418/429 on shared cloud

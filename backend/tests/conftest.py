@@ -1,4 +1,5 @@
-"""Tests never reach the real blockchains: whale wallet tracking is off unless a test turns it on with fake data."""
+"""Tests never reach the real blockchains or Binance: wallet tracking and the big traders board are off unless a test turns them on with fake data."""
 import os
 
 os.environ.setdefault("ONCHAIN_ENABLED", "0")
+os.environ.setdefault("BIG_TRADERS_ENABLED", "0")  # tests never ask the real Binance for top-trader ratios

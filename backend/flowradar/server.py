@@ -28,6 +28,7 @@ from .engine import WINDOWS
 from .backup import from_env as backup_from_env
 from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
+from .bigtraders import BigTradersBoard
 from .accounts import AccountStore
 from .users import UserError, Users
 from .bot import Bot, Runner, demo_trader
@@ -40,6 +41,9 @@ from .metals import MetalsState
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
 from .util import dumps, loads, now_ms, setup_logging
+
+# the browser may ask Binance itself for the big traders data when Binance refuses this server (read-only, public)
+BINANCE_FUTURES_DATA = "https://fapi.binance.com"
 
 log = logging.getLogger("flowradar.server")
 
@@ -56,6 +60,8 @@ class Client:
         self.focus_last_sec = 0
         self.metals = False
         self.today: str | None = None
+        self.flow = False  # wants the live big-money flow (whale trades per coin)
+        self.flow_seen = 0  # time (ms) of the newest whale trade already sent in a flow message
         self.access: Access = Access("pro", set(ALL_FEATURES))
 
     async def send(self, obj: dict | str) -> None:
@@ -154,6 +160,7 @@ class FlowRadar:
         self.fx_snaps: deque[tuple[float, dict]] = deque(maxlen=90)  # (time, {symbol: price}) every 20 s, for the delayed free preview
         self.bigorders: deque[dict] = deque(maxlen=300)
         self.positions: PositionTracker | None = None
+        self.bigtraders: BigTradersBoard | None = None
         self.auth = Auth(cfg.app_password, cfg.session_hours, cfg.owner_totp_secret)
         self.today: dict[str, TodayPoller] = {}
         self._ticks = 0
@@ -206,6 +213,9 @@ class FlowRadar:
             )
             fut.on_liquidation = self.positions.on_liquidation
             fut.pos_compact = self.positions.compact
+        if self.cfg.big_traders_enabled:
+            # REST only (no futures streams needed), so it is tried even where futures streams are off
+            self.bigtraders = BigTradersBoard(self.rest["futures"], lambda: list(self.cfg.big_traders_symbols))
         self.klines = KlineCache(self.rest)
         # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
         self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
@@ -265,6 +275,7 @@ class FlowRadar:
             asyncio.create_task(self._focus_loop()),
             asyncio.create_task(self.backup.run(before_save=self.bot.save if self.bot else None)),
         ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + (
+            [asyncio.create_task(self.bigtraders.run())] if self.bigtraders else []) + (
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
@@ -348,6 +359,8 @@ class FlowRadar:
                 self._ticks += 1
                 if self._ticks % 5 == 0:
                     await self._broadcast_today()
+                if self._ticks % 2 == 0:
+                    await self._broadcast_flow()
                 if self._ticks % 20 == 1:
                     self._snap_forex()
             except asyncio.CancelledError:
@@ -366,6 +379,74 @@ class FlowRadar:
                 raise
             except Exception:
                 log.exception("focus loop error")
+
+    # ---------- big-money flow (real whale trades, per coin) ----------
+    FLOW_WINDOW_MS = 15 * 60_000
+
+    def flow_msg(self, access: Access, since_ms: int = 0) -> dict:
+        """Real whale trades of the last 15 minutes added up per coin, plus the trades newer than since_ms.
+
+        Free visitors get the free coins only. Nothing here is estimated: every number is a sum of executed trades
+        that crossed that coin's whale size on Binance. Money is counted per coin; exchange data cannot show
+        whether the same money moved on from one coin to another, so nothing claims that."""
+        full = access.has("data")
+        free = self.payments.free_coins
+        now = now_ms()
+        start = now - self.FLOW_WINDOW_MS
+        items = [w for w in self.whales if w.get("time", 0) >= start]
+        locked = {w["symbol"] for w in items if not full and w["symbol"] not in free}
+        if not full:
+            items = [w for w in items if w["symbol"] in free]
+        coins: dict[str, dict] = {}
+        for w in items:
+            c = coins.setdefault(w["symbol"], {"symbol": w["symbol"], "base": w["symbol"].removesuffix("USDT"),
+                                               "buy_usd": 0.0, "sell_usd": 0.0, "count": 0, "last": 0})
+            c["buy_usd" if w["side"] == "BUY" else "sell_usd"] += w["usd"]
+            c["count"] += 1
+            c["last"] = max(c["last"], w["time"])
+        rows = sorted(coins.values(), key=lambda c: c["buy_usd"] + c["sell_usd"], reverse=True)[:12]
+        for r in rows:
+            r["buy_usd"], r["sell_usd"] = round(r["buy_usd"]), round(r["sell_usd"])
+            r["net_usd"] = r["buy_usd"] - r["sell_usd"]
+        shown = {r["symbol"] for r in rows}
+        new = [{"s": w["symbol"], "m": w["market"], "side": w["side"], "usd": round(w["usd"]), "t": w["time"]}
+               for w in items if w["time"] > since_ms and w["symbol"] in shown][-40:]
+        # the window really covered: the whale list keeps the newest 500 trades, which can be less than 15 minutes
+        first = self.whales[0]["time"] if len(self.whales) == self.whales.maxlen and self.whales else start
+        return {"type": "flow", "rows": rows, "trades": new, "ts": now, "from": max(start, first),
+                "live": bool(self.collectors) and self.universe_error is None, "locked": len(locked)}
+
+    async def _send_flow(self, cl: Client) -> None:
+        msg = self.flow_msg(cl.access, cl.flow_seen)
+        if msg["trades"]:
+            cl.flow_seen = max(t["t"] for t in msg["trades"])
+        elif not cl.flow_seen:
+            cl.flow_seen = msg["ts"]  # first message: older trades are not animated again
+        await cl.send(msg)
+
+    async def _broadcast_flow(self) -> None:
+        for cl in list(self.clients):
+            if cl.flow:
+                await self._send_flow(cl)
+
+    async def flow_api(self, request: web.Request) -> web.Response:
+        return web.json_response(self.flow_msg(self._access(request)), dumps=dumps)
+
+    async def bigtraders_api(self, request: web.Request) -> web.Response:
+        """Binance top traders vs all traders (futures). Free coins for everyone, the rest with the positions plan."""
+        syms = list(self.cfg.big_traders_symbols)
+        free = [s for s in syms if s in self.payments.free_coins]
+        allowed = syms if self._access(request).has("positions") else free
+        bt = self.bigtraders
+        return web.json_response({
+            "enabled": bt is not None,
+            "symbols": syms, "free": free, "allowed": allowed,
+            "locked": [s.removesuffix("USDT") for s in syms if s not in allowed],
+            "rows": bt.rows(allowed) if bt else [],
+            "blocked": bool(bt and bt.blocked), "error": bt.error if bt else "Big traders board is off on this server",
+            "updated": bt.updated if bt else 0, "ts": now_ms(),
+            "source": "Binance USD-M futures, 5-minute data",
+        }, dumps=dumps)
 
     # ---------- events ----------
     def _on_whale(self, ev: dict) -> None:
@@ -641,6 +722,11 @@ class FlowRadar:
             cl.metals = bool(d.get("on", True))
             if cl.metals and cl.access.has("forex"):
                 await cl.send({"type": "metals", **self.metals_view()})
+        elif op == "flow":
+            cl.flow = bool(d.get("on", True))
+            if cl.flow:
+                cl.flow_seen = 0
+                await self._send_flow(cl)
         elif op == "license":  # the visitor started a trial / paid while connected
             cl.access = self.payments.access(d.get("token"), owner=cl.access.tier == "owner")
             await cl.send({"type": "access", **cl.access.view()})
@@ -690,6 +776,9 @@ class FlowRadar:
             await cl.send({"type": "whales", "items": list(self.whales)[-100:] if cl.access.has("data") else []})
             await cl.send({"type": "bigorders", "items": list(self.bigorders)[-100:] if cl.access.has("data") else []})
             await cl.send({"type": "positions", "items": list(self.positions.events)[-100:] if self.positions and cl.access.has("positions") else []})
+        if d.get("flow"):
+            since = d.get("flow_since")
+            await cl.send(self.flow_msg(cl.access, since if isinstance(since, int) and since > 0 else now_ms()))
         fo = d.get("focus")
         if isinstance(fo, list) and len(fo) == 2:
             if d.get("focus_init"):
@@ -1675,6 +1764,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/klines/{market}/{symbol}", fr.klines_api)
     app.router.add_get("/api/bigorders", fr.bigorders_api)
     app.router.add_get("/api/positions", fr.positions_api)
+    app.router.add_get("/api/bigtraders", fr.bigtraders_api)
+    app.router.add_get("/api/flow", fr.flow_api)
     app.router.add_post("/api/login", fr.login_api)
     app.router.add_get("/api/auth", fr.auth_api)
     app.router.add_get("/api/trade/status", fr.trade_status)
@@ -1734,7 +1825,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
                               for m in re.findall(r"<script>(.*?)</script>", html, re.S))
             ws = f"wss://{request.host} ws://{request.host}"
             return ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; "
-                    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self' " + ws + "; "
+                    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self' " + ws + " " + BINANCE_FUTURES_DATA + "; "
                     "manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
                     "frame-ancestors 'none'")
 
