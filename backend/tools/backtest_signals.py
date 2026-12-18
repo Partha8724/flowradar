@@ -141,9 +141,9 @@ def score(cs: list[list[float]], found: list, keep) -> list[dict]:
         d = decide(cs, t, s.side, s.entry, s.sl, s.tp1)
         if d is None:
             continue  # not decided by the end of the data
-        res, _, px = d
+        res, k, px = d
         pct, r = returns(s.side, s.entry, s.sl, px)
-        out.append({"time": cs[t][0], "side": s.side, "kind": s.kind, "result": res, "pct": pct, "r": r,
+        out.append({"time": cs[t][0], "exit_time": cs[k][0], "side": s.side, "kind": s.kind, "result": res, "pct": pct, "r": r,
                     "risk_pct": round(abs(s.entry - s.sl) / s.entry * 100, 3)})
     return out
 
@@ -210,11 +210,16 @@ def main() -> None:
                 trades[name] += rows
             print(f"{sym}: {len(per['today'])} signals with today's rules", flush=True)
 
-    dev = {k: stats([x for x in v if x["time"] < split]) for k, v in trades.items()}
-    held = {k: stats([x for x in v if x["time"] >= split]) for k, v in trades.items()}
+    # a development trade must also be decided before the split, so no held-out candle shapes the pick;
+    # trades opened just before the split and decided after it are left out of both periods
+    in_dev = lambda x: x["exit_time"] < split  # noqa: E731
+    in_held = lambda x: x["time"] >= split  # noqa: E731
+    dev = {k: stats([x for x in v if in_dev(x)]) for k, v in trades.items()}
+    held = {k: stats([x for x in v if in_held(x)]) for k, v in trades.items()}
     base = trades["today"]
-    by_kind_dev = {f"{k}": stats([x for x in base if x["kind"] == k and x["time"] < split]) for k in sorted({x["kind"] for x in base})}
-    by_kind_held = {f"{k}": stats([x for x in base if x["kind"] == k and x["time"] >= split]) for k in sorted({x["kind"] for x in base})}
+    kinds = sorted({x["kind"] for x in base})
+    by_kind_dev = {k: stats([x for x in base if x["kind"] == k and in_dev(x)]) for k in kinds}
+    by_kind_held = {k: stats([x for x in base if x["kind"] == k and in_held(x)]) for k in kinds}
 
     # pick on development data only: the best average % per trade after costs (money, not R: R swings wildly when a
     # stop is very close, because the costs are then many R) among variants with enough trades
@@ -230,7 +235,8 @@ def main() -> None:
     lines = [
         "# Signal rules backtest", "",
         f"{len(data)} coins (the busiest Binance USDT pairs today), 1-hour candles from {fmt(start)} to {fmt(end)}.",
-        f"Development period: {fmt(start)} to {fmt(split)}. Held-out period: {fmt(split)} to {fmt(end)}.",
+        f"Development period: {fmt(start)} to {fmt(split)}. Held-out period: {fmt(split)} to {fmt(end)}. "
+        "Signals opened before the split but decided after it count in neither period.",
         "Scored like the public record: target 1 before the stop within 48 hours, otherwise the close after 48 hours; "
         "0.1% fee + 0.05% slippage on entry and on exit. R = result divided by the distance to the stop.", "",
         *table("Development period (used to pick)", dev),
