@@ -73,8 +73,21 @@ def init_mt5() -> None:
         kwargs["path"] = MT5_PATH
     if MT5_LOGIN and MT5_PASSWORD and MT5_SERVER:
         kwargs.update(login=int(MT5_LOGIN), password=MT5_PASSWORD, server=MT5_SERVER)
-    if not mt5.initialize(**kwargs):
-        raise SystemExit(f"MT5 initialize failed: {mt5.last_error()} - is the terminal installed and logged in?")
+    # MT5 can be slow to answer while it starts, updates or shows a window that waits for a click:
+    # wait longer and try again for about 5 minutes before giving up
+    kwargs["timeout"] = 120_000
+    for attempt in range(1, 11):
+        if mt5.initialize(**kwargs):
+            break
+        err = mt5.last_error()
+        mt5.shutdown()
+        log.warning("MT5 did not answer (%s), try %d of 10. Check: MetaTrader 5 (the Windows program, not the web terminal) "
+                    "is open and logged in, no window inside it is waiting for a click, and it is not 'Run as administrator'.", err, attempt)
+        time.sleep(20)
+    else:
+        raise SystemExit(f"MT5 initialize failed: {mt5.last_error()} - open MetaTrader 5 (the Windows program), log in, "
+                         "close any window inside it, then start the bridge again. With more than one MT5 installed, "
+                         "set MT5_PATH in mt5_bridge\\.env to the right terminal64.exe.")
     info = mt5.terminal_info()
     acc = mt5.account_info()
     log.info("Connected to MT5: %s | broker %s | server %s", info.name if info else "?", acc.company if acc else "?", acc.server if acc else "?")
