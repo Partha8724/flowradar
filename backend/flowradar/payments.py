@@ -40,7 +40,7 @@ FEATURES: dict[str, dict] = {
     "data": {"name": "All coins live: scanner, heatmaps, whales, big orders, Today", "plan": "lite"},
     "alerts": {"name": "Whale & signal alerts", "plan": "lite"},
     "learn": {"name": "Chart school: demand & supply, gaps, liquidity finder, every coin", "plan": "lite"},
-    "forex": {"name": "Gold, silver & forex live from MT5", "plan": "pro"},
+    "forex": {"name": "Live gold, silver & EUR/USD (every pair with your MT5 broker)", "plan": "pro"},
     "positions": {"name": "Big traders: longs, shorts, liquidations", "plan": "pro"},
     "signals": {"name": "Master Trader & bot live signals", "plan": "pro"},
 }
@@ -67,7 +67,7 @@ DEFAULT_PLANS: dict[str, dict] = {
     "lite": {"name": "Lite", "price": 5.99, "days": 30, "features": features_for("lite"),
              "about": "All coins live: scanner, heatmaps, whales, big orders, Today, alerts"},
     "pro": {"name": "Pro", "price": 9.99, "days": 30, "features": features_for("pro"),
-            "about": "Everything in Lite + gold & forex, big-trader longs/shorts, Master Trader & bot signals"},
+            "about": "Everything in Lite + live gold, silver & EUR/USD, big-trader longs/shorts, Master Trader & bot signals"},
 }
 
 
