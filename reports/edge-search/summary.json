@@ -18,18 +18,20 @@
   "XRPUSDT"
  ],
  "rules_tested": 244944,
- "rules_with_trades": 84672,
+ "rules_with_trades": 224537,
  "train": "start .. 2026-06-01",
  "test": "2026-06-01 .. end",
  "cost_round_trip": 0.0015999999999999999,
- "eligible_on_train": 1233,
+ "eligible_on_train": 3626,
  "luck_check": {
-  "rules_with_trades_in_both": 46082,
-  "rank_corr_train_vs_test": 0.18089239691133846,
-  "share_profitable_test_all": 0.12256412482097132,
-  "share_profitable_test_top1pct_train": 0.4490238611713666,
-  "median_test_mean_top1pct_train": -0.0007045494334960587,
-  "median_test_mean_all": -0.0016600920764868643
+  "rules_with_trades_in_both": 140113,
+  "rank_corr_train_vs_test": 0.06327760505212235,
+  "share_profitable_test_all": 0.12554152719590617,
+  "share_profitable_test_top1pct_train": 0.05206847360912981,
+  "median_test_mean_top1pct_train": -0.0017757039774389922,
+  "median_test_mean_all": -0.0016745731405165517,
+  "share_beat_baseline_test_top1pct_train": 0.47503566333808844,
+  "share_beat_baseline_test_all": 0.4818610692797956
  },
  "buy_hold_test_avg": -0.21892963966359952,
  "buy_hold_test": {
@@ -53,5 +55,5 @@
  "random_entry_test_mean_best": 0.0019335173976301858,
  "random_entry_test_mean_median": -0.001685492712617912,
  "held_up": 0,
- "minutes": 0.2
+ "minutes": 4.7
 }
