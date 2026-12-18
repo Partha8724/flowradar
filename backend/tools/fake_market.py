@@ -80,6 +80,15 @@ async def fake():
         app.router.add_get(pre + "/ticker/24hr", lambda r: j(tickers()))
         app.router.add_get(pre + "/depth", depth)
         app.router.add_get(pre + "/klines", klines)
+    async def ratio(r):  # FAKE top-trader / all-trader long share (random walk), Binance's shape, 5-minute points
+        s = r.query["symbol"]; n = int(r.query.get("limit", "30")); now = int(time.time() * 1000) // 300_000 * 300_000
+        rnd = random.Random(hash((s, r.path))); v = rnd.uniform(0.42, 0.62); out = []
+        for i in range(n):
+            v = min(0.8, max(0.2, v + rnd.gauss(0, 0.004)))
+            out.append({"symbol": s, "longAccount": f"{v:.4f}", "shortAccount": f"{1 - v:.4f}", "longShortRatio": f"{v / (1 - v):.4f}", "timestamp": now - (n - 1 - i) * 300_000})
+        return web.json_response(out)
+    for path in ("/futures/data/topLongShortPositionRatio", "/futures/data/topLongShortAccountRatio", "/futures/data/globalLongShortAccountRatio"):
+        app.router.add_get(path, ratio)
     for p in ("/stream", "/public/stream", "/market/stream"):
         app.router.add_get(p, ws)
     rn = web.AppRunner(app); await rn.setup(); await web.TCPSite(rn, "127.0.0.1", 9911).start()
@@ -91,7 +100,7 @@ async def main():
     cfg.spot_rest = cfg.futures_rest = b; cfg.spot_ws = wsb
     cfg.futures_ws_public = wsb + "/public"; cfg.futures_ws_market = wsb + "/market"
     cfg.web_dist = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "web" / "dist"); cfg.whale_min_usd = 50_000; cfg.whale_max_usd = 100_000
-    cfg.focus_spot = ["BTCUSDT"]; cfg.app_password = "owner-password-123"; cfg.public_view = True; cfg.payments_enabled = True; cfg.license_secret = "x"*32; cfg.usdt_trc20_address = "TRQhbd2HEz1JBSDq8Lj7h62EvdNoZTwhzn"; cfg.bot_data_dir = __import__("tempfile").mkdtemp(prefix="fr-fake-") + "/bot"
+    cfg.focus_spot = ["BTCUSDT"]; cfg.big_traders_enabled = True; cfg.app_password = "owner-password-123"; cfg.public_view = True; cfg.payments_enabled = True; cfg.license_secret = "x"*32; cfg.usdt_trc20_address = "TRQhbd2HEz1JBSDq8Lj7h62EvdNoZTwhzn"; cfg.bot_data_dir = __import__("tempfile").mkdtemp(prefix="fr-fake-") + "/bot"
     for k in ("trading_enabled",):
         if hasattr(cfg, k): setattr(cfg, k, False)
     app = build_app(cfg); rn = web.AppRunner(app); await rn.setup(); await web.TCPSite(rn, "127.0.0.1", 8090).start()

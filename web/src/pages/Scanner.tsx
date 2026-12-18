@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import MoneyFlow from "../components/MoneyFlow";
 import { live, useLive } from "../store";
 import { collectingText, pct, price, qty, usd, plural } from "../format";
 import SignalTag, { DeltaBar } from "../components/SignalTag";
@@ -126,6 +127,7 @@ export default function Scanner() {
         </div>
         <HeroTerminal rows={rows} market={effMarket} win={win} locked={locked} />
       </section>
+      <div className="depth mfdash"><MoneyFlow compact /></div>
       <div className="sectiontitle depth" id="scanner-table">
         <h2>Every coin, live</h2>
         <p>Money bought and sold in the window you pick, refreshed every second.</p>

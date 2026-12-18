@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BigOrderEvent, PositionEvent, FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey, WalletMove } from "./types";
+import type { BigOrderEvent, PositionEvent, FocusInitMsg, FocusMsg, FlowMsg, FlowTrade, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey, WalletMove } from "./types";
 import { onBigOrder, onPosition, onWhale, onWalletMove } from "./alerts";
 import { apiPost, getLicense, getToken, setToken } from "./api";
 
@@ -32,9 +32,14 @@ interface State {
   accessKnown: boolean;
   /** true once data has arrived at least once: before that a lost connection reads "Connecting", after it "Reconnecting" */
   everLive: boolean;
+  /** live big-money flow (real whale trades per coin), while a page watches it */
+  flow: FlowMsg | null;
+  /** when (this browser's clock) the last flow message arrived */
+  flowAt: number;
 }
 
 type FocusListener = (m: FocusMsg | FocusInitMsg) => void;
+type FlowListener = (trades: FlowTrade[]) => void;
 
 /**
  * Where the FlowRadar server is. Same host by default (server serves the web app).
@@ -60,11 +65,14 @@ export function apiUrl(path: string): string {
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
   state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], chain: [], problem: null, problemSoft: false, lastMessageAt: 0,
-    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false, waking: false, everLive: false };
+    access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false, waking: false, everLive: false, flow: null, flowAt: 0 };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
   private focusListeners = new Set<FocusListener>();
-  private wanted: { scanner?: [Market, WindowKey] | null; focus?: [Market, string] | null; metals?: boolean; today?: Market | null } = {};
+  private flowListeners = new Set<FlowListener>();
+  private wanted: { scanner?: [Market, WindowKey] | null; focus?: [Market, string] | null; metals?: boolean; today?: Market | null; flow?: number } = {};
+  /** newest whale trade (ms) already handed to the flow animation */
+  private flowSince = 0;
   private retry = 1000;
   /** 1, 2, 4, 8 … 30 s, each with ±30% random jitter so many browsers don't reconnect in the same second */
   private nextDelay(): number {
@@ -255,6 +263,18 @@ class LiveStore {
         this.set({ metals: rest as MetalsMsg, lastMessageAt: now });
         break;
       }
+      case "flow": {
+        const { type: _t, ...rest } = m;
+        void _t;
+        const f = rest as FlowMsg;
+        // the first message brings trades of the last minutes: they show in the totals, only newer ones are animated
+        const fresh = this.flowSince ? f.trades.filter((t) => t.t > this.flowSince) : [];
+        if (f.trades.length) this.flowSince = Math.max(this.flowSince, ...f.trades.map((t) => t.t));
+        else if (!this.flowSince) this.flowSince = f.ts;
+        this.set({ flow: f, flowAt: now, lastMessageAt: now });
+        if (fresh.length) this.flowListeners.forEach((l) => l(fresh));
+        break;
+      }
       case "focus":
       case "focus_init":
         this.state.lastMessageAt = now;
@@ -287,6 +307,7 @@ class LiveStore {
         scanner: w.scanner ?? null, today: w.today ?? null, metals: !!w.metals,
         events: first || this.pollN % 3 === 0,
         focus: w.focus ?? null, focus_init: this.focusInit, ft: this.ft, fs: this.fs,
+        flow: !!w.flow, flow_since: this.flowSince,
       });
       if (!this.polling) return;
       this.pollN++;
@@ -336,6 +357,28 @@ class LiveStore {
     if (w.focus) this.send({ op: "focus", market: w.focus[0], symbol: w.focus[1] });
     if (w.metals) this.send({ op: "metals", on: true });
     if (w.today) this.send({ op: "today", market: w.today });
+    if (w.flow) this.send({ op: "flow", on: true });
+  }
+
+  /** A page starts (true) or stops (false) watching the live big-money flow. Counted, so two widgets can share it. */
+  watchFlow(on: boolean) {
+    const n = Math.max(0, (this.wanted.flow ?? 0) + (on ? 1 : -1));
+    const was = this.wanted.flow ?? 0;
+    this.wanted.flow = n;
+    if (n > 0 && was === 0) this.send({ op: "flow", on: true });
+    if (n === 0 && was > 0) {
+      this.send({ op: "flow", on: false });
+      this.flowSince = 0;
+      this.set({ flow: null, flowAt: 0 });
+    }
+  }
+
+  /** New real whale trades for the animation, as they arrive. */
+  onFlowTrades(l: FlowListener) {
+    this.flowListeners.add(l);
+    return () => {
+      this.flowListeners.delete(l);
+    };
   }
 
   watchScanner(market: Market | null, window: WindowKey = "5m") {

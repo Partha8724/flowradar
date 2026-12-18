@@ -238,3 +238,8 @@ export interface WalletMove {
   from: string; to: string; from_more: number; tx: string; time: number;
   from_label?: string; to_label?: string; tx_url?: string; from_url?: string; to_url?: string;
 }
+
+/** Live big-money flow: real whale trades of the last 15 minutes added up per coin (server: flow_msg). */
+export interface FlowRow { symbol: string; base: string; buy_usd: number; sell_usd: number; net_usd: number; count: number; last: number }
+export interface FlowTrade { s: string; m: Market; side: "BUY" | "SELL"; usd: number; t: number }
+export interface FlowMsg { rows: FlowRow[]; trades: FlowTrade[]; ts: number; from: number; live: boolean; locked: number }
