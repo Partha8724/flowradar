@@ -33,6 +33,7 @@ from .users import UserError, Users
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
+from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
 from .mt5desk import MT5Desk
 from .metals import MetalsState
@@ -209,6 +210,10 @@ class FlowRadar:
         # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
         self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
         self._backup_charts: dict[tuple, tuple[float, list, str]] = {}
+        self.onchain = OnchainWhales(
+            self.session, self._spot_price, self._on_chain, min_usd=self.cfg.onchain_min_usd, eth_rpc=self.cfg.onchain_eth_rpc,
+            xrp_rpc=self.cfg.onchain_xrp_rpc, trongrid=self.cfg.trongrid_url, trongrid_key=self.cfg.trongrid_api_key,
+            db=self.payments._db) if self.cfg.onchain_enabled else None
         self.signals = SignalEngine(self.rest["spot"], lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
                                     flow_fn=lambda sym: self.collectors["spot"].flows.get(sym) if "spot" in self.collectors else None,
                                     whales_fn=lambda: list(self.whales_delayed), feed=self.feed) if "spot" in self.rest else None
@@ -263,7 +268,8 @@ class FlowRadar:
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
-        ] + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else [])
+        ] + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
+            [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else [])
 
     async def cleanup(self, app: web.Application) -> None:
         for t in self._tasks:
@@ -370,6 +376,45 @@ class FlowRadar:
         for cl in list(self.clients):
             if cl.access.has("data"):
                 asyncio.create_task(cl.send(msg))
+
+    def _spot_price(self, sym: str) -> float:
+        """Live Binance spot price; else the last hourly close the signal engine has (backup exchanges)."""
+        col = self.collectors.get("spot")
+        f = col.flows.get(sym) if col else None
+        if f is not None and getattr(f, "last_price", 0):
+            return float(f.last_price)
+        cs = self.signals.h1.get(sym) if getattr(self, "signals", None) else None
+        return float(cs[-1][4]) if cs else 0.0
+
+    def _on_chain(self, ev: dict) -> None:
+        msg = dumps({"type": "chain", **ev})
+        for cl in list(self.clients):
+            if cl.access.has("data"):
+                asyncio.create_task(cl.send(msg))
+
+    async def onchain_api(self, request: web.Request) -> web.Response:
+        oc = self.onchain
+        if oc is None:
+            return web.json_response({"enabled": False, "items": [], "status": {}})
+        base = {"enabled": True, "min_usd": oc.min_usd, "status": oc.status, "labels": len(oc.labels)}
+        if self._access(request).has("data"):
+            return web.json_response({**base, "live": True, "items": oc.items(qint(request, "limit", 200, 1, 600))}, dumps=dumps)
+        cut = int((time.time() - FREE_PREVIEW_DELAY_MIN * 60) * 1000)  # free: the last few, at least 15 minutes old
+        return web.json_response({**base, "live": False, "delay_min": FREE_PREVIEW_DELAY_MIN,
+                                  "items": oc.items(FREE_PREVIEW_WHALES, older_than_ms=cut)}, dumps=dumps)
+
+    async def onchain_labels_api(self, request: web.Request) -> web.Response:
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=403)
+        if self.onchain is None:
+            return web.json_response({"error": "Wallet tracking is off (ONCHAIN_ENABLED=0)."}, status=400)
+        if request.method == "POST":
+            b = await _json(request)
+            try:
+                self.onchain.set_label(str(b.get("address", "")), str(b.get("name", "")))
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({"labels": self.onchain.labels})
 
     def _on_bigorder(self, ev: dict) -> None:
         self.bigorders.append(ev)
@@ -1619,6 +1664,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/symbol/{market}/{symbol}", fr.symbol)
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)
     app.router.add_get("/api/whales", fr.whales_api)
+    app.router.add_get("/api/onchain", fr.onchain_api)
+    app.router.add_get("/api/onchain/labels", fr.onchain_labels_api)
+    app.router.add_post("/api/onchain/labels", fr.onchain_labels_api)
     app.router.add_get("/api/preview/whales", fr.whales_preview_api)
     app.router.add_get("/api/app", fr.app_info_api)
     app.router.add_get("/api/preview/forex", fr.forex_preview_api)

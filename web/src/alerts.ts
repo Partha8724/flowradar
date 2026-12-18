@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BigOrderEvent, PositionEvent, WhaleEvent } from "./types";
+import type { BigOrderEvent, PositionEvent, WalletMove, WhaleEvent } from "./types";
 import { price, qty, usd } from "./format";
 import { isStarred } from "./watchlist";
 
@@ -16,6 +16,8 @@ export interface AlertSettings {
   popularOnly: boolean;
   watch: string; // comma separated coins, empty = all
   starredOnly: boolean; // only coins starred in "My coins"
+  walletMoves: boolean; // big transfers between wallets on the blockchains
+  minMoveUsd: number;
 }
 
 export interface Toast {
@@ -39,6 +41,8 @@ const DEFAULTS: AlertSettings = {
   popularOnly: false,
   watch: "",
   starredOnly: false,
+  walletMoves: true,
+  minMoveUsd: 5_000_000,
 };
 const POPULAR = new Set(["BTC", "ETH", "XRP", "SOL", "BNB", "DOGE", "ADA", "TRX", "LINK", "AVAX", "SUI", "DOT", "LTC", "BCH", "SHIB", "PEPE", "XLM", "HBAR", "UNI", "XAU", "XAG", "PAXG"]);
 
@@ -186,5 +190,20 @@ export function onPosition(ev: PositionEvent) {
     title: `${l.title} ${ev.base} ${usd(ev.usd)}`,
     body: `${l.plain}, ${qty(ev.qty)} ${ev.base} at ${price(ev.price)}`,
     href: `#/coin/futures/${ev.symbol}`,
+  });
+}
+
+const CHAIN_NAME: Record<string, string> = { btc: "Bitcoin", eth: "Ethereum", xrp: "XRP Ledger", tron: "Tron" };
+const shortAddr = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
+
+export function onWalletMove(ev: WalletMove) {
+  if (!settings.enabled || !settings.walletMoves || ev.usd < settings.minMoveUsd) return;
+  if (!passesCoinFilter(ev.coin)) return;
+  const from = ev.from_label || shortAddr(ev.from), to = ev.to_label || shortAddr(ev.to);
+  push({
+    kind: "info",
+    title: `WHALE MOVE ${qty(ev.amount)} ${ev.coin} (${usd(ev.usd)})`,
+    body: `${from} to ${to} on ${CHAIN_NAME[ev.chain] ?? ev.chain}`,
+    href: "#/whales/wallets",
   });
 }

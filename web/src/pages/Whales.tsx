@@ -2,10 +2,10 @@ import { useMemo, useState } from "react";
 import CoinIcon from "../components/CoinIcon";
 import { useLive } from "../store";
 import { price, qty, time, usd } from "../format";
-import type { BigOrderEvent, Market, PositionEvent } from "../types";
+import type { BigOrderEvent, Market, PositionEvent, WalletMove } from "../types";
 import { POSITION_LABEL } from "../alerts";
 import { Paywall, useAccess, useCan } from "../components/Billing";
-import { apiGet } from "../api";
+import { apiGet, apiPost, getToken } from "../api";
 import { useEffect } from "react";
 import { useHashTab } from "../hashTab";
 import DataState from "../components/DataState";
@@ -22,7 +22,7 @@ const MINS = [0, 100_000, 250_000, 500_000, 1_000_000];
 export default function Whales() {
   const whales = useLive((s) => s.whales);
   const bigorders = useLive((s) => s.bigorders);
-  const [tab, setTab] = useHashTab(["trades", "orders", "positions"] as const, () => "trades");
+  const [tab, setTab] = useHashTab(["trades", "orders", "positions", "wallets"] as const, () => "trades");
   const positions = useLive((s) => s.positions);
   const canData = useCan("data");
   const canPos = useCan("positions");
@@ -60,9 +60,11 @@ export default function Whales() {
           <button className={tab === "trades" ? "on" : ""} onClick={() => setTab("trades")}>Big trades (executed)</button>
           <button className={tab === "orders" ? "on" : ""} onClick={() => setTab("orders")}>Big orders (placed / filled / pulled)</button>
           <button className={tab === "positions" ? "on" : ""} onClick={() => setTab("positions")}>Longs &amp; shorts</button>
+          <button className={tab === "wallets" ? "on" : ""} onClick={() => setTab("wallets")}>Wallet moves (on-chain)</button>
         </div>
       </div>
-      {tab === "positions" ? (canPos ? <PositionsList items={positions} /> : <Paywall feature="positions" />)
+      {tab === "wallets" ? <WalletMoves />
+        : tab === "positions" ? (canPos ? <PositionsList items={positions} /> : <Paywall feature="positions" />)
         : !canData ? (tab === "orders" ? <Paywall feature="data" title="Big orders, live" /> : <WhalesPreview />)
         : tab === "orders" ? <OrdersList items={bigorders} /> : <>
       <div className="toolbar">
@@ -246,5 +248,107 @@ function PositionsList({ items }: { items: PositionEvent[] }) {
         When it drops, positions are being closed. <b>Liquidations</b> are positions Binance closed by force.
       </p>
     </>
+  );
+}
+
+
+// ---------------------------------------------------------------- whale wallet moves (on-chain)
+const CHAINS: Record<string, string> = { btc: "Bitcoin", eth: "Ethereum", xrp: "XRP Ledger", tron: "Tron" };
+const shortA = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
+interface ChainInfo { enabled: boolean; live?: boolean; delay_min?: number; min_usd?: number; items: WalletMove[]; status: Record<string, { ok: number | null; error: string }> }
+
+function Addr({ a, label, url, more = 0 }: { a: string; label?: string; url?: string; more?: number }) {
+  const text = label || shortA(a);
+  return <span title={a}>{url ? <a href={url} target="_blank" rel="noreferrer">{text}</a> : text}{more > 0 && <span className="muted"> +{more} more</span>}</span>;
+}
+
+function WalletMoves() {
+  const live = useLive((s) => s.chain);
+  const [info, setInfo] = useState<ChainInfo | null | "error">(null);
+  const [coin, setCoin] = useState("all");
+  const [min, setMin] = useState(0);
+  const load = () => apiGet<ChainInfo>("/api/onchain").then(setInfo).catch(() => setInfo((x) => (x && x !== "error" ? x : "error")));
+  useEffect(() => { load(); const iv = window.setInterval(load, 60_000); return () => window.clearInterval(iv); }, []);
+  const d = info && info !== "error" ? info : null;
+  const merged = new Map<string, WalletMove>();
+  [...(d?.live ? live : []), ...(d?.items ?? [])].forEach((m) => { if (!merged.has(m.id)) merged.set(m.id, m); });
+  const all = [...merged.values()].sort((a, b) => b.time - a.time);
+  const list = all.filter((m) => (coin === "all" || m.coin === coin) && m.usd >= min);
+  const now = Date.now();
+  return (
+    <>
+      <p className="muted small" style={{ margin: "4px 0 12px" }}>
+        Big transfers between wallets, read straight from the blockchains: Bitcoin blocks, Ethereum (ETH, USDT, USDC), the XRP Ledger and USDT on Tron.
+        Only moves worth {usd(d?.min_usd ?? 1_000_000)} or more. Wallets show as addresses (free sources don't say who owns them); click one to see it on the explorer.
+      </p>
+      {info === "error" && <p className="muted">Wallet moves could not load. Try again in a minute.</p>}
+      {d && !d.enabled && <p className="muted">Wallet tracking is switched off on this server.</p>}
+      {d && !d.live && <div className="softbanner" style={{ margin: "0 0 12px" }}>Free preview: the last {d.items.length || "few"} moves, at least {d.delay_min} minutes old. <a href="#/pricing">Live moves and alerts are in Lite and Pro.</a></div>}
+      <div className="toolbar">
+        <div className="seg">
+          {["all", "BTC", "ETH", "USDT", "USDC", "XRP"].map((c) => <button key={c} className={coin === c ? "on" : ""} onClick={() => setCoin(c)}>{c === "all" ? "All" : c}</button>)}
+        </div>
+        <select aria-label="Smallest move" value={min} onChange={(e) => setMin(Number(e.target.value))}>
+          {[0, 5_000_000, 10_000_000, 50_000_000, 100_000_000].map((v) => <option key={v} value={v}>{v ? `${usd(v)}+` : "Any size"}</option>)}
+        </select>
+        {d && <span className="small muted chainstat">{Object.entries(d.status).map(([c, st]) => (
+          <span key={c} className={st.error ? "down" : ""} title={st.error || undefined}>{CHAINS[c] ?? c}: {st.error ? "not reachable" : st.ok ? `checked ${Math.max(0, Math.round((now - st.ok) / 60000))} min ago` : "starting"}</span>
+        ))}</span>}
+      </div>
+      <div className="tablewrap">
+        <table className="grid">
+          <thead><tr><th className="left">Time</th><th className="left">Coin</th><th>Amount</th><th>Value</th><th className="left">From</th><th className="left">To</th><th className="left">Chain</th><th className="left">Tx</th></tr></thead>
+          <tbody>
+            {!d && info !== "error" && <tr><td colSpan={8}><div className="skel" style={{ height: 120 }} /></td></tr>}
+            {d && !list.length && <tr style={{ cursor: "default" }}><td colSpan={8} className="muted" style={{ textAlign: "center", padding: 28 }}>No big wallet moves {all.length ? "match these filters" : "yet. They appear as the blockchains confirm them (Bitcoin about every 10 minutes)"}.</td></tr>}
+            {list.map((m) => (
+              <tr key={m.id} style={{ cursor: "default" }}>
+                <td className="left">{new Date(m.time).toLocaleTimeString()}</td>
+                <td className="left"><span className="row" style={{ gap: 8 }}><CoinIcon base={m.coin} size={18} /><b>{m.coin}</b></span></td>
+                <td className="num">{qty(m.amount)}</td>
+                <td className="num"><b>{usd(m.usd)}</b></td>
+                <td className="left"><Addr a={m.from} label={m.from_label} url={m.from_url} more={m.from_more} /></td>
+                <td className="left"><Addr a={m.to} label={m.to_label} url={m.to_url} /></td>
+                <td className="left">{CHAINS[m.chain] ?? m.chain}</td>
+                <td className="left">{m.tx_url ? <a href={m.tx_url} target="_blank" rel="noreferrer">{shortA(m.tx)}</a> : shortA(m.tx)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {getToken() && <WalletNames />}
+      <p className="small muted">A move between wallets is not a buy or a sell: coins sent to an exchange may be sold, coins leaving one are often kept. Not financial advice.</p>
+    </>
+  );
+}
+
+/** Owner only: name wallets (for example an exchange's hot wallet) so moves show the name instead of the address. */
+function WalletNames() {
+  const [labels, setLabels] = useState<Record<string, string> | null>(null);
+  const [addr, setAddr] = useState("");
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => { apiGet<{ labels: Record<string, string> }>("/api/onchain/labels").then((j) => setLabels(j.labels)).catch(() => setLabels(null)); }, []);
+  if (labels === null) return null; // not the owner
+  const save = async (a: string, n: string) => {
+    try { const j = await apiPost<{ labels: Record<string, string> }>("/api/onchain/labels", { address: a, name: n }); setLabels(j.labels); setAddr(""); setName(""); setMsg(null); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <section className="card" style={{ margin: "16px 0" }}>
+      <h3 style={{ marginTop: 0 }}>Wallet names (owner)</h3>
+      <p className="muted small">Name wallets you know, for example from Etherscan or Tronscan labels. Everyone then sees the name instead of the address.</p>
+      <form className="row" style={{ gap: 8, flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); save(addr, name); }}>
+        <input aria-label="Wallet address" placeholder="Wallet address" value={addr} onChange={(e) => setAddr(e.target.value)} style={{ flex: "2 1 260px" }} />
+        <input aria-label="Name" placeholder="Name, e.g. Binance hot wallet" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} style={{ flex: "1 1 180px" }} />
+        <button className="primary" style={{ width: "auto" }}>Save name</button>
+      </form>
+      {msg && <p className="small down">{msg}</p>}
+      {Object.keys(labels).length > 0 && (
+        <ul className="small" style={{ paddingLeft: 18 }}>
+          {Object.entries(labels).map(([a, n]) => <li key={a}><b>{n}</b> <span className="muted">{a}</span> <button className="textbtn" type="button" onClick={() => save(a, "")}>remove</button></li>)}
+        </ul>
+      )}
+    </section>
   );
 }

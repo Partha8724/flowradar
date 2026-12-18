@@ -1457,3 +1457,4 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .paysum > div { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--hair); border-radius: 12px; background: var(--surface-2); }
 .paysum b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .payreport input, .payreport select { width: auto; min-width: 160px; }
+.chainstat { display: inline-flex; gap: 12px; flex-wrap: wrap; }

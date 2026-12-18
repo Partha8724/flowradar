@@ -54,6 +54,13 @@ export function AlertBell() {
               {ORDER_STEPS.map((v) => <option key={v} value={v}>{label(v)}</option>)}
             </select>
           </div>
+          <label className="chk"><input type="checkbox" checked={s.walletMoves} onChange={(e) => updateSettings({ walletMoves: e.target.checked })} /> Whale wallet moves on the blockchains (BTC, ETH, USDT, USDC, XRP)</label>
+          <div className="field">
+            <span>Wallet move size at least</span>
+            <select aria-label="Smallest wallet move to alert" value={s.minMoveUsd} onChange={(e) => updateSettings({ minMoveUsd: Number(e.target.value) })}>
+              {[1_000_000, 5_000_000, 10_000_000, 25_000_000, 50_000_000, 100_000_000].map((v) => <option key={v} value={v}>{label(v)}</option>)}
+            </select>
+          </div>
           <label className="chk"><input type="checkbox" checked={s.starredOnly} onChange={(e) => updateSettings({ starredOnly: e.target.checked })} /> Only my starred coins</label>
           <label className="chk"><input type="checkbox" checked={s.popularOnly} onChange={(e) => updateSettings({ popularOnly: e.target.checked })} /> Only popular coins (BTC, ETH, XRP, SOL, gold…)</label>
           <div className="field">

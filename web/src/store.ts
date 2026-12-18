@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import type { BigOrderEvent, PositionEvent, FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey } from "./types";
-import { onBigOrder, onPosition, onWhale } from "./alerts";
+import type { BigOrderEvent, PositionEvent, FocusInitMsg, FocusMsg, Market, MetalsMsg, ScannerRow, TodayRow, WhaleEvent, WindowKey, WalletMove } from "./types";
+import { onBigOrder, onPosition, onWhale, onWalletMove } from "./alerts";
 import { apiPost, getLicense, getToken, setToken } from "./api";
 
 type Status = "connecting" | "live" | "offline";
@@ -17,6 +17,7 @@ interface State {
   today: { market: Market; rows: TodayRow[]; ts: number } | null;
   bigorders: BigOrderEvent[];
   positions: PositionEvent[];
+  chain: WalletMove[];
   problem: string | null;
   problemSoft: boolean;
   access: Access;
@@ -58,7 +59,7 @@ export function apiUrl(path: string): string {
 
 /** One WebSocket to the FlowRadar server, shared by the whole app. */
 class LiveStore {
-  state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], problem: null, problemSoft: false, lastMessageAt: 0,
+  state: State = { status: "connecting", auth: "checking", markets: [], scanner: null, whales: [], metals: null, today: null, bigorders: [], positions: [], chain: [], problem: null, problemSoft: false, lastMessageAt: 0,
     access: { tier: "pro", features: ["data", "alerts", "forex", "positions", "signals"], exp: 0, id: "" }, scannerLocked: 0, todayLocked: 0, via: "socket", accessKnown: false, waking: false, everLive: false };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
@@ -224,6 +225,15 @@ class LiveStore {
         void _t;
         this.set({ bigorders: [ev as BigOrderEvent, ...this.state.bigorders].slice(0, 300), lastMessageAt: now });
         onBigOrder(ev as BigOrderEvent);
+        break;
+      }
+      case "chain": {
+        const { type: _t, ...ev } = m;
+        void _t;
+        const mv = ev as WalletMove;
+        if (this.state.chain.some((x) => x.id === mv.id)) break;
+        this.set({ chain: [mv, ...this.state.chain].slice(0, 300), lastMessageAt: now });
+        onWalletMove(mv);
         break;
       }
       case "positions":

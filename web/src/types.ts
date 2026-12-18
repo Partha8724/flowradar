@@ -231,3 +231,10 @@ export interface BigOrdersSummary {
   flashed_1h: number;
   resting: { side: "BID" | "ASK"; price: number; usd: number; qty: number; age_sec: number }[];
 }
+
+/** A big move between wallets on a blockchain (see backend onchain.py). */
+export interface WalletMove {
+  id: string; chain: "btc" | "eth" | "xrp" | "tron"; coin: string; amount: number; usd: number;
+  from: string; to: string; from_more: number; tx: string; time: number;
+  from_label?: string; to_label?: string; tx_url?: string; from_url?: string; to_url?: string;
+}
