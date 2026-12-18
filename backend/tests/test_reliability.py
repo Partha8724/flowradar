@@ -48,7 +48,7 @@ def test_old_trade_ids_are_forgotten_so_memory_stays_small():
     f = SymbolFlow("spot", "BTCUSDT")
     for i in range(5000):
         f.seen_trade(i)
-    assert len(f._seen_set) == 4000
+    assert len(f._seen_set) == 1500
     assert not f.seen_trade(0)  # long gone, counted as new
 
 
@@ -190,3 +190,21 @@ def test_a_broken_alert_channel_never_breaks_the_check():
                   signals_error=lambda: "", notify=boom, started=0)
     mon.check(now)
     assert len(mon.check(now + 30)) == 1
+
+
+def test_finished_seconds_are_packed_and_read_the_same():
+    """A finished second is packed into one block of numbers (memory on a 512 MB server) and still reads like a Bucket."""
+    import time as _t
+    from flowradar.engine import FrozenBucket
+    f = SymbolFlow("spot", "BTCUSDT")
+    t0 = int(_t.time()) // 60 * 60 - 120  # two seconds inside one minute
+    f.add_trade(t0 * 1000, 100.0, 2.0, True, 1e9, trade_id=1)
+    f.add_trade(t0 * 1000 + 5, 101.0, 1.0, False, 1e9, trade_id=2)
+    f.add_trade((t0 + 1) * 1000, 102.0, 1.0, True, 1e9, trade_id=3)
+    old = f.history[0]
+    assert isinstance(old, FrozenBucket) and f.history[-1] is f.current
+    assert old.sec == t0 and isinstance(old.sec, int) and old.trades == 2
+    assert old.buy_q == 200.0 and old.sell_q == 101.0 and old.high == 101.0 and old.low == 100.0 and old.close == 101.0
+    assert f.windows["1m"].buckets[0] is old  # the windows point at the packed second too
+    assert f.windows["1m"].tot["buy_q"] == 302.0
+    assert f.candles(60)[-1][5] == 403  # candles still built from the packed seconds

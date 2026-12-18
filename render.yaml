@@ -61,8 +61,8 @@ services:
         sync: false
       - key: DATABASE_URL          # permanent bot trade history: a free Postgres URL (Neon / Supabase). Empty = SQLite (lost on Render restarts)
         sync: false
-      - key: ACCOUNTS_ENABLED      # 1 = customers can create an email account (needs DATABASE_URL on Render)
-        value: "0"
+      - key: ACCOUNTS_ENABLED      # 1 = customers can create an email account (needs DATABASE_URL on Render). Set it in the Render dashboard; a blueprint sync keeps your value
+        sync: false
       - key: BREVO_API_KEY         # https://brevo.com API key for the 6-digit sign-in codes (free: 300 emails a day)
         sync: false
       - key: RESEND_API_KEY        # or a https://resend.com API key instead (needs a domain you own)
