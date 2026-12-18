@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { IChartApi } from "lightweight-charts";
 import { apiGet } from "../api";
 import CoinIcon from "../components/CoinIcon";
+import SizeCalc from "../components/SizeCalc";
 import Star from "../components/Star";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
@@ -89,6 +90,8 @@ export default function Signals() {
         {list.map((s) => <SignalCard key={`${s.symbol}-${s.time}-${s.kind}`} s={s} hours={d?.lookahead_h ?? 48} />)}
       </div>
 
+      <p className="small">Every signal shown here is written down the moment it appears, with its result after fees: <a href="#/signals/record">see the full public record</a>. Signals are data, not financial advice.</p>
+
       <p className="small muted">Prefer it automatic? The <a href="#/bot">AI bots</a> trade on their own (demo money first). Signals here are for you to decide: nothing trades by itself.</p>
 
       {d && (
@@ -159,6 +162,7 @@ function SignalCard({ s, hours }: { s: Sig; hours: number }) {
         <div><dt>Target 2</dt><dd className="up">{price(s.tp2)} <small>{pct(s.tp2)}</small></dd></div>
       </dl>
       <div className="small sigmeta">Reward to risk {s.rr1}:1 to target 1. Now {price(s.price)} ({pc(s.move, 2)} since the signal).</div>
+      <SizeCalc entry={s.entry} sl={s.sl} tp1={s.tp1} />
       <div className="sigwhy">
         <div className="label">Why this trade</div>
         <ul>{s.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
