@@ -7,8 +7,6 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 
-from .util import fmt_price
-
 DAY_MS = 86_400_000
 
 
@@ -21,6 +19,13 @@ def usd(x: float) -> str:
     if a >= 1e3:
         return f"${a / 1e3:.0f}K"
     return f"${a:.0f}"
+
+
+def fmt_price(p: float) -> str:
+    """Same decimals as the web app's price()."""
+    a = abs(p)
+    d = 2 if a >= 1000 else 3 if a >= 10 else 4 if a >= 1 else 5 if a >= 0.01 else 8
+    return f"{p:,.{d}f}"
 
 
 def _base(sym: str) -> str:

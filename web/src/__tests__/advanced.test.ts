@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { fundingText, fundingYearly } from "../components/FuturesData";
 import { journalHeadline, type JournalSummary } from "../components/Journal";
