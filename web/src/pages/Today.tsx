@@ -9,6 +9,7 @@ import FlowMap, { type FlowTile } from "../components/FlowMap";
 import type { Market, MT5View, TodayRow, WindowKey } from "../types";
 import { Icon, Rank } from "../components/Icon";
 import DataState from "../components/DataState";
+import DailyNote from "../components/DailyNote";
 
 type MapSource = "today" | WindowKey;
 
@@ -110,6 +111,7 @@ export default function Today() {
           <p>Where the money went since {DAY_START}.</p>
         </div>
       </div>
+      <DailyNote />
       <div className="toolbar">
         <div className="seg">
           {(["spot", "futures"] as Market[]).map((m) => (

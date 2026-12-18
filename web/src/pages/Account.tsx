@@ -3,6 +3,7 @@ import { apiGet, apiPost } from "../api";
 import { ModeBanner, MoneySwitch, useTradeStatus } from "../components/TradePanel";
 import ConnectBinance from "../components/ConnectBinance";
 import ConnectReal from "../components/ConnectReal";
+import Journal from "../components/Journal";
 import LossGuard from "../components/LossGuard";
 import { getTradeMode, type AccountKind } from "../api";
 import { price, qty, time, usd, word } from "../format";
@@ -166,6 +167,7 @@ export default function Account() {
           </tbody></table>
         )}
       </section>
+      <Journal />
     </div>
   );
 }

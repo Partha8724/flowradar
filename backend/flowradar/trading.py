@@ -341,6 +341,32 @@ class Trader:
         path = "/api/v3/order" if market == "spot" else "/fapi/v1/order"
         return await self.accounts[market].request("GET", path, {"symbol": symbol, "orderId": int(order_id)})
 
+    async def fills(self, market: str, days: int = 7) -> tuple[list[dict], list[str]]:
+        """Your own fills of the last days (Binance keeps 7 days for these calls) and the coins that were read.
+        Futures: every coin with a fee or profit in that time. Spot: coins you hold plus the biggest coins."""
+        self._need()
+        acc = self.accounts[market]
+        since = int(time.time() * 1000) - max(1, min(7, days)) * 86_400_000
+        if market == "futures":
+            income = await acc.request("GET", "/fapi/v1/income", {"limit": 1000})
+            syms = sorted({str(i.get("symbol")) for i in income or [] if i.get("symbol") and int(i.get("time") or 0) >= since})
+        else:
+            bal = await self.account("spot")
+            held = [b["asset"] + "USDT" for b in bal["balances"] if b["asset"] not in ("USDT", "USDC", "FDUSD")]
+            syms = list(dict.fromkeys(held + ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"]))
+        syms = syms[:20]  # each call costs request weight; 20 coins stays far under Binance's limits
+        path = "/fapi/v1/userTrades" if market == "futures" else "/api/v3/myTrades"
+        out: list[dict] = []
+        for sym in syms:
+            try:
+                rows = await acc.request("GET", path, {"symbol": sym, "limit": 1000})
+            except TradeError as e:
+                if "-1121" in str(e):  # not a coin on this exchange
+                    continue
+                raise
+            out += [r for r in rows or [] if int(r.get("time") or 0) >= since]
+        return out, syms
+
     async def open_orders(self, market: str, symbol: str | None = None) -> list[dict]:
         self._need()
         path = "/api/v3/openOrders" if market == "spot" else "/fapi/v1/openOrders"
