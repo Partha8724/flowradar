@@ -29,6 +29,7 @@ from .backup import from_env as backup_from_env
 from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
 from .bigtraders import BigTradersBoard
+from .hltraders import HLClient, HLError, TraderDesk, valid_addr
 from .accounts import AccountStore
 from .users import UserError, Users
 from .bot import Bot, Runner, demo_trader
@@ -161,6 +162,7 @@ class FlowRadar:
         self.bigorders: deque[dict] = deque(maxlen=300)
         self.positions: PositionTracker | None = None
         self.bigtraders: BigTradersBoard | None = None
+        self.traders: TraderDesk | None = None
         self.auth = Auth(cfg.app_password, cfg.session_hours, cfg.owner_totp_secret)
         self.today: dict[str, TodayPoller] = {}
         self._ticks = 0
@@ -216,6 +218,8 @@ class FlowRadar:
         if self.cfg.big_traders_enabled:
             # REST only (no futures streams needed), so it is tried even where futures streams are off
             self.bigtraders = BigTradersBoard(self.rest["futures"], lambda: list(self.cfg.big_traders_symbols))
+        if self.cfg.top_traders_enabled:
+            self.traders = TraderDesk(HLClient(self.session, self.cfg.hl_info_url, self.cfg.hl_board_url))
         self.klines = KlineCache(self.rest)
         # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
         self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
@@ -276,6 +280,7 @@ class FlowRadar:
             asyncio.create_task(self.backup.run(before_save=self.bot.save if self.bot else None)),
         ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + (
             [asyncio.create_task(self.bigtraders.run())] if self.bigtraders else []) + (
+            [asyncio.create_task(self.traders.run())] if self.traders else []) + (
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
@@ -447,6 +452,60 @@ class FlowRadar:
             "updated": bt.updated if bt else 0, "ts": now_ms(),
             "source": "Binance USD-M futures, 5-minute data",
         }, dumps=dumps)
+
+    # ---------- top traders to follow (Hyperliquid) ----------
+    TRADERS_FREE_RANKS = 5  # full cards free for the top 5; every trader with the positions plan
+    FOLLOW_FREE = 1  # traders a free visitor can follow; with the alerts plan:
+    FOLLOW_PAID = 20
+
+    def _trader_open(self, access: Access, addr: str) -> bool:
+        if access.has("positions"):
+            return True
+        b = self.traders.names().get(addr) if self.traders else None
+        return bool(b and b["rank"] <= self.TRADERS_FREE_RANKS)
+
+    async def traders_api(self, request: web.Request) -> web.Response:
+        """Hyperliquid's biggest profitable accounts and their latest position changes."""
+        td = self.traders
+        access = self._access(request)
+        board = td.board if td else []
+        return web.json_response({
+            "enabled": td is not None, "rows": board, "updated": td.board_at if td else 0,
+            "moves": td.moves_for([b["addr"] for b in board[:25]], limit=30) if td else [],
+            "error": (td.error if td else "Top traders are off on this server"),
+            "free_ranks": self.TRADERS_FREE_RANKS, "all_open": access.has("positions"),
+            "follow_limit": self.FOLLOW_PAID if access.has("alerts") else self.FOLLOW_FREE,
+            "ts": now_ms(), "source": "Hyperliquid public API",
+        }, dumps=dumps)
+
+    async def trader_api(self, request: web.Request) -> web.Response:
+        addr = request.match_info["addr"].lower()
+        if not valid_addr(addr):
+            return web.json_response({"error": "That is not a Hyperliquid account address."}, status=400)
+        if not self.traders:
+            return web.json_response({"error": "Top traders are off on this server"}, status=503)
+        if not self._trader_open(self._access(request), addr):
+            return self._locked("positions")
+        try:
+            return web.json_response(await self.traders.detail(addr), dumps=dumps)
+        except HLError as e:
+            return web.json_response({"error": str(e)}, status=502)
+
+    async def trader_moves_api(self, request: web.Request) -> web.Response:
+        """Moves of the traders this browser follows (it asks every ~15 s); asking keeps them watched."""
+        if not self.traders:
+            return web.json_response({"error": "Top traders are off on this server", "moves": []}, status=503)
+        access = self._access(request)
+        limit = self.FOLLOW_PAID if access.has("alerts") else self.FOLLOW_FREE
+        want = [a.strip().lower() for a in request.query.get("addrs", "").split(",") if valid_addr(a.strip())]
+        want = [a for a in dict.fromkeys(want) if self._trader_open(access, a)][:limit]
+        try:
+            since = int(request.query.get("since", "0") or 0)
+        except ValueError:
+            since = 0
+        self.traders.follow(want)
+        return web.json_response({"moves": self.traders.moves_for(want, since), "watching": want, "limit": limit,
+                                  "error": self.traders.error, "ts": now_ms()}, dumps=dumps)
 
     # ---------- events ----------
     def _on_whale(self, ev: dict) -> None:
@@ -1766,6 +1825,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/positions", fr.positions_api)
     app.router.add_get("/api/bigtraders", fr.bigtraders_api)
     app.router.add_get("/api/flow", fr.flow_api)
+    app.router.add_get("/api/traders", fr.traders_api)
+    app.router.add_get("/api/traders/moves", fr.trader_moves_api)
+    app.router.add_get("/api/traders/{addr}", fr.trader_api)
     app.router.add_post("/api/login", fr.login_api)
     app.router.add_get("/api/auth", fr.auth_api)
     app.router.add_get("/api/trade/status", fr.trade_status)

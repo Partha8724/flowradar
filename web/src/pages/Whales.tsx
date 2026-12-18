@@ -12,6 +12,7 @@ import DataState from "../components/DataState";
 import { WhalesPreview } from "../components/FreePreview";
 import MoneyFlow from "../components/MoneyFlow";
 import BigTradersBoard from "../components/BigTradersBoard";
+import TopTraders from "../components/TopTraders";
 
 /** Empty until the first message from the server arrives; then a plain "nothing yet" text. */
 function EmptyList({ text }: { text: string }) {
@@ -24,7 +25,7 @@ const MINS = [0, 100_000, 250_000, 500_000, 1_000_000];
 export default function Whales() {
   const whales = useLive((s) => s.whales);
   const bigorders = useLive((s) => s.bigorders);
-  const [tab, setTab] = useHashTab(["trades", "orders", "positions", "wallets", "bigtraders"] as const, () => "trades");
+  const [tab, setTab] = useHashTab(["trades", "orders", "positions", "wallets", "bigtraders", "traders"] as const, () => "trades");
   const positions = useLive((s) => s.positions);
   const canData = useCan("data");
   const canPos = useCan("positions");
@@ -64,9 +65,11 @@ export default function Whales() {
           <button className={tab === "positions" ? "on" : ""} onClick={() => setTab("positions")}>Longs &amp; shorts</button>
           <button className={tab === "wallets" ? "on" : ""} onClick={() => setTab("wallets")}>Wallet moves (on-chain)</button>
           <button className={tab === "bigtraders" ? "on" : ""} onClick={() => setTab("bigtraders")}>Big traders</button>
+          <button className={tab === "traders" ? "on" : ""} onClick={() => setTab("traders")}>Top traders to follow</button>
         </div>
       </div>
-      {tab === "bigtraders" ? <div className="bigtraders-page"><MoneyFlow /><BigTradersBoard /></div>
+      {tab === "traders" ? <TopTraders />
+        : tab === "bigtraders" ? <div className="bigtraders-page"><MoneyFlow /><BigTradersBoard /></div>
         : tab === "wallets" ? <WalletMoves />
         : tab === "positions" ? (canPos ? <PositionsList items={positions} /> : <Paywall feature="positions" />)
         : !canData ? (tab === "orders" ? <Paywall feature="data" title="Big orders, live" /> : <WhalesPreview />)

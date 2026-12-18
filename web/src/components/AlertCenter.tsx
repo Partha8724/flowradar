@@ -55,6 +55,7 @@ export function AlertBell() {
             </select>
           </div>
           <label className="chk"><input type="checkbox" checked={s.walletMoves} onChange={(e) => updateSettings({ walletMoves: e.target.checked })} /> Whale wallet moves on the blockchains (BTC, ETH, USDT, USDC, XRP)</label>
+          <label className="chk"><input type="checkbox" checked={s.traders} onChange={(e) => updateSettings({ traders: e.target.checked })} /> Moves of the top traders you follow (Hyperliquid)</label>
           <div className="field">
             <span>Wallet move size at least</span>
             <select aria-label="Smallest wallet move to alert" value={s.minMoveUsd} onChange={(e) => updateSettings({ minMoveUsd: Number(e.target.value) })}>

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { BigOrderEvent, PositionEvent, WalletMove, WhaleEvent } from "./types";
+import { moveLine, traderName, type TraderMove } from "./topTraders";
 import { price, qty, usd } from "./format";
 import { isStarred } from "./watchlist";
 
@@ -17,6 +18,7 @@ export interface AlertSettings {
   watch: string; // comma separated coins, empty = all
   starredOnly: boolean; // only coins starred in "My coins"
   walletMoves: boolean; // big transfers between wallets on the blockchains
+  traders: boolean; // moves of the Hyperliquid traders you follow
   minMoveUsd: number;
 }
 
@@ -42,6 +44,7 @@ const DEFAULTS: AlertSettings = {
   watch: "",
   starredOnly: false,
   walletMoves: true,
+  traders: true,
   minMoveUsd: 5_000_000,
 };
 const POPULAR = new Set(["BTC", "ETH", "XRP", "SOL", "BNB", "DOGE", "ADA", "TRX", "LINK", "AVAX", "SUI", "DOT", "LTC", "BCH", "SHIB", "PEPE", "XLM", "HBAR", "UNI", "XAU", "XAG", "PAXG"]);
@@ -205,5 +208,20 @@ export function onWalletMove(ev: WalletMove) {
     title: `WHALE MOVE ${qty(ev.amount)} ${ev.coin} (${usd(ev.usd)})`,
     body: `${from} to ${to} on ${CHAIN_NAME[ev.chain] ?? ev.chain}`,
     href: "#/whales/wallets",
+  });
+}
+
+/** A followed trader opened, added to, cut, closed or flipped a position (always shown: you chose to follow them). */
+export function onTraderMove(m: TraderMove) {
+  if (!settings.enabled || !settings.traders) return;
+  const growing = m.kind === "OPEN" || m.kind === "ADD" || m.kind === "FLIP";
+  const kind: Toast["kind"] = !growing ? "info" : m.side === "LONG" ? "buy" : "sell";
+  const at = m.entry ? `, entry ${price(m.entry)}` : "";
+  const lev = m.lev ? `, ${m.lev}x` : "";
+  push({
+    kind,
+    title: `${traderName(m).toUpperCase()}: ${m.kind} ${m.side} ${m.coin}`,
+    body: `${moveLine(m)}${m.kind === "CLOSE" ? "" : `${at}${lev}`}. Open their card to copy it.`,
+    href: `#/whales/traders/${m.addr}`,
   });
 }

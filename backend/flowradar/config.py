@@ -200,6 +200,9 @@ class Settings:
     trial_days: float = field(default_factory=lambda: _env_float("TRIAL_DAYS", 3))
     free_coins: list[str] = field(default_factory=lambda: _env_list("FREE_COINS", "BTCUSDT,ETHUSDT"))
     # big traders board: Binance top-trader long/short (USD-M futures, 5-minute data) for these coins
+    top_traders_enabled: bool = field(default_factory=lambda: _env("TOP_TRADERS_ENABLED", "1") == "1")
+    hl_info_url: str = field(default_factory=lambda: _env("HL_INFO_URL", "https://api.hyperliquid.xyz/info"))
+    hl_board_url: str = field(default_factory=lambda: _env("HL_BOARD_URL", "https://stats-data.hyperliquid.xyz/Mainnet/leaderboard"))
     big_traders_enabled: bool = field(default_factory=lambda: _env("BIG_TRADERS_ENABLED", "1") == "1")
     big_traders_symbols: list[str] = field(default_factory=lambda: _env_list(
         "BIG_TRADERS_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT,ADAUSDT,LINKUSDT,AVAXUSDT,SUIUSDT,LTCUSDT,TRXUSDT"))
