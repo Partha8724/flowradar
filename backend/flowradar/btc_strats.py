@@ -301,6 +301,7 @@ log = logging.getLogger("strategies")
 TF_MS = {"1d": 86_400_000, "4h": 14_400_000}
 HISTORY_START_MS = 1_483_228_800_000  # 2017-01-01 UTC (each coin's history starts when Binance listed it)
 BOARD_SIZE = 20  # top coins by 24h volume kept fresh for the board
+FORGET_AFTER_SEC = 3600  # coins off the board that nobody opened for an hour are removed from memory completely
 KEEP_IN_MEMORY_SEC = 900  # candles of a coin nobody looked at for 15 minutes are dropped from memory (kept on disk)
 SYMBOL_RE = re.compile(r"^[A-Z0-9]{2,20}USDT$")
 
@@ -423,8 +424,13 @@ class StrategyHub:
             if len(cs) < 3:
                 continue
             r = run(cs, s)
-            c.results[k] = r
             c.summary[k] = stats(r)
+            # keep only what the pages show: the curves at chart size and the latest signal (full curves of every
+            # coin would not fit a 512 MB server)
+            r.equity = [tuple(x) for x in downsample(r.equity)]
+            r.hold = [tuple(x) for x in downsample(r.hold)]
+            r.events = r.events[-1:]
+            c.results[k] = r
         c.info = {tf: {"candles": len(cs), "from": cs[0][0] if cs else None, "to": cs[-1][0] if cs else None} for tf, cs in c.candles.items()}
         c.updated = int(time.time() * 1000)
 
@@ -465,9 +471,14 @@ class StrategyHub:
             for sym in want or ["BTCUSDT"]:
                 await self.ensure(sym, touch=False)  # Binance busy: the backup exchanges are used
                 await asyncio.sleep(3)
-            for c in self.coins.values():  # free memory of coins nobody is looking at
-                if c.candles is not None and time.time() - c.used > KEEP_IN_MEMORY_SEC and not c.lock.locked():
+            board = set(self.board_symbols())
+            for sym, c in list(self.coins.items()):  # free memory of coins nobody is looking at
+                if c.lock.locked():
+                    continue
+                if c.candles is not None and time.time() - c.used > KEEP_IN_MEMORY_SEC:
                     c.candles = None
+                if sym not in board and time.time() - c.used > FORGET_AFTER_SEC:
+                    del self.coins[sym]  # opened once long ago: rebuilt from the saved candles if someone opens it again
             await asyncio.sleep(300)
 
     # ---------- views ----------

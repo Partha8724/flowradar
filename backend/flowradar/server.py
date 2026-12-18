@@ -309,6 +309,7 @@ class FlowRadar:
                     self.bot.add_runner(aid, *keys)
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
+            asyncio.create_task(self._memory_log_loop()),
             asyncio.create_task(self._tick_loop()),
             asyncio.create_task(self.monitor.run()),
             asyncio.create_task(self._focus_loop()),
@@ -338,6 +339,15 @@ class FlowRadar:
         await self.session.close()
 
     # ---------- loops ----------
+    async def _memory_log_loop(self) -> None:
+        """One log line every 10 minutes with the memory in use, so a slow rise shows in Render's logs before the 512 MB limit."""
+        while True:
+            await asyncio.sleep(600)
+            mb = _rss_mb()
+            if mb is not None:
+                coins = len(self.btc.coins) if getattr(self, "btc", None) else 0
+                (log.warning if mb > 420 else log.info)("memory: %d MB (strategy coins in memory: %d)", mb, coins)
+
     async def _universe_loop(self) -> None:
         while True:
             try:

@@ -88,19 +88,22 @@ class OkxLiqFeed:
             dq = self.events.setdefault(inst.removesuffix("-SWAP"), deque(maxlen=20000))
             for d in block.get("details") or []:
                 try:
-                    if now_ms - int(d.get("ts") or 0) > DAY_MS:
+                    ts = int(d.get("ts") or 0)
+                    if now_ms - ts > DAY_MS:
                         continue  # already over a day old
                 except (TypeError, ValueError):
                     continue
-                dq.append(d)
+                # only the five fields that are used, as one small row (a day of every coin's liquidations as full
+                # messages would take a lot of a small server's memory)
+                dq.append((d.get("bkPx"), d.get("sz"), ts, d.get("posSide"), d.get("side")))
                 n += 1
         for dq in self.events.values():
-            while dq and now_ms - int(dq[0].get("ts") or 0) > DAY_MS:
+            while dq and now_ms - dq[0][2] > DAY_MS:
                 dq.popleft()
         return n
 
     def block(self, uly: str) -> dict:
-        return {"data": [{"details": list(self.events.get(uly) or ())}]}
+        return {"data": [{"details": [{"bkPx": a, "sz": b, "ts": c, "posSide": d, "side": e} for a, b, c, d, e in self.events.get(uly) or ()]}]}
 
     async def run(self) -> None:
         delay = 2.0

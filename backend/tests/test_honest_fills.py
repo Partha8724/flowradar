@@ -74,3 +74,22 @@ def test_strategy_stats_show_loss_size_and_the_last_two_years():
     assert sp["older"]["trades"] + sp["recent"]["trades"] == s["trades"]
     assert sp["cut"] == rows[-1][0] - 730 * 86_400_000
     assert stats(run(rows[:500], STRATEGIES[0]))["split"] is None  # under 2 years of data: no split
+
+
+def test_strategy_results_kept_small_in_memory():
+    import random
+    from flowradar.btc_strats import STRATEGIES, Coin, StrategyHub
+    random.seed(2)
+    p, rows = 100.0, []
+    for i in range(4000):
+        o = p
+        p *= 1 + random.gauss(0.0005, 0.02)
+        rows.append([1_483_228_800_000 + i * 14_400_000, o, max(o, p) * 1.01, min(o, p) * 0.99, p, 1000.0])
+    h = StrategyHub.__new__(StrategyHub)
+    h.strats = {s["key"]: s for s in STRATEGIES}
+    c = Coin("XUSDT")
+    c.candles = {"1d": rows[:700], "4h": rows}
+    StrategyHub._compute(h, c)
+    for k, r in c.results.items():
+        assert len(r.equity) <= 601 and len(r.hold) <= 601 and len(r.events) <= 1
+        assert c.summary[k]["trades"] == len(r.trades)  # the summary was made from the full curves first
