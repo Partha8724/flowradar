@@ -173,7 +173,7 @@ def test_liq_feed_keeps_usdt_swaps_for_a_day():
             {"bkPx": "100000", "sz": "10", "posSide": "long", "side": "sell", "ts": str(NOW - 1000)},
             {"bkPx": "100000", "sz": "5", "posSide": "short", "side": "buy", "ts": str(NOW - 2 * 86_400_000)}]},
         {"instId": "BTC-USD-SWAP", "details": [{"bkPx": "1", "sz": "1", "posSide": "long", "ts": str(NOW)}]}]}
-    assert feed.add(msg, NOW) == 2
+    assert feed.add(msg, NOW) == 1  # the one older than a day is dropped
     block = feed.block("BTC-USDT")
     assert len(block["data"][0]["details"]) == 1  # the one older than a day is gone
     assert "BTC-USD" not in feed.events  # coin-margined swaps are left out

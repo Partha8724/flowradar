@@ -87,6 +87,11 @@ class OkxLiqFeed:
                 continue
             dq = self.events.setdefault(inst.removesuffix("-SWAP"), deque(maxlen=20000))
             for d in block.get("details") or []:
+                try:
+                    if now_ms - int(d.get("ts") or 0) > DAY_MS:
+                        continue  # already over a day old
+                except (TypeError, ValueError):
+                    continue
                 dq.append(d)
                 n += 1
         for dq in self.events.values():
