@@ -1,6 +1,11 @@
 /** The Android app (Capacitor) gives the page a few native plugins. Every helper here does nothing on the website. */
 type Plugins = {
-  App?: { getInfo(): Promise<{ version: string; build: string }> };
+  App?: {
+    getInfo(): Promise<{ version: string; build: string }>;
+    addListener?(event: "backButton", cb: (e: { canGoBack: boolean }) => void): Promise<{ remove(): Promise<void> }> | { remove(): Promise<void> };
+    exitApp?(): Promise<void>;
+    minimizeApp?(): Promise<void>;
+  };
   Haptics?: { impact(o: { style: "LIGHT" | "MEDIUM" | "HEAVY" }): Promise<void>; notification(o: { type: "SUCCESS" | "WARNING" | "ERROR" }): Promise<void> };
   SplashScreen?: { hide(o?: { fadeOutDuration?: number }): Promise<void> };
 };
@@ -35,4 +40,32 @@ export function compareVersions(a: string, b: string): number {
     if (d) return d > 0 ? 1 : -1;
   }
   return 0;
+}
+
+/**
+ * Android back button. Open sheets and menus register a handler that closes them (newest first); with none open,
+ * back goes to the previous screen, and on the first screen it puts the app in the background like other apps.
+ */
+const backStack: (() => void)[] = [];
+let backWired = false;
+
+export function onBack(close: () => void): () => void {
+  backStack.push(close);
+  wireBack();
+  return () => {
+    const i = backStack.lastIndexOf(close);
+    if (i >= 0) backStack.splice(i, 1);
+  };
+}
+
+export function wireBack(): void {
+  const app = plugins().App;
+  if (backWired || !app?.addListener) return;
+  backWired = true;
+  Promise.resolve(app.addListener("backButton", ({ canGoBack }) => {
+    const close = backStack.pop();
+    if (close) return close();
+    if (canGoBack && (location.hash || "#/") !== "#/") return history.back();
+    (app.minimizeApp ?? app.exitApp)?.call(app)?.catch(() => undefined);
+  })).catch(() => { backWired = false; });
 }
