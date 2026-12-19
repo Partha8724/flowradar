@@ -149,8 +149,11 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     let stop = false;
     let first = true;
+    let lastT = 0; // the chart only takes updates for its newest bar or a newer one
     const put = (rows: Row[]) => {
       for (const [t, o, h, l, c, v] of rows) {
+        if (t < lastT) continue;
+        lastT = t;
         candles.update({ time: t as UTCTimestamp, open: o, high: h, low: l, close: c });
         vol.update({ time: t as UTCTimestamp, value: v, color: c >= o ? tokA("up", 0.35) : tokA("down", 0.35) });
       }
@@ -163,6 +166,7 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
         if (first) {
           candles.setData(rows.map(([t, o, h, l, c]) => ({ time: t as UTCTimestamp, open: o, high: h, low: l, close: c })));
           vol.setData(rows.map(([t, o, , , c, v]) => ({ time: t as UTCTimestamp, value: v, color: c >= o ? tokA("up", 0.35) : tokA("down", 0.35) })));
+          lastT = rows.length ? rows[rows.length - 1][0] : 0;
           first = false;
           if (rows.length) setChg((rows[rows.length - 1][4] / rows[0][1] - 1) * 100);
         } else put(rows);
