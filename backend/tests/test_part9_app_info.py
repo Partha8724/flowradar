@@ -57,3 +57,9 @@ async def test_app_info_never_shows_a_fake_checksum_or_version():
     assert d["sha256"] is None
     d = await _info(None, None)  # GitHub unreachable: nothing invented
     assert d["version"] is None and d["sha256"] is None and d["url"].endswith("FlowRadar.apk")
+
+
+async def test_app_info_works_when_githubs_api_is_rate_limited():
+    sha = "b" * 64
+    d = await _info(None, {"version": "1.3.9", "size": 5_600_000, "sha256": sha, "signed": False, "built": "2026-12-19T10:00Z"})
+    assert d["version"] == "1.3.9" and d["size"] == 5_600_000 and d["sha256"] == sha and d["signed"] is False

@@ -1779,3 +1779,7 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
 .in-app body { overscroll-behavior-y: none; }
 .in-app .tabbar, .in-app .topbar, .in-app .sheet { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .in-app .page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* top bar: "Sign in" is one short pill, never two lines; on phones the status shows just "Live" */
+.topbar .right .linkbtn { display: inline-flex; align-items: center; width: auto; margin: 0; padding: 0 14px; min-height: 32px; border-radius: 999px; white-space: nowrap; }
+@media (max-width: 560px) { .topbar .status small { display: none; } }

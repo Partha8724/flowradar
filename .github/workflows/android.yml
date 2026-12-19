@@ -66,8 +66,11 @@ jobs:
           SIZE=$(stat -c %s FlowRadar.apk)
           SIGNED=$([ "$HAS_KEY" = "true" ] && echo true || echo false)
           CERT=$(sed 's/.*: //' cert.txt 2>/dev/null || true)
-          printf '{"version":"1.2.%s","build":%s,"size":%s,"sha256":"%s","signed":%s,"cert_sha256":"%s","built":"%s"}\n' \
-            "${{ github.run_number }}" "${{ github.run_number }}" "$SIZE" "$SHA" "$SIGNED" "$CERT" "$(date -u +%Y-%m-%dT%H:%MZ)" > app.json
+          # same major.minor as versionName in mobile/android/app/build.gradle, so the website shows the real version
+          MAJMIN=$(sed -n 's/.*versionName "\([0-9]*\.[0-9]*\)\..*/\1/p' mobile/android/app/build.gradle | head -1)
+          [ -n "$MAJMIN" ] || { echo "versionName not found in build.gradle"; exit 1; }
+          printf '{"version":"%s.%s","build":%s,"size":%s,"sha256":"%s","signed":%s,"cert_sha256":"%s","built":"%s"}\n' \
+            "$MAJMIN" "${{ github.run_number }}" "${{ github.run_number }}" "$SIZE" "$SHA" "$SIGNED" "$CERT" "$(date -u +%Y-%m-%dT%H:%MZ)" > app.json
           cat app.json
       - uses: actions/upload-artifact@v4
         with:
