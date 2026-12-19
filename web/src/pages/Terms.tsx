@@ -127,7 +127,8 @@ export function Privacy({ b }: { b: Billing | null }) {
     <div className="terms">
       <h4>What we store, and why</h4>
       <ul>
-        <li><b>No account, no name, no email needed</b> to use FlowRadar or to buy a plan.</li>
+        <li><b>No account, no name, no email needed</b> to use FlowRadar or to buy a plan. An account is optional.</li>
+        <li><b>If you create an account</b>: your email address, a scrambled (hashed) copy of your password, when you signed up and signed in, the plans linked to it, and one record per signed-in device (with its IP address). Sign-in codes go to your email through our email provider (Brevo).</li>
         <li><b>License key</b>: kept in your own browser (local storage) so the site knows your plan.</li>
         <li><b>Your watchlist and whether you saw the tour</b>: kept only in your own browser.</li>
         <li><b>Binance API keys</b> (only if you connect one): the secret is stored <b>encrypted</b> on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.</li>
@@ -135,7 +136,8 @@ export function Privacy({ b }: { b: Billing | null }) {
         <li><b>Payments</b> are on a public blockchain; we see the paying address, amount and time, as anyone can.</li>
         <li>No advertising trackers and no selling of data. Live market data comes from Binance's public feeds.</li>
       </ul>
-      <p>To have your data removed, disconnect your API key on the Trade page and clear this site's data in your browser, or email {b?.contact || SUPPORT_EMAIL}.</p>
+      <p>We don't sell or share your data for advertising. It is stored with our server host (Render); sign-in emails go through Brevo.</p>
+      <p><b>To delete your account</b>, sign in, open Your account and tap Delete my account, or email {b?.contact || SUPPORT_EMAIL} from the account's address (done within 7 days). Without an account, disconnect your API key on the Trade page and clear this site's data in your browser. Full steps: <a href="/delete-account">Delete your FlowRadar account</a>.</p>
     </div>
   );
 }

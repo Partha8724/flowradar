@@ -309,6 +309,24 @@ class Users:
         await self._q("UPDATE users SET pw = ? WHERE id = ?", (h, user["id"]))
         await self._q("DELETE FROM user_sessions WHERE user_id = ? AND id <> ?", (user["id"], _sha(token)))
 
+    async def delete_account(self, user: dict, pw: str) -> None:
+        """Delete the account for good: the user row, every sign-in, pending codes and the list of linked license keys.
+        Asks for the password again, so a phone left signed in can't be used to delete someone's account.
+        A license key itself is not cancelled: the plan keeps working in any browser that still has the key."""
+        key = "delete|" + user["id"]
+        self._check_fails(key)
+        async with _hash_slots:
+            ok = await asyncio.to_thread(_check_pw, pw, user["pw"])
+        if not ok:
+            self._fails[key].append(time.time())
+            await asyncio.sleep(1.0)
+            raise UserError("Your password is not right.")
+        self._fails.pop(key, None)
+        await self._q("DELETE FROM user_sessions WHERE user_id = ?", (user["id"],))
+        await self._q("DELETE FROM user_licenses WHERE user_id = ?", (user["id"],))
+        await self._q("DELETE FROM user_codes WHERE email = ?", (user["email"],))
+        await self._q("DELETE FROM users WHERE id = ?", (user["id"],))
+
     # ---------- plans ----------
     async def save_license(self, user: dict, token: str, lic: dict, current_exp: int = 0) -> None:
         """Remember a license on the account. current_exp = when the account's present plan ends; a key that

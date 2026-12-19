@@ -1414,6 +1414,9 @@ class FlowRadar:
                 return web.json_response({"ok": True})
             if action == "link":
                 return await self._signed_in(request, token, user)
+            if action == "delete":  # Google Play asks for this: delete the account from inside the app
+                await self.users.delete_account(user, pw)
+                return web.json_response({"ok": True})
             return web.json_response({"ok": False, "error": "Unknown action."}, status=404)
         except UserError as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)

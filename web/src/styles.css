@@ -1245,7 +1245,7 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .mt5bots { margin-top: 32px; }
 .mt5status, .mt5acct { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 18px; margin-bottom: 14px; }
 .mt5status button { width: auto; margin-left: auto; }
-.mt5status button.danger { border-color: color-mix(in srgb, var(--down) 55%, var(--hair)); color: var(--down); }
+.authsub button.danger, .mt5status button.danger { border-color: color-mix(in srgb, var(--down) 55%, var(--hair)); color: var(--down); }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--hair-2); font-size: 11px; font-weight: 600; color: var(--text-2); }
 .warnbadge { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--hair)); }
 .mt5log ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
@@ -1779,6 +1779,11 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
 .in-app body { overscroll-behavior-y: none; }
 .in-app .tabbar, .in-app .topbar, .in-app .sheet { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .in-app .page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+/* Android 15+ apps draw edge to edge: keep the top bar and the bell panel clear of the phone's status bar.
+   env() is 0 wherever the system already leaves that space, so nothing moves on older phones or in a browser. */
+.in-app .topbar { height: calc(56px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
+@media (max-width: 860px) { .in-app .bellpanel { top: calc(62px + env(safe-area-inset-top)); } }
+.in-app .heatwrap.expanded { top: calc(14px + env(safe-area-inset-top)); bottom: calc(14px + env(safe-area-inset-bottom)); }
 
 /* top bar: "Sign in" is one short pill, never two lines; on phones the status shows just "Live" */
 .topbar .right .linkbtn { display: inline-flex; align-items: center; width: auto; margin: 0; padding: 0 14px; min-height: 32px; border-radius: 999px; white-space: nowrap; }
