@@ -9,7 +9,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // CI passes -PfrBuild=<run number>: every published APK gets a higher version
         versionCode((project.findProperty("frBuild") ?: "1") as Integer)
-        versionName "1.2.${project.findProperty("frBuild") ?: "1"}"
+        versionName "1.3.${project.findProperty("frBuild") ?: "1"}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

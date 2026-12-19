@@ -1705,3 +1705,77 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
 .indlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .indlist li { display: grid; gap: 3px; }
 .tagi { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650; background: color-mix(in srgb, var(--ema-fast) 16%, transparent); color: var(--ema-fast); }
+
+/* =====================================================================================================
+   Phones and the Android app: five tabs at the bottom (Markets, Today, Signals, Learn, More) and a
+   "More" sheet that reaches every page. The tab you are on is a soft pill behind its icon.
+   ===================================================================================================== */
+@media (max-width: 860px) {
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
+    background: var(--glass);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
+    backdrop-filter: saturate(160%) blur(18px);
+    border-top: 1px solid color-mix(in srgb, var(--hair) 80%, transparent);
+  }
+  .tabbar a, .tabbar button {
+    flex: 1; min-width: 0; display: grid; justify-items: center; align-content: center; gap: 3px;
+    min-height: 56px; margin: 0; padding: 4px 0; border: 0; border-radius: 14px; background: none;
+    color: var(--text-3); font: inherit; font-size: 11px; font-weight: 500; letter-spacing: 0;
+    text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transform: none;
+  }
+  .tabbar button:hover, .tabbar button:active { background: none; transform: none; }
+  .tabbar i { display: grid; place-items: center; width: 58px; max-width: 100%; height: 30px; border-radius: 999px; transition: background-color 0.2s var(--ease), transform 0.15s var(--ease); }
+  .tabbar svg { width: 22px; height: 22px; }
+  .tabbar span { font-size: 11px; white-space: nowrap; }
+  .tabbar a.on, .tabbar button.on { color: var(--text); font-weight: 600; }
+  .tabbar a.on i, .tabbar button.on i { background: color-mix(in srgb, var(--paper) 12%, transparent); }
+  .tabbar a:active i, .tabbar button:active i { transform: scale(0.9); }
+}
+@media (max-width: 360px) { .tabbar span { font-size: 10px; } }
+
+.sheetwrap { position: fixed; inset: 0; z-index: 44; display: flex; align-items: flex-end; background: color-mix(in srgb, var(--ink) 58%, transparent); animation: pagein 0.2s var(--ease); }
+.sheet {
+  width: 100%; max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 8px 14px calc(86px + env(safe-area-inset-bottom));
+  background: var(--surface); border-top: 1px solid var(--hair-2); border-radius: 24px 24px 0 0;
+  box-shadow: var(--shadow-2); animation: sheetup 0.34s var(--ease);
+}
+@keyframes sheetup { from { transform: translateY(28px); opacity: 0.4; } }
+.sheetgrab { width: 38px; height: 5px; margin: 2px auto 10px; border-radius: 5px; background: var(--hair-2); }
+.sheethead { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 4px; }
+.sheethead h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; }
+.sheetx { display: grid; place-items: center; width: 34px; height: 34px; min-height: 34px !important; padding: 0; border: 0; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+.sheetx svg { width: 17px; height: 17px; }
+.sheetgroup h3 { margin: 16px 6px 7px; font-size: 12.5px; font-weight: 600; color: var(--text-3); letter-spacing: 0; }
+.sheetgroup ul { list-style: none; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: 16px; background: var(--surface-2); }
+.sheetgroup li + li { border-top: 1px solid var(--hair); margin-left: 58px; }
+.sheetgroup li + li a { margin-left: -58px; padding-left: 58px; }
+.sheetgroup a { position: relative; display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 10px 12px; color: var(--text); text-decoration: none; -webkit-tap-highlight-color: transparent; transition: background-color 0.15s; }
+.sheetgroup li + li a .sheetic { position: absolute; left: 12px; }
+.sheetgroup a:active, .sheetgroup a:hover { background: var(--surface-3); }
+.sheetgroup a.on .sheettext b::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--text); vertical-align: middle; }
+.sheetic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: #fff; background: #636366; }
+.sheetic svg { width: 18px; height: 18px; }
+.ic-whales { background: #0a84ff; }
+.ic-forex { background: #c9a227; }
+.ic-bot { background: #5e5ce6; }
+.ic-strategies { background: #bf5af2; }
+.ic-trade { background: #30b0c7; }
+.ic-record { background: #ff9f0a; }
+.ic-account, .ic-plans { background: #0a84ff; }
+.ic-help { background: #64d2ff; color: #062030; }
+.sheettext { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.sheettext b { font-size: 15.5px; font-weight: 550; }
+.sheettext small { overflow: hidden; color: var(--text-3); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+.chev { flex: none; width: 16px; height: 16px; color: var(--text-3); }
+.sheetfoot { margin: 20px 0 0; color: var(--text-3); font-size: 11.5px; text-align: center; }
+@media (min-width: 861px) { .sheetwrap { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet, .sheetwrap { animation: none; } }
+
+/* Inside the Android app: no "get the app" bar, no text selection on menus, no rubber-band bounce */
+.in-app .appbanner { display: none; }
+.in-app body { overscroll-behavior-y: none; }
+.in-app .tabbar, .in-app .topbar, .in-app .sheet { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.in-app .page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
