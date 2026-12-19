@@ -25,7 +25,7 @@ We don't sell, rent or share your data for advertising. It is stored on our serv
 
 ## Deleting your account and data
 
-- **In the app or on the website:** sign in, open **Your account**, and tap **Delete my account**. Your account, email address, sign-ins and linked plans are deleted at once and for good.
+- **In the app or on the website:** sign in, open **Your account**, and tap **Delete my account**. Your account, email address, sign-ins and linked plans are deleted at once and for good. If you used the free trial, we keep only a one-way scrambled code made from your email, so the trial can't be claimed twice.
 - **By email:** write to [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com) from the address on the account. We delete it within 7 days and reply when it's done.
 - **Without an account:** disconnect your API key on the Trade page and clear this site's data in your browser (or uninstall the app).
 

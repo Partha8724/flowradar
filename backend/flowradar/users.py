@@ -117,6 +117,9 @@ class Users:
              expires BIGINT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, purpose))""")
         # every license key ever linked to an account, so one key can't be shared between accounts
         x("CREATE TABLE IF NOT EXISTS user_licenses (license_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, plan TEXT, exp BIGINT, created BIGINT)")
+        # one-way hashes of the emails of deleted accounts that had used the free trial, so deleting an account
+        # and signing up again doesn't give a second trial (said on the privacy and delete-account pages)
+        x("CREATE TABLE IF NOT EXISTS used_trials (email_hash TEXT PRIMARY KEY, created BIGINT)")
 
     async def _q(self, sql: str, args: tuple = (), fetch: bool = False) -> list:
         return await asyncio.to_thread(self.db._exec, sql, args, False, fetch)
@@ -247,8 +250,9 @@ class Users:
         if u:
             await self._q("UPDATE users SET pw = ? WHERE id = ?", (h, u["id"]))
         else:
-            await self._q("INSERT INTO users (id, email, pw, verified, created) VALUES (?, ?, ?, 0, ?)",
-                          (secrets.token_hex(12), email, h, now))
+            had_trial = await self._q("SELECT 1 FROM used_trials WHERE email_hash = ?", (_sha(email),), True)
+            await self._q("INSERT INTO users (id, email, pw, verified, trial_used, created) VALUES (?, ?, ?, 0, ?, ?)",
+                          (secrets.token_hex(12), email, h, 1 if had_trial else 0, now))
         self._send_later(email, "verify", ip)
 
     async def verify(self, email: str, code: str, ip: str) -> tuple[str, dict]:
@@ -311,6 +315,7 @@ class Users:
 
     async def delete_account(self, user: dict, pw: str) -> None:
         """Delete the account for good: the user row, every sign-in, pending codes and the list of linked license keys.
+        Kept: a one-way hash of the email if the free trial was used (so it can't be claimed twice).
         Asks for the password again, so a phone left signed in can't be used to delete someone's account.
         A license key itself is not cancelled: the plan keeps working in any browser that still has the key."""
         key = "delete|" + user["id"]
@@ -322,6 +327,9 @@ class Users:
             await asyncio.sleep(1.0)
             raise UserError("Your password is not right.")
         self._fails.pop(key, None)
+        if user.get("trial_used"):
+            await self._q("DELETE FROM used_trials WHERE email_hash = ?", (_sha(user["email"]),))
+            await self._q("INSERT INTO used_trials (email_hash, created) VALUES (?, ?)", (_sha(user["email"]), int(time.time())))
         await self._q("DELETE FROM user_sessions WHERE user_id = ?", (user["id"],))
         await self._q("DELETE FROM user_licenses WHERE user_id = ?", (user["id"],))
         await self._q("DELETE FROM user_codes WHERE email = ?", (user["email"],))

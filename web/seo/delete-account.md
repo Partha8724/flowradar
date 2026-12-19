@@ -26,11 +26,13 @@ Write to [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com) from th
 - The scrambled (hashed) copy of your password
 - Every sign-in on every device, with the IP addresses recorded for them
 - The list of plans linked to the account, and any sign-in codes not yet used
+- Your email address next to any payment you made while signed in (the payment itself stays, see below)
 
 ## What is not deleted
 
 - **A license key you bought** keeps working in any browser or app that still has it, so you don't lose a paid plan. Keep a copy of the key if you want to use it again.
 - **Payments** are on a public blockchain and can't be removed by anyone, including us.
+- **If you used the free trial**, we keep a one-way scrambled code made from your email (not the email itself), only so the free trial can't be claimed again with the same email.
 - **Binance API keys** are not part of the account: disconnect them on the Trade page, which deletes them from our server.
 
 See the [Privacy policy](/privacy) for everything FlowRadar keeps and why.

@@ -137,7 +137,7 @@ export function Privacy({ b }: { b: Billing | null }) {
         <li>No advertising trackers and no selling of data. Live market data comes from Binance's public feeds.</li>
       </ul>
       <p>We don't sell or share your data for advertising. It is stored with our server host (Render); sign-in emails go through Brevo.</p>
-      <p><b>To delete your account</b>, sign in, open Your account and tap Delete my account, or email {b?.contact || SUPPORT_EMAIL} from the account's address (done within 7 days). Without an account, disconnect your API key on the Trade page and clear this site's data in your browser. Full steps: <a href="/delete-account">Delete your FlowRadar account</a>.</p>
+      <p><b>To delete your account</b>, sign in, open Your account and tap Delete my account, or email {b?.contact || SUPPORT_EMAIL} from the account's address (done within 7 days). If you used the free trial, we keep only a one-way scrambled code made from your email, so the trial can't be claimed twice. Without an account, disconnect your API key on the Trade page and clear this site's data in your browser. Full steps: <a href="/delete-account">Delete your FlowRadar account</a>.</p>
     </div>
   );
 }

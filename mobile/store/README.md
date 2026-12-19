@@ -45,6 +45,14 @@ Note: the APK on the website so far is a debug build. Phones that installed it m
 installing the signed version (Android refuses an update signed with a different key). Their plan comes back with
 their license key or by signing in.
 
+## Free route first: Indus Appstore — **You**
+
+Indus Appstore (by PhonePe) charges no listing fee in the first year and no commission, and lets the app keep its
+own payments (USDT), so nothing in the app has to change. Its developer portal is linked from indusappstore.com and
+signs you in with your mobile number; it asks for Indian verification details (keep your PAN and, if you have
+one, GST details ready). Upload the signed `FlowRadar.aab` (or `FlowRadar.apk`), the listing text and the images
+from this folder, then submit for review.
+
 ## 2. Google Play — **You**
 
 Official rules: Play Console sign-up (https://support.google.com/googleplay/android-developer/answer/6112435),

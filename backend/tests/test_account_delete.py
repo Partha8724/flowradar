@@ -34,3 +34,29 @@ async def test_delete_removes_account_sessions_codes_and_links(tmp_path):
     assert await u.user_for(token) is None and await u.user_for(other_token) is None
     assert await u._q("SELECT * FROM user_licenses WHERE user_id = 'uid1'", fetch=True) == []
     assert await u._q("SELECT * FROM user_codes WHERE email = 'a@example.com'", fetch=True) == []
+
+
+async def test_trial_stays_used_after_delete_and_sign_up_again(tmp_path):
+    u, token = await _signed_in(tmp_path)
+    user = await u.user_for(token)
+    await u.mark_trial(user)
+    await u.delete_account(await u.user_for(token), "right password 1")
+    u._reserve_send = lambda email, ip: None
+    u._send_later = lambda email, purpose, ip: None
+    await u.sign_up("a@example.com", "another password 2", "1.2.3.4")
+    again = await u._user_by_email("a@example.com")
+    assert again is not None and again["trial_used"] == 1
+    # an email that never had a trial starts fresh
+    await u.sign_up("b@example.com", "another password 2", "1.2.3.4")
+    assert (await u._user_by_email("b@example.com"))["trial_used"] == 0
+
+
+def test_payment_log_forgets_a_deleted_accounts_email():
+    from flowradar.payments import Payments
+    from tests.test_payments import cfg_on
+    p = Payments(cfg_on())
+    p.paid_log = [{"tx": "t1", "email": "a@example.com", "amount": 9.99},
+                  {"tx": "t2", "email": "b@example.com", "amount": 5.99}]
+    assert p.forget_email("a@example.com") == 1
+    assert p.paid_log == [{"tx": "t1", "amount": 9.99}, {"tx": "t2", "email": "b@example.com", "amount": 5.99}]
+    assert p.forget_email("") == 0

@@ -1416,6 +1416,7 @@ class FlowRadar:
                 return await self._signed_in(request, token, user)
             if action == "delete":  # Google Play asks for this: delete the account from inside the app
                 await self.users.delete_account(user, pw)
+                self.payments.forget_email(user["email"])
                 return web.json_response({"ok": True})
             return web.json_response({"ok": False, "error": "Unknown action."}, status=404)
         except UserError as e:
