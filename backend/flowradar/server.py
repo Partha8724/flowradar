@@ -36,6 +36,9 @@ from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
 from .derivs import DerivsDesk, OkxLiqFeed
+from .derivs import BLOCK_SEC as DERIVS_BLOCK_SEC, okx_inst
+from .liqmap import RANGES as LIQMAP_RANGES, LiqMapDesk, okx_events
+from .alertfeed import build_feed, parse_symbols
 from .journal import journal as build_journal
 from .note import build_note
 from .record import SignalRecord
@@ -178,6 +181,7 @@ class FlowRadar:
         self.fx_snaps: deque[tuple[float, dict]] = deque(maxlen=90)  # (time, {symbol: price}) every 20 s, for the delayed free preview
         self.bigorders: deque[dict] = deque(maxlen=300)
         self.positions: PositionTracker | None = None
+        self._ct_miss: dict[str, float] = {}  # OKX contract sizes that failed to load, and when
         self.bigtraders: BigTradersBoard | None = None
         self.traders: TraderDesk | None = None
         self.auth = Auth(cfg.app_password, cfg.session_hours, cfg.owner_totp_secret)
@@ -1286,6 +1290,94 @@ class FlowRadar:
             return web.json_response({"error": "Not confirmed."}, status=400)
         return await self._trade(self._trader(request).close_position(str(b.get("symbol", "")).upper()))
 
+    # ---------- liquidation map and alert feed ----------
+    async def _okx_ct_val(self, inst: str) -> float | None:
+        """OKX contract size (coins per contract), asked once per coin; None while OKX can't be reached."""
+        d = self.derivs
+        if inst in d.ct_val:
+            return d.ct_val[inst]
+        if time.time() - self._ct_miss.get(inst, 0.0) < 600:
+            return None
+        try:
+            j = await d._get(d.okx + "/api/v5/public/instruments", {"instType": "SWAP", "instId": inst})
+            d.ct_val[inst] = float(j["data"][0]["ctVal"])
+            return d.ct_val[inst]
+        except Exception:
+            self._ct_miss[inst] = time.time()
+            return None
+
+    async def _real_liqs(self, sym: str, since: int) -> list[dict]:
+        """Real liquidations of one coin since a time: Binance's force-order stream (kept since this server started)
+        and OKX's liquidation channel (24 hours). Both are samples, not every liquidation."""
+        out: list[dict] = []
+        pos = self.positions.data.get(sym) if self.positions else None
+        if pos is not None:
+            out += [{"time": t, "side": side, "price": px, "usd": round(usd_, 2), "venue": "Binance"}
+                    for t, side, usd_, px in list(pos.liqs) if t > since]
+        feed = getattr(self.derivs, "liq_feed", None)
+        if feed is not None and feed.since:
+            inst = okx_inst(sym)
+            uly = inst.removesuffix("-SWAP")
+            if feed.events.get(uly):
+                ct = await self._okx_ct_val(inst)
+                if ct:
+                    out += [e for e in okx_events(feed.block(uly), ct) if e["time"] > since]
+        return out
+
+    def _liqmap(self) -> LiqMapDesk:
+        lm = getattr(self, "_liqmap_desk", None)
+        if lm is None:
+            d = self.derivs
+
+            def refused() -> None:
+                d.binance_blocked_until = time.time() + DERIVS_BLOCK_SEC
+
+            lm = self._liqmap_desk = LiqMapDesk(d._get, d.binance, d.okx, self._real_liqs,
+                                                lambda: time.time() < d.binance_blocked_until, refused)
+        return lm
+
+    async def liqmap_api(self, request: web.Request) -> web.Response:
+        """Estimated liquidation levels (heatmap) + real liquidations for one coin. Free coins for everyone, every
+        coin with the paid plans."""
+        sym = request.match_info["symbol"].upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,15}USDT", sym):
+            raise web.HTTPBadRequest(text="symbol must look like BTCUSDT")
+        if sym not in self.payments.free_coins and not self._access(request).has("data"):
+            return self._locked("data")
+        rng = request.query.get("range", "1d")
+        if rng not in LIQMAP_RANGES:
+            raise web.HTTPBadRequest(text="range must be one of " + ", ".join(LIQMAP_RANGES))
+        return web.json_response(await self._liqmap().get(sym, rng), dumps=dumps)
+
+    def _alert_price(self, sym: str) -> dict:
+        cfg = self.cfg
+        for m in ("futures", "spot"):
+            col = self.collectors.get(m)
+            f = col.flows.get(sym) if col else None
+            if f is not None and getattr(f, "last_price", 0):
+                w = f.window_stats("5m", cfg.heavy_delta_ratio, cfg.heavy_spike, cfg.lean_delta_ratio)
+                return {"price": f.last_price, "signal": w.get("signal"), "market": m}
+        return {"price": None, "signal": None, "market": None}
+
+    async def alerts_feed_api(self, request: web.Request) -> web.Response:
+        """Price, 5-minute order-flow signal, big trades and liquidations since `since` (ms) for the coins that have
+        an alert rule in this browser (at most 20). Free coins for everyone, every coin with the paid plans."""
+        syms = parse_symbols(request.query.get("symbols", ""))
+        try:
+            since = int(request.query.get("since", "0") or 0)
+        except ValueError:
+            since = 0
+        now = now_ms()
+        since = max(since, now - 3_600_000)  # never more than the last hour
+        full = self._access(request).has("data")
+        ok = [s for s in syms if full or s in self.payments.free_coins]
+        liqs = {s: await self._real_liqs(s, since) for s in ok}
+        out = build_feed(ok, since, now, self._alert_price, list(self.whales) if full else
+                         [w for w in self.whales if w.get("symbol") in self.payments.free_coins],
+                         lambda s, t: liqs.get(s, []))
+        out["locked"] = [s for s in syms if s not in ok]
+        return web.json_response(out, dumps=dumps)
+
     # ---------- subscriptions ----------
     def _is_owner(self, request: web.Request) -> bool:
         return self.auth.required and self.auth.check(_token(request) or request.query.get("token"))
@@ -2118,6 +2210,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/strats/{key}/params", fr.btc_params_api)
     app.router.add_post("/api/mt5/stop", fr.mt5_stop_api)
     app.router.add_post("/api/mt5/start", fr.mt5_start_api)
+    app.router.add_get("/api/liqmap/{symbol}", fr.liqmap_api)
+    app.router.add_get("/api/alerts/feed", fr.alerts_feed_api)
 
     dist = Path(cfg.web_dist)
     if (dist / "index.html").is_file():

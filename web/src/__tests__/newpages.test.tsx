@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const billing = { enabled: true, free_coins: ["BTCUSDT", "ETHUSDT"], plans: [], networks: [], trial_days: 3, access: { tier: "free", features: [], exp: 0, id: "" } };
+vi.mock("../components/Billing", () => ({
+  useBilling: () => billing,
+  useAccess: () => billing.access,
+  TrialOrPro: () => <button>Free trial</button>,
+  Paywall: ({ title }: { title?: string }) => <div>Locked: {title}</div>,
+}));
+vi.mock("lightweight-charts", () => {
+  const series = { setData: vi.fn(), update: vi.fn(), applyOptions: vi.fn() };
+  const chart = { addCandlestickSeries: () => series, addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
+  return { createChart: () => chart, ColorType: { Solid: "solid" } };
+});
+
+import Alerts from "../pages/Alerts";
+import { _resetRules } from "../alertRules";
+import LiqMap from "../pages/LiqMap";
+import Charts from "../pages/Charts";
+
+function mockFetch(handler: (url: string) => [number, unknown]) {
+  globalThis.fetch = vi.fn(async (u: RequestInfo | URL) => {
+    const [status, body] = handler(String(u));
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+}
+
+afterEach(() => {
+  cleanup();
+  _resetRules();
+  localStorage.clear();
+});
+
+describe("Alerts page", () => {
+  it("adds one free alert on BTC, then asks to upgrade for a second", () => {
+    render(<Alerts />);
+    expect(screen.getByText(/nothing checks your alerts yet/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Price (USDT)"), { target: { value: "150000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add alert" }));
+    expect(screen.getByText("BTC goes above 150,000.00")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add alert" }));
+    expect(screen.getByText(/The free plan has 1 alert/)).toBeTruthy();
+  });
+  it("free plan: other coins need Lite or Pro", () => {
+    render(<Alerts />);
+    fireEvent.change(screen.getByLabelText("Coin"), { target: { value: "xrp" } });
+    fireEvent.change(screen.getByLabelText("Price (USDT)"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add alert" }));
+    expect(screen.getByText(/alerts work for BTC and ETH/)).toBeTruthy();
+  });
+});
+
+describe("Liquidation map page", () => {
+  it("draws the map and the clusters, and says it is an estimate", async () => {
+    const t0 = 1_700_000_000_000;
+    mockFetch(() => [200, {
+      symbol: "BTCUSDT", range: "1d", time: t0, estimate: true, source: "Binance", interval: "5m", price: 100, lo: 88, hi: 112, bins: 4, max: 10,
+      times: [t0, t0 + 300_000], candles: [[100, 101, 99, 100], [100, 101, 99, 100]], matrix: [[0, 5, 0, 0], [0, 10, 0, 3]],
+      leverage_mix: [{ leverage: 10, share: 0.3 }], mmr: 0.004,
+      levels: { above: [{ price: 109, usd: 3 }], below: [{ price: 94, usd: 10 }], near: { "10": { longs: 10, shorts: 3 } } }, real: [],
+    }]);
+    render(<LiqMap symbol="BTCUSDT" />);
+    await waitFor(() => expect(screen.getByText("Biggest estimated clusters")).toBeTruthy());
+    expect(screen.getByText(/The colours are an estimate, not exchange data/)).toBeTruthy();
+    expect(screen.getByText(/30% at 10x/)).toBeTruthy();
+  });
+  it("shows the lock for a paid coin", async () => {
+    mockFetch(() => [402, { error: "This is part of the paid plans.", locked: true, feature: "data" }]);
+    render(<LiqMap symbol="XRPUSDT" />);
+    await waitFor(() => expect(screen.getByText("Locked: Liquidation map for XRP")).toBeTruthy());
+  });
+});
+
+describe("Charts page", () => {
+  it("free: 2 charts, 4 is locked, a paid coin shows the upgrade", async () => {
+    mockFetch(() => [200, { candles: [[1, 1, 2, 0.5, 1.5, 10, 5]] }]);
+    localStorage.setItem("fr.charts.v1", JSON.stringify({ n: 4, panes: [{ coin: "BTC", market: "futures", interval: "15m" }, { coin: "XRP", market: "spot", interval: "1h" }] }));
+    render(<Charts />);
+    expect((screen.getByRole("button", { name: "4 charts" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByLabelText("Coin")).toHaveLength(2);
+    expect(screen.getByText("XRP charts are in Lite and Pro.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/in view/)).toBeTruthy());
+  });
+});
