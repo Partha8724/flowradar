@@ -241,7 +241,39 @@ function Me() {
           <button type="button" onClick={() => out(false)}>Sign out</button>
           <button type="button" className="ghost" onClick={() => out(true)}>Sign out on every device</button>
         </div>
+        <DeleteAccount />
       </div>
     </AuthShell>
+  );
+}
+
+/** Delete the account for good (Google Play asks for this inside the app). The password is asked again. */
+function DeleteAccount() {
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!open) {
+    return <p className="small"><button type="button" className="ghost" onClick={() => setOpen(true)}>Delete my account</button></p>;
+  }
+  return (
+    <form className="authsub" onSubmit={async (e) => {
+      e.preventDefault();
+      setBusy(true); setErr(null);
+      try {
+        await apiPost("/api/user/delete", { password: pw });
+        setUserToken(""); // the plan key stays in this browser, so a paid plan keeps working here
+        location.hash = "#/";
+      } catch (e2) { setErr((e2 as Error).message); setBusy(false); }
+    }}>
+      <h2>Delete my account</h2>
+      <p className="small muted">This deletes your account, your email address and every sign-in for good. It can't be undone. A plan you paid for stays in this browser; copy its license key first if you want to use it elsewhere.</p>
+      <label className="field"><span>Your password</span><input type="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+      {err && <p className="small" role="alert">{err}</p>}
+      <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+        <button className="danger" disabled={busy || !pw}>Delete for good</button>
+        <button type="button" className="ghost" onClick={() => { setOpen(false); setPw(""); setErr(null); }}>Keep my account</button>
+      </div>
+    </form>
   );
 }

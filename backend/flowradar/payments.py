@@ -437,6 +437,17 @@ class Payments:
                 e["email"] = email
                 self._save_paid()
 
+    def forget_email(self, email: str) -> int:
+        """A deleted account: remove its email from the payment log (the public transaction itself stays)."""
+        n = 0
+        for e in self.paid_log:
+            if email and e.get("email") == email:
+                e.pop("email", None)
+                n += 1
+        if n:
+            self._save_paid()
+        return n
+
     async def check_invoice(self, token: str) -> dict:
         d = self.signer.verify(token, "inv")
         if not d:

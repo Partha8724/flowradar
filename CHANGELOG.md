@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-19: ready for app stores
+
+- **Android 16 (API level 36)**: the app moves to Capacitor 8 (compile and target SDK 36, min SDK 24, AGP 8.13,
+  Gradle 8.14.3, Java 21). Google Play has required API 36 for new apps and updates since 31 Aug 2026. Inside the app
+  the top bar, bell panel and full-screen heatmap keep clear of the status bar now that Android draws edge to edge.
+- **Signed AAB for stores**: with the four signing secrets, `android.yml` builds a signed `FlowRadar.aab` next to the
+  APK (kept as a run artifact, not on the public release page). Signing moved into Gradle (`FR_KEYSTORE_*` env vars).
+  Pull requests that touch `mobile/` now build the app to check it compiles; nothing is published from them.
+- **Delete my account** on Your account (`POST /api/user/delete`, password asked again): removes the account, every
+  sign-in, pending codes and linked-license rows. A license key keeps working where it is saved.
+- Privacy policy covers optional accounts and deletion; new public page `/delete-account` for store forms.
+- `mobile/store/`: listing text, icon, feature graphic, phone screenshots and the step-by-step store guide.
+
 ## 2026-12-18: top traders to follow
 
 - **Top traders to follow** (`#/whales/traders`): the most profitable accounts worth $250K+ on Hyperliquid, where
