@@ -14,7 +14,7 @@ describe("phone and app navigation", () => {
     expect(tabFor("today")).toBe("today");
     expect(tabFor("signals")).toBe("signals");
     expect(tabFor("learn")).toBe("learn");
-    for (const r of ["whales", "forex", "metals", "bot", "strategies", "account", "pricing", "help", "app", "terms", "me", "signin?next=1"]) {
+    for (const r of ["whales", "charts", "liquidations", "alerts", "forex", "metals", "bot", "strategies", "account", "pricing", "help", "app", "terms", "me", "signin?next=1"]) {
       expect(tabFor(r)).toBe("more");
     }
     expect(tabFor("coin")).toBeNull();
@@ -28,7 +28,7 @@ describe("phone and app navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     const sheet = screen.getByRole("dialog", { name: "More" });
     const hrefs = Array.from(sheet.querySelectorAll("a")).map((a) => a.getAttribute("href"));
-    for (const h of ["#/whales", "#/forex", "#/bot", "#/strategies", "#/account", "#/signals/record", "#/signin", "#/pricing", "#/help", "#/app", "#/terms"]) {
+    for (const h of ["#/whales", "#/charts", "#/liquidations", "#/alerts", "#/forex", "#/bot", "#/strategies", "#/account", "#/signals/record", "#/signin", "#/pricing", "#/help", "#/app", "#/terms"]) {
       expect(hrefs).toContain(h);
     }
     fireEvent.keyDown(window, { key: "Escape" });

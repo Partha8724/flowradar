@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-19: alerts, liquidation map, several charts on one screen
+
+- **Alerts** (`#/alerts`, also from the bell): price goes above / below a level, price moves N% within 15 minutes,
+  a whale trade of at least $X, a liquidation of at least $X (longs or shorts), and heavy buying or selling on the
+  5-minute order flow. On any coin; Free 1 alert on BTC/ETH, Lite 5, Pro and the trial 20. Rules are saved in the
+  browser and checked every 5 s while FlowRadar is open (`GET /api/alerts/feed?symbols=&since=`: price, 5-min signal,
+  whale trades and real liquidations for just those coins). A closed app does not check them yet (no push service).
+- **Liquidation map** (`#/liquidations/BTCUSDT`, `GET /api/liqmap/{symbol}?range=1d|3d|7d`): an ESTIMATED heatmap of
+  where leveraged positions would be liquidated, built from Binance open interest history and candles (OKX when
+  Binance refuses the server), with an assumed leverage mix (30% 10x, 30% 25x, 25% 50x, 15% 100x); levels price has
+  traded through are removed. Real liquidations from Binance's force-order stream and OKX's channel are drawn as dots.
+  The page says plainly which part is an estimate. BTC/ETH free, every coin in Lite and Pro.
+- **Charts** (`#/charts`): 1, 2 or 4 live candle charts on one screen, each its own coin, market and timeframe,
+  saved in the browser. Free: 2 charts on BTC/ETH. Lite and Pro: 4 charts, every coin.
+- Phones and the app keep the five tabs; Charts, Liquidation map and Alerts are under More.
+
 ## 2026-12-19: ready for app stores
 
 - **Android 16 (API level 36)**: the app moves to Capacitor 8 (compile and target SDK 36, min SDK 24, AGP 8.13,

@@ -1,0 +1,201 @@
+import { useEffect, useRef, useState } from "react";
+import { ColorType, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import { apiGet, ApiError } from "../api";
+import { normSymbol } from "../alertRules";
+import { TrialOrPro, useAccess, useBilling } from "../components/Billing";
+import { price } from "../format";
+import type { Market } from "../types";
+import { tok, tokA } from "../theme";
+
+/**
+ * Several charts on one screen: 1, 2 or 4 panes, each its own coin, market and timeframe, saved in this browser.
+ * Free: 2 panes on the free coins (BTC, ETH). Lite and Pro: 4 panes, any coin.
+ */
+
+export interface Pane { coin: string; market: Market; interval: string }
+const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+const KEY = "fr.charts.v1";
+const DEFAULT: Pane[] = [
+  { coin: "BTC", market: "futures", interval: "15m" },
+  { coin: "ETH", market: "futures", interval: "15m" },
+  { coin: "SOL", market: "futures", interval: "15m" },
+  { coin: "XRP", market: "futures", interval: "15m" },
+];
+
+export function paneLimit(tier: string): number {
+  return tier === "free" ? 2 : 4;
+}
+
+export function loadLayout(): { n: number; panes: Pane[] } {
+  try {
+    const j = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (j && Array.isArray(j.panes) && [1, 2, 4].includes(j.n)) {
+      const panes = DEFAULT.map((d, i) => ({ ...d, ...(j.panes[i] ?? {}) }));
+      return { n: j.n, panes };
+    }
+  } catch {
+    /* ignore */
+  }
+  return { n: 2, panes: DEFAULT };
+}
+
+function saveLayout(n: number, panes: Pane[]) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ n, panes }));
+  } catch {
+    /* ignore */
+  }
+}
+
+export default function Charts() {
+  const billing = useBilling();
+  const access = useAccess();
+  const tier = billing && !billing.enabled ? "owner" : access?.tier ?? "free";
+  const paid = tier !== "free";
+  const freeCoins = billing?.free_coins?.length ? billing.free_coins : ["BTCUSDT", "ETHUSDT"];
+  const max = paneLimit(tier);
+  const [{ n, panes }, setLayout] = useState(loadLayout);
+  const shown = Math.min(n, max);
+
+  const setN = (k: number) => {
+    setLayout((l) => ({ ...l, n: k }));
+    saveLayout(k, panes);
+  };
+  const setPane = (i: number, p: Partial<Pane>) => {
+    const next = panes.map((x, j) => (j === i ? { ...x, ...p } : x));
+    setLayout({ n, panes: next });
+    saveLayout(n, next);
+  };
+
+  return (
+    <div className="page chartspage">
+      <div className="pagehead">
+        <div>
+          <h1>Charts</h1>
+          <p>Up to {max} charts on one screen, each with its own coin and timeframe. <a href="#/liquidations">Liquidation map</a> · <a href="#/alerts">Alerts</a> · <a href="#/">Every coin in the scanner</a></p>
+        </div>
+      </div>
+      <div className="toolbar wrap">
+        <div className="seg">
+          {[1, 2, 4].map((k) => (
+            <button key={k} className={shown === k ? "on" : ""} onClick={() => (k > max ? setN(max) : setN(k))} disabled={k > max} title={k > max ? "4 charts are in Lite and Pro" : undefined}>
+              {k === 1 ? "1 chart" : `${k} charts`}
+            </button>
+          ))}
+        </div>
+        {!paid && <span className="small muted">Free: 2 charts with {freeCoins.map((c) => c.replace(/USDT$/, "")).join(" and ")}. Lite and Pro: 4 charts, every coin.</span>}
+        {!paid && <TrialOrPro small />}
+      </div>
+      <div className={`chartgrid n${shown}`}>
+        {panes.slice(0, shown).map((p, i) => (
+          <ChartPane key={i} pane={p} onChange={(x) => setPane(i, x)} allowed={(s) => paid || freeCoins.includes(s)} tall={shown === 1} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChartPane({ pane, onChange, allowed, tall }: { pane: Pane; onChange: (p: Partial<Pane>) => void; allowed: (sym: string) => boolean; tall: boolean }) {
+  const [text, setText] = useState(pane.coin);
+  useEffect(() => setText(pane.coin), [pane.coin]);
+  const sym = normSymbol(pane.coin);
+  const ok = !!sym && allowed(sym);
+  const commit = () => {
+    const s = normSymbol(text);
+    if (s) onChange({ coin: s.replace(/USDT$/, "") });
+    else setText(pane.coin);
+  };
+  return (
+    <section className="card chartpane">
+      <div className="panehead">
+        <input className="coininput" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} aria-label="Coin" />
+        <select value={pane.market} onChange={(e) => onChange({ market: e.target.value as Market })} aria-label="Market">
+          <option value="futures">Futures</option>
+          <option value="spot">Spot</option>
+        </select>
+        <div className="seg small">
+          {INTERVALS.map((k) => <button key={k} className={pane.interval === k ? "on" : ""} onClick={() => onChange({ interval: k })}>{k}</button>)}
+        </div>
+        {sym && <a className="small" href={`#/coin/${pane.market}/${sym}`}>Open</a>}
+      </div>
+      {!sym ? <p className="muted pad">Type a coin, for example BTC.</p>
+        : !ok ? <div className="panelock"><p className="muted">{sym.replace(/USDT$/, "")} charts are in Lite and Pro.</p><TrialOrPro small /></div>
+        : <MiniChart market={pane.market} symbol={sym} interval={pane.interval} tall={tall} />}
+    </section>
+  );
+}
+
+type Row = number[]; // [t, o, h, l, c, v, b]
+
+function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol: string; interval: string; tall: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [last, setLast] = useState<number | null>(null);
+  const [chg, setChg] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const chart: IChartApi = createChart(el, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), fontSize: 11, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif", attributionLogo: false },
+      localization: { priceFormatter: (p: number) => price(p) },
+      grid: { vertLines: { color: tokA("text", 0.03) }, horzLines: { color: tokA("text", 0.03) } },
+      rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.08, bottom: 0.22 } },
+      timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 3 },
+    });
+    const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+    const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("text", 0.18), lastValueVisible: false, priceLineVisible: false });
+    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    let stop = false;
+    let first = true;
+    let lastT = 0; // the chart only takes updates for its newest bar or a newer one
+    const put = (rows: Row[]) => {
+      for (const [t, o, h, l, c, v] of rows) {
+        if (t < lastT) continue;
+        lastT = t;
+        candles.update({ time: t as UTCTimestamp, open: o, high: h, low: l, close: c });
+        vol.update({ time: t as UTCTimestamp, value: v, color: c >= o ? tokA("up", 0.35) : tokA("down", 0.35) });
+      }
+    };
+    const load = async () => {
+      try {
+        const j = await apiGet<{ candles: Row[] }>(`/api/klines/${market}/${symbol}?interval=${interval}&limit=${first ? 300 : 10}`);
+        if (stop) return;
+        const rows = j.candles ?? [];
+        if (first) {
+          candles.setData(rows.map(([t, o, h, l, c]) => ({ time: t as UTCTimestamp, open: o, high: h, low: l, close: c })));
+          vol.setData(rows.map(([t, o, , , c, v]) => ({ time: t as UTCTimestamp, value: v, color: c >= o ? tokA("up", 0.35) : tokA("down", 0.35) })));
+          lastT = rows.length ? rows[rows.length - 1][0] : 0;
+          first = false;
+          if (rows.length) setChg((rows[rows.length - 1][4] / rows[0][1] - 1) * 100);
+        } else put(rows);
+        if (rows.length) setLast(rows[rows.length - 1][4]);
+        setErr(null);
+      } catch (e) {
+        if (stop) return;
+        setErr(e instanceof ApiError && e.status === 402 ? "This coin is in Lite and Pro."
+          : e instanceof ApiError && (e.status === 400 || e.status === 404) ? `No ${market} chart for ${symbol.replace(/USDT$/, "")} on this server.`
+          : "Could not load this chart right now. Retrying.");
+      }
+    };
+    load();
+    const iv = window.setInterval(load, interval === "1m" ? 5_000 : 15_000);
+    return () => {
+      stop = true;
+      window.clearInterval(iv);
+      chart.remove();
+    };
+  }, [market, symbol, interval]);
+
+  return (
+    <div className="minichart">
+      <div className="paneprice small">
+        <b>{symbol.replace(/USDT$/, "")}</b> {price(last)}
+        {chg !== null && <span className={chg >= 0 ? "up" : "down"}> {chg >= 0 ? "+" : ""}{chg.toFixed(2)}% in view</span>}
+        {err && <span className="warnline"> {err}</span>}
+      </div>
+      <div ref={box} style={{ height: tall ? 520 : 300, width: "100%" }} />
+    </div>
+  );
+}
