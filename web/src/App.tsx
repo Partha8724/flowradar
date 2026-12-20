@@ -23,6 +23,8 @@ const Signals = lazy(() => import("./pages/Signals"));
 const SignalRecord = lazy(() => import("./pages/Record"));
 import AppBanner from "./components/AppBanner";
 import AppUpdate from "./components/AppUpdate";
+import MobileNav from "./components/MobileNav";
+import { inApp } from "./native";
 import SeoHome from "./components/SeoHome";
 import WhenNear from "./components/WhenNear";
 const Story = lazy(() => import("./components/Story"));
@@ -53,15 +55,6 @@ function PageSkeleton() {
   );
 }
 
-const ICONS: Record<string, JSX.Element> = {
-  today: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" /><circle cx="12" cy="12" r="4" /></svg>,
-  scanner: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 18V10M9 18V6M14 18v-5M19 18V8" /></svg>,
-  signals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12h3l3-7 4 14 3-7h5" /></svg>,
-  whales: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 13c2-4 6-6 10-6 4 0 7 2 8 5-2 3-5 5-9 5-3 0-5-1-6-2l-3 2 1-4Z" /><circle cx="16" cy="11" r=".8" fill="currentColor" /></svg>,
-  metals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M3 17h18l-3-6H6l-3 6ZM7 11l2-4h6l2 4" /></svg>,
-  bot: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5" /></svg>,
-  account: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 7h12l-3-3M17 17H5l3 3" /></svg>,
-};
 const NAV: [string, string, string][] = [
   ["today", "#/today", "Today"],
   ["scanner", "#/", "Scanner"],
@@ -333,7 +326,8 @@ export default function App() {
     page = <Metals />;
     active = "metals";
   } else if ((parts[0] === "" || parts[0] === "scanner") && ["/", "/index.html"].includes(location.pathname)) {
-    page = <><Scanner /><WhenNear minHeight={900}><Suspense fallback={null}><Story /></Suspense></WhenNear><SeoHome /></>;
+    // inside the Android app the home screen is the scanner alone (the long intro is for website visitors)
+    page = inApp() ? <Scanner /> : <><Scanner /><WhenNear minHeight={900}><Suspense fallback={null}><Story /></Suspense></WhenNear><SeoHome /></>;
   } else {
     page = <NotFound />;
     active = "";
@@ -372,19 +366,12 @@ export default function App() {
       <main>
         <ErrorBoundary key={hash}><Suspense fallback={<PageSkeleton />}>{page}</Suspense></ErrorBoundary>
       </main>
-      <nav className="tabbar">
-        {NAV.map(([k, href, label]) => (
-          <a key={k} className={active === k || (k === "bot" && active === "strategies") ? "on" : ""} href={href}>
-            {ICONS[k]}
-            <span>{label}</span>
-          </a>
-        ))}
-      </nav>
+      <MobileNav route={parts[0]} />
       <Toasts />
       <AppBanner />
       <AppUpdate />
       <Tour />
-      <SiteFooter />
+      {!inApp() && <SiteFooter />}
     </div>
   );
 }
