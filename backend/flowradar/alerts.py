@@ -69,6 +69,11 @@ class Alerter:
             f"buy {row['buy_pct']}% · volume x{row['spike']} vs normal · price {row['price']}"
         )
 
+    def owner_note(self, text: str) -> None:
+        """A message for the owner, like a UPI payment waiting to be checked (only when Telegram is set up)."""
+        if self.enabled:
+            self._push(text)
+
     def _push(self, text: str) -> None:
         try:
             self._q.put_nowait(text)
