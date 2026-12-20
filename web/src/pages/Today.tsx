@@ -101,7 +101,7 @@ export default function Today() {
 
   const fx: MT5View[] = metals ? Object.values(metals.symbols).filter((s) => s.chg_pct !== null) : [];
   const fxMovers = [...fx].sort((a, b) => Math.abs(b.chg_pct ?? 0) - Math.abs(a.chg_pct ?? 0)).slice(0, 10);
-  const fxActive = [...fx].sort((a, b) => (b.tick_activity ?? 0) - (a.tick_activity ?? 0)).slice(0, 10);
+  const fxActive = fx.filter((s) => s.ticks_1m !== null).sort((a, b) => (b.tick_activity ?? 0) - (a.tick_activity ?? 0)).slice(0, 10);
 
   return (
     <div className="page">
@@ -170,6 +170,7 @@ export default function Today() {
           </section>
           <section className="card top10">
             <h3>Most active right now</h3>
+            {fxActive.length === 0 && <p className="small muted">Shown when a broker sends live ticks through the MT5 bridge.</p>}
             {fxActive.map((s, i) => (
               <div key={s.symbol} className="t10row">
                 <span className="rank">{i + 1}</span><span className="coincell"><FxIcon symbol={s.symbol} size={22} /><b>{s.symbol}</b></span>

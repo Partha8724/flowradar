@@ -12,7 +12,7 @@ related: /pricing, /learn, /crypto-order-flow
 ---
 ## What FlowRadar does
 
-FlowRadar turns the public market data from Binance into screens you can read at a glance: an order flow scanner for every coin, whale trade alerts, order book heatmaps, live trade signals with their measured history, and trading bots tested in public with pretend money. For gold and forex, it shows broker prices from MT5 next to real exchange order flow.
+FlowRadar turns the public market data from Binance into screens you can read at a glance: an order flow scanner for every coin, whale trade alerts, order book heatmaps, live trade signals with their measured history, and trading bots tested in public with pretend money. For gold, silver and EUR/USD, it shows live exchange prices next to real exchange order flow, and every pair from a broker's MT5 when one is connected.
 
 It is built for traders who want to see the money behind a move: who is in a hurry to buy or sell, and where large orders are waiting.
 
@@ -23,7 +23,7 @@ FlowRadar is built and run by the FlowRadar team. Questions, payments, refunds a
 ## Where the data comes from
 
 - **Crypto:** Binance's public live trade and order book feeds. FlowRadar adds up the trades itself.
-- **Forex and gold prices:** MT5, through a bridge that connects a broker's MT5 terminal to the server.
+- **Forex and gold prices:** OKX's gold and silver perpetuals and Binance's EUR/USDT, or a broker's MT5 terminal through a bridge when one is connected.
 - **Bot results:** the bots' own pretend-money trades, stored as they happen, after fees.
 
 FlowRadar does not invent numbers. Where a page shows an example, it says so.

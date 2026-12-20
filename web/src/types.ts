@@ -154,6 +154,8 @@ export interface Pressure {
 
 export interface MT5View {
   symbol: string;
+  /** "mt5" = your broker through the MT5 bridge; "okx" / "binance" = a public exchange price (no broker connected) */
+  source?: "mt5" | "okx" | "binance";
   broker_symbol: string;
   description: string;
   category: "forex" | "metals" | "indices" | "energy" | "crypto";
@@ -167,7 +169,7 @@ export interface MT5View {
   mid: number;
   spread: number | null;
   last_tick_age_sec: number | null;
-  ticks_1m: number;
+  ticks_1m: number | null; // null: a public price read every few seconds, not a broker's ticks
   tick_activity: number | null;
   broker_buy_ticks: number;
   broker_sell_ticks: number;
@@ -191,6 +193,8 @@ export interface MetalsMsg {
   last_seen_sec: number | null;
   symbols: Record<string, MT5View>;
   pairs: MetalsPair[];
+  /** gold, silver and EUR/USD from public exchange prices while no MT5 bridge is connected */
+  public_feed?: { on: boolean; symbols: string[]; venues: string[]; errors: Record<string, string> };
 }
 
 export interface BigOrderEvent {
