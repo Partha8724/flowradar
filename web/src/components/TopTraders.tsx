@@ -105,7 +105,9 @@ function PositionRow({ p, t }: { p: TraderPosition; t: TraderDetail }) {
   );
 }
 
-function TraderCard({ addr, limit, onClose }: { addr: string; limit: number; onClose: () => void }) {
+function TraderCard({ addr, row, limit, onClose }: { addr: string; row?: TraderRow; limit: number; onClose: () => void }) {
+  const rowRef = useRef(row);
+  rowRef.current = row;
   const [d, setD] = useState<TraderDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
@@ -118,7 +120,7 @@ function TraderCard({ addr, limit, onClose }: { addr: string; limit: number; onC
     setD(null);
     setErr(null);
     setLocked(false);
-    const load = () => loadTrader(addr)
+    const load = () => loadTrader(addr, rowRef.current)
       .then((x) => { if (!stop) { setD(x); setErr(null); } })
       .catch((e) => {
         if (stop) return;
@@ -207,7 +209,7 @@ function TraderCard({ addr, limit, onClose }: { addr: string; limit: number; onC
           )}
 
           <p className="small muted btfoot">
-            Read from Hyperliquid's public data {ago(d.time)}; every account there is public. Win rate counts a trade when the position goes back to zero, fees included, over the fills Hyperliquid returns (latest 2,000).
+            Read from Hyperliquid's public data {ago(d.time)}{d.via === "browser" ? " by your browser, because Hyperliquid is limiting FlowRadar's server right now" : ""}; every account there is public. Win rate counts a trade when the position goes back to zero, fees included, over the fills Hyperliquid returns (latest 2,000).
             {" "}Worst drop uses trading profit only, so deposits and withdrawals don't count. Copy puts the trade's details on your clipboard; you place it yourself.
             {" "}Past results don't predict future ones. Market data, not advice.
           </p>
@@ -271,7 +273,7 @@ export default function TopTraders() {
 
   return (
     <div className="toptraders">
-      {sel && <TraderCard addr={sel} limit={limit} onClose={() => openTrader("")} />}
+      {sel && <TraderCard addr={sel} row={v?.rows.find((r) => r.addr === sel)} limit={limit} onClose={() => openTrader("")} />}
       <section className="card" aria-label="Top traders to follow">
         <div className="row between wrap mfhead">
           <div>

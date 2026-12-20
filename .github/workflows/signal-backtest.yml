@@ -1,0 +1,31 @@
+name: Signal backtest
+
+# Replays the Signals page rules on one year of real Binance prices, with a held-out period, and writes a report.
+# Start it from GitHub: Actions -> "Signal backtest" -> Run workflow.
+on:
+  workflow_dispatch:
+  push:
+    branches: [signal-backtest]
+    paths: ["backend/tools/backtest_signals.py", "backend/flowradar/signals.py", ".github/workflows/signal-backtest.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - name: Backtest the signal rules
+        working-directory: backend
+        run: python tools/backtest_signals.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signal-backtest-report
+          path: reports/
