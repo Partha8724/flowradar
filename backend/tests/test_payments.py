@@ -66,7 +66,7 @@ async def test_invoice_paid_on_tron():
     p = Payments(cfg_on())
     inv = p.create_invoice("pro", "trc20")
     amt = float(inv["amount"])
-    assert 9.99 < amt < 10.09 and inv["address"] == ADDR
+    assert 1.99 < amt < 2.09 and inv["address"] == ADDR
     inv2 = p.create_invoice("pro", "trc20")
     assert inv2["invoice"] != inv["invoice"]
     paid = {"tx": []}

@@ -11,6 +11,17 @@ const mb = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`;
 /** What changed in the app itself (the live screens inside it update with the website, without a new download). */
 const WHATS_NEW: { version: string; items: string[] }[] = [
   {
+    version: "1.3",
+    items: [
+      "A new app layout: five tabs at the bottom (Markets, Today, Signals, Learn, More), like the apps you use every day",
+      "Chart school is now a tab: live candles, patterns, support and resistance, EMA, SMA and RSI explained",
+      "Everything on the website is one tap away in More: whales, forex and gold, AI bots, strategies, trading, the signal record, plans and help",
+      "The back button closes menus, goes back a screen, and leaves the app from the first screen",
+      "A lighter app: the website's footer and long intro are left out, so the live data comes first",
+      "A soft tap you can feel when you switch tabs",
+    ],
+  },
+  {
     version: "1.2",
     items: [
       "Chart school: live candles with every pattern, support, resistance, demand & supply zone and gap named and explained",
@@ -38,6 +49,9 @@ const FEATURES = [
   ["Whale alerts", "Big trades and big wallet moves, with a sound and a vibration."],
   ["Heatmaps", "Where large orders wait in the order book, live."],
   ["Signals with reasons", "Entry, stop, targets and how the setup did before."],
+  ["Chart school", "Learn to read candles, levels, liquidity and indicators on live charts."],
+  ["Strategies on every coin", "Popular strategies tested on years of real prices."],
+  ["Trade and test", "Trade with a Binance demo account, with a daily loss guard."],
   ["Bots tested in public", "Pretend-money results after fees, losses included."],
   ["Same account everywhere", "Your plan works in the app and on the website."],
 ];

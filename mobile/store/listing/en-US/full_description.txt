@@ -1,0 +1,23 @@
+See where the money moves. FlowRadar reads every trade and order book on Binance as it happens and shows, coin by coin, who is buying, who is selling and where big orders are waiting.
+
+WHAT YOU GET
+• Order flow scanner: dollars bought and sold with market orders, net flow and volume compared with normal, over 1 minute, 5 minutes, 15 minutes and 1 hour.
+• Whale trades: single trades far bigger than normal for that coin, with side, size and price, the moment they print. Optional sound alerts.
+• Order book heatmaps: bright bands show where large buy and sell orders are resting, drawn over time with the live trades on top.
+• Live signals with their reasons: entry, stop-loss and two targets, why the setup appeared, and how often the same setup won before, with costs included. Every signal is written to a public record with its result, wins and losses.
+• Position size calculator: size each trade so a loss costs only the share of your account you choose.
+• Chart school: a live chart that names candle patterns, support and resistance, demand and supply zones, gaps and liquidity, with a plain explanation of each.
+• Trading bots tested in public with pretend money, every result shown after fees.
+• Today: a short daily summary of what moved and where the big money went.
+
+FREE AND PAID
+Bitcoin and Ethereum order flow, heatmaps and whale trades are free, with no account and no email. Paid plans add every coin, alerts, gold and forex order flow and more. Plans never renew by themselves.
+
+HONEST BY DESIGN
+• Data comes straight from Binance's public market feeds.
+• FlowRadar never trades for you by itself. Bots use pretend money only.
+• Signals show their full record, including the setups that lost money.
+
+FlowRadar is a data and software tool, not financial advice. Order flow shows what traders did, not what the price will do next. Crypto trading is risky and you can lose money.
+
+Questions? A real person answers: supportflowrader@gmail.com
