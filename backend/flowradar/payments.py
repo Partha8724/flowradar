@@ -70,6 +70,10 @@ DEFAULT_PLANS: dict[str, dict] = {
             "about": "Everything in Lite + gold & forex, big-trader longs/shorts, Master Trader & bot signals"},
 }
 
+# USDT prices, 30 days each (set Dec 2026). The owner page and PLANS in the environment can still change them.
+DEFAULT_PLANS["lite"]["price"] = 0.99
+DEFAULT_PLANS["pro"]["price"] = 1.99
+
 
 def _b64(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).decode().rstrip("=")

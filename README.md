@@ -83,11 +83,15 @@ Trade → **Real money** → connect a real Binance key:
 `PAYMENTS_ENABLED=1` turns FlowRadar into a paid service (see `backend/flowradar/payments.py`):
 
 - **Free**: only `FREE_COINS` (BTC, ETH) live. **3-day free trial** (`TRIAL_DAYS`) unlocks everything once per visitor.
-- **Lite $5.99 / 30 days**: all coins live (scanner, heatmaps, whales, big orders, Today, alerts).
-  **Pro $9.99 / 30 days**: Lite + gold/forex, big-trader longs/shorts, Master Trader & bot live signals. Change with `PLANS`.
+- **Lite 0.99 USDT / 30 days** (or ₹99 by UPI): all coins live (scanner, heatmaps, whales, big orders, Today, alerts).
+  **Pro 1.99 USDT / 30 days** (or ₹199 by UPI): Lite + gold/forex, big-trader longs/shorts, Master Trader & bot live signals. Change with `PLANS`.
 - **Checkout** (`#/pricing`): the customer pays an exact amount (unique last digits) of USDT TRC20 or BEP20 **straight to your wallet**
   (`USDT_TRC20_ADDRESS`, `USDT_BEP20_ADDRESS`). FlowRadar checks the blockchain (TronGrid / BSC RPC) every 15 s and unlocks the plan.
   No payment company, no fees, no custody. Paying again extends the plan.
+- **UPI with owner approval** (`UPI_ID`, or the owner page → Business → UPI payments): the customer scans your UPI QR for the
+  rupee price (`UPI_PRICE_LITE` 99, `UPI_PRICE_PRO` 199), pays in any UPI app and types the 12-digit UTR from the receipt.
+  You find the payment in your bank app and press **Approve** (plan unlocks) or **Reject** (the customer sees your reason).
+  No gateway; FlowRadar keeps only the UTR, plan, amount and time, never bank account numbers.
 - **Licenses** are signed keys (`LICENSE_SECRET`) kept in the browser, so nothing is lost when a free server restarts.
   Customers can copy the key to other devices (Pricing → "I have a license key").
 - **Owner page** `#/admin` (after owner login): who is online / paying, payments received with blockchain links,
