@@ -45,6 +45,7 @@ from .note import build_note
 from .record import SignalRecord
 from .testrules import FuturesData, PaperRules
 from .tradedb import TradeDB
+from .whalestore import WhaleStore
 from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
 from .mt5desk import MT5Desk
@@ -275,6 +276,12 @@ class FlowRadar:
         self.record_db = TradeDB(self.cfg.database_url, Path(self.cfg.bot_data_dir).parent / "flowradar.db")
         self.record = SignalRecord(self.record_db)
         self.record.load()
+        # big trades of the last day come back after a restart (Postgres with DATABASE_URL keeps them)
+        self.whale_store = WhaleStore(self.record_db)
+        for ev in self.whale_store.load(now_ms(), int(self.started * 1000)):
+            self.whales.append(ev)
+            self.whales_delayed.append(ev)
+        self._whale_flushing = False
         if self.signals:
             self.signals.record = self.record
         # the 3 near-miss rules from the big rule search, live with pretend money only (TEST_RULES=0 turns it off)
@@ -349,6 +356,8 @@ class FlowRadar:
             self.bot.save()
             if getattr(self, "backup", None) and self.backup.enabled:
                 await self.backup.save()
+        if getattr(self, "whale_store", None) is not None:
+            await asyncio.to_thread(self.whale_store.flush)  # the last big trades before a deploy are kept too
         for c in self.collectors.values():
             await c.stop()
         if getattr(self, "users", None):
@@ -432,10 +441,27 @@ class FlowRadar:
                     await self._broadcast_flow()
                 if self._ticks % 20 == 1:
                     self._snap_forex()
+                if self._ticks % 15 == 0:
+                    self._flush_whales()
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("tick loop error")
+
+    def _flush_whales(self) -> None:
+        """Saves new big trades in the background (one save at a time; the database may be remote)."""
+        store = getattr(self, "whale_store", None)
+        if store is None or not store.ok or self._whale_flushing:
+            return
+        self._whale_flushing = True
+
+        async def run() -> None:
+            try:
+                await asyncio.to_thread(store.flush)
+            finally:
+                self._whale_flushing = False
+
+        asyncio.create_task(run())
 
     async def _focus_loop(self) -> None:
         while True:
@@ -575,6 +601,9 @@ class FlowRadar:
     def _on_whale(self, ev: dict) -> None:
         self.whales.append(ev)
         self.whales_delayed.append(ev)
+        store = getattr(self, "whale_store", None)
+        if store is not None:
+            store.add(ev)
         self.alerter.whale(ev)
         msg = dumps({"type": "whale", **ev})
         for cl in list(self.clients):
@@ -1139,7 +1168,9 @@ class FlowRadar:
             except Exception:
                 pass
         whales = list(self.whales_delayed)
-        start = int(self.started * 1000)
+        store = getattr(self, "whale_store", None)
+        # with saved big trades the note covers the whole day, not only the time since this restart
+        start = store.since if store is not None and store.permanent and store.since else int(self.started * 1000)
         if whales and len(whales) == self.whales_delayed.maxlen:
             start = max(start, int(whales[0].get("time") or 0))  # older big trades fell out of memory
         board = self.bigtraders.rows(list(self.cfg.big_traders_symbols)) if self.bigtraders else []
