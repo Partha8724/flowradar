@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { dismiss, updateSettings, useAlertSettings, useToasts } from "../alerts";
+import { useAlertRules } from "../alertRules";
 import { Icon } from "./Icon";
 
 const TRADE_STEPS = [100_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000];
@@ -9,6 +10,7 @@ const label = (v: number) => (v >= 1e6 ? `$${v / 1e6}M` : `$${v / 1e3}K`);
 /** Bell button in the top bar + settings panel. */
 export function AlertBell() {
   const s = useAlertSettings();
+  const rules = useAlertRules().rules.filter((r) => r.on).length;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // close on a click outside, the Esc key, or a page change
@@ -37,6 +39,7 @@ export function AlertBell() {
             <h3>Alerts</h3>
             <button className="small" onClick={() => setOpen(false)}>Close</button>
           </div>
+          <a className="belllink" href="#/alerts">Your price, liquidation and order-flow alerts{rules ? ` (${rules} on)` : ""} →</a>
           <label className="chk"><input type="checkbox" checked={s.enabled} onChange={(e) => updateSettings({ enabled: e.target.checked })} /> Show alerts</label>
           <label className="chk"><input type="checkbox" checked={s.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /> Play sound (rising = buy, falling = sell)</label>
           <label className="chk"><input type="checkbox" checked={s.desktop} onChange={(e) => updateSettings({ desktop: e.target.checked })} /> Desktop notification when this tab is hidden</label>

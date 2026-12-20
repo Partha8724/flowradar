@@ -155,7 +155,7 @@ async def test_page_may_ask_binance_futures_data_from_the_browser(tmp_path):
     try:
         async with aiohttp.ClientSession() as s:
             csp = (await s.get(api + "/")).headers["Content-Security-Policy"]
-        assert "connect-src 'self'" in csp and "https://fapi.binance.com" in csp
+        assert "connect-src 'self'" in csp and "https://fapi.binance.com" in csp and "https://api.hyperliquid.xyz" in csp
     finally:
         await runner.cleanup()
 
