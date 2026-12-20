@@ -32,6 +32,7 @@ from .bigtraders import BigTradersBoard
 from .hltraders import HLClient, HLError, TraderDesk, valid_addr
 from .accounts import AccountStore
 from .users import UserError, Users
+from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
@@ -113,7 +114,7 @@ FREE_PREVIEW_WHALES = 5
 # Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
 RATE_PER_MIN = 300
 STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
-          "/api/login": 20, "/api/clientlog": 30}
+          "/api/login": 20, "/api/clientlog": 30, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
 _hits: dict[str, list[float]] = {}
 
 
@@ -205,6 +206,7 @@ class FlowRadar:
         if self.payments.enabled:
             log.warning("Subscriptions ON: plans %s, %s-day trial, networks %s", list(self.payments.plans),
                         self.payments.trial_days, [n["key"] for n in self.payments.networks()])
+        self.upi = UpiPay(self.payments, self.payments._db)  # UPI with owner approval, next to USDT
         # customer accounts: on Render's free plan only with an outside Postgres (its disk is wiped on restart)
         self.users = Users(self.cfg.database_url, Path(self.cfg.bot_data_dir).parent / "flowradar.db", self.session,
                            self.cfg.resend_api_key, self.cfg.mail_from,
@@ -1395,7 +1397,8 @@ class FlowRadar:
         if user and user["trial_used"]:
             trial = False
         return web.json_response({**self.payments.public_state(), "access": self._access(request).view(), "trial_available": trial,
-                                  "accounts": self.users.enabled, "user": Users.public(user) if user else None})
+                                  "accounts": self.users.enabled, "user": Users.public(user) if user else None,
+                                  "upi": self.upi.public_view()})
 
     async def billing_trial(self, request: web.Request) -> web.Response:
         ip = client_ip(request)
@@ -1445,6 +1448,60 @@ class FlowRadar:
             except Exception as e:  # never lose a payment over this: the key is still returned to the browser
                 log.error("could not save paid license to account %s: %s", uid[:6], e)
         return web.json_response({"ok": True, **res})
+
+    # ---------- UPI with owner approval ----------
+    async def upi_request(self, request: web.Request) -> web.Response:
+        """The buyer paid by UPI and sends the 12-digit UTR from the receipt: a pending request for the owner."""
+        b = await _json(request)
+        user = await self._user(request)
+        if self.users.enabled and not user:
+            return web.json_response({"ok": False, "signin": True, "error": "Sign in first, so the plan lands on your account."}, status=401)
+        try:
+            r = self.upi.create(str(b.get("plan", "")), b.get("utr", ""), client_ip(request), request.headers.get("X-FR-License"),
+                                user_id=user["id"] if user else "", email=user["email"] if user else "")
+        except UpiError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        self.alerter.owner_note(f"💸 UPI payment to check: {r['plan_name']} Rs {r['amount']}, UTR ending {r['utr_end']}. "
+                                f"Approve it on the owner page (Business).")
+        return web.json_response({"ok": True, **r})
+
+    async def upi_status(self, request: web.Request) -> web.Response:
+        b = await _json(request)
+        try:
+            return web.json_response({"ok": True, **self.upi.status(str(b.get("claim", "")))})
+        except UpiError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=404)
+
+    async def upi_admin(self, request: web.Request) -> web.Response:
+        """Owner only. GET: settings + payments to check. POST action settings | approve | reject."""
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=403)
+        if request.method == "POST":
+            b = await _json(request)
+            action = str(b.get("action", ""))
+            try:
+                if action == "settings":
+                    self.upi.update_settings(b)
+                elif action in ("approve", "reject"):
+                    r = self.upi.find(str(b.get("id", "")))
+                    user = None
+                    if r and r.get("user") and self.users.enabled:
+                        try:
+                            user = await self.users.get(r["user"])
+                        except Exception as e:  # database asleep: approve anyway, the key shows on the buyer's screen
+                            log.warning("account lookup for UPI payment failed: %s", e)
+                    ext = self.payments.access(user.get("license")).exp if user else 0
+                    r = self.upi.decide(str(b.get("id", "")), action == "approve", str(b.get("reason", "")), extend_from=ext)
+                    if action == "approve" and user:  # the buyer was signed in: the plan goes on the account too
+                        try:
+                            await self.users.save_license(user, self.upi.license_of(r), r["lic"], ext)
+                        except Exception as e:  # the buyer still gets the key on their status screen
+                            log.error("could not save UPI license to account %s: %s", user["id"][:6], e)
+                else:
+                    return web.json_response({"ok": False, "error": "Unknown action."}, status=400)
+            except UpiError as e:
+                return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, "settings": self.upi.settings_view(), "requests": self.upi.owner_list()})
 
     # ---------- customer accounts ----------
     async def _user(self, request: web.Request) -> dict | None:
@@ -1509,6 +1566,7 @@ class FlowRadar:
             if action == "delete":  # Google Play asks for this: delete the account from inside the app
                 await self.users.delete_account(user, pw)
                 self.payments.forget_email(user["email"])
+                self.upi.forget_email(user["email"])
                 return web.json_response({"ok": True})
             return web.json_response({"ok": False, "error": "Unknown action."}, status=404)
         except UserError as e:
@@ -2186,6 +2244,10 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/billing/admin", fr.billing_admin)
     app.router.add_get("/api/billing/settings", fr.billing_settings)
     app.router.add_post("/api/billing/settings", fr.billing_settings)
+    app.router.add_post("/api/billing/upi/request", fr.upi_request)
+    app.router.add_post("/api/billing/upi/status", fr.upi_status)
+    app.router.add_get("/api/billing/upi/admin", fr.upi_admin)
+    app.router.add_post("/api/billing/upi/admin", fr.upi_admin)
     app.router.add_get("/api/accounts/me", fr.account_me)
     app.router.add_delete("/api/accounts/me", fr.account_remove)
     app.router.add_post("/api/bot/{action}", fr.bot_action)
