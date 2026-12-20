@@ -40,7 +40,7 @@ FEATURES: dict[str, dict] = {
     "data": {"name": "All coins live: scanner, heatmaps, liquidation map, 4 charts on one screen, whales, big orders, Today", "plan": "lite"},
     "alerts": {"name": "Alerts: price, % moves, whales, order flow, liquidations (1 free, 5 on Lite, 20 on Pro)", "plan": "lite"},
     "learn": {"name": "Chart school: demand & supply, gaps, liquidity finder, every coin", "plan": "lite"},
-    "forex": {"name": "Gold, silver & forex live from MT5", "plan": "pro"},
+    "forex": {"name": "Live gold, silver & EUR/USD (every pair with your MT5 broker)", "plan": "pro"},
     "positions": {"name": "Big traders: longs, shorts, liquidations", "plan": "pro"},
     "signals": {"name": "Master Trader & bot live signals", "plan": "pro"},
 }
@@ -67,7 +67,7 @@ DEFAULT_PLANS: dict[str, dict] = {
     "lite": {"name": "Lite", "price": 5.99, "days": 30, "features": features_for("lite"),
              "about": "All coins live: scanner, heatmaps, liquidation map, 4 charts on one screen, whales, big orders, Today, 5 alerts"},
     "pro": {"name": "Pro", "price": 9.99, "days": 30, "features": features_for("pro"),
-            "about": "Everything in Lite + gold & forex, big-trader longs/shorts, Master Trader & bot signals"},
+            "about": "Everything in Lite + live gold, silver & EUR/USD, big-trader longs/shorts, Master Trader & bot signals"},
 }
 
 # USDT prices, 30 days each (set Dec 2026). The owner page and PLANS in the environment can still change them.
