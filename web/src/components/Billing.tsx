@@ -6,6 +6,7 @@ import Login from "../pages/Login";
 import TrustStrip from "./Trust";
 import { tok } from "../theme";
 import { SUPPORT_EMAIL } from "../contact";
+import { UpiAdmin, UpiCheckout, type UpiInfo, UpiStatus, rupees } from "./Upi";
 
 export interface Plan { key: string; name: string; price: number; days: number; features: string[]; about: string }
 export interface Network { key: string; name: string; address: string; fee: string }
@@ -17,6 +18,8 @@ export interface Billing {
   accounts?: boolean; // email accounts switched on (ACCOUNTS_ENABLED + database)
   user?: { email: string; verified: boolean; trial_used: boolean } | null;
   access: { tier: string; features: string[]; exp: number; id: string };
+  /** UPI with owner approval (India): the owner's UPI ID and the rupee prices */
+  upi?: UpiInfo;
 }
 
 let cache: Billing | null = null;
@@ -284,12 +287,18 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
   );
 }
 
+/** The plan's UPI price in rupees, 0 = no UPI for it. */
+function upiPrice(b: Billing, plan: string): number {
+  return b.upi?.enabled ? b.upi.prices?.[plan] ?? 0 : 0;
+}
+
 /** #/pricing */
 export function PricingPage() {
   const b = useBilling();
   const acc = useAccess();
   const access = acc ?? { tier: "free", features: [], exp: 0, id: "" };
   const [buy, setBuy] = useState<Plan | null>(null);
+  const [buyUpi, setBuyUpi] = useState<Plan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [key, setKey] = useState("");
   // back from sign in (#/pricing?buy=pro or ?trial=1): carry on with what the visitor chose
@@ -299,7 +308,8 @@ export function PricingPage() {
     const want = q.get("buy"), trial = q.get("trial");
     if (!want && !trial) return;
     history.replaceState(null, "", "#/pricing");
-    if (want) { const p = b.plans.find((x) => x.key === want); if (p && b.networks.length) setBuy(p); }
+    if (want?.startsWith("upi-")) { const p = b.plans.find((x) => `upi-${x.key}` === want); if (p && upiPrice(b, p.key)) setBuyUpi(p); }
+    else if (want) { const p = b.plans.find((x) => x.key === want); if (p && b.networks.length) setBuy(p); }
     else if (trial && b.trial_available) startTrial().then(setMsg);
   }, [b]);
   if (!b) return <div className="page"><div className="skel" style={{ height: 300, borderRadius: 20 }} /></div>;
@@ -312,8 +322,8 @@ export function PricingPage() {
         <div>
           <h1 className="display">Every trade, live.<span className="dim"> One simple price.</span></h1>
           <p className="lede">{b.accounts
-            ? "Pay in USDT. No card, nothing renews by itself. Your free account keeps your plan on every device."
-            : "Pay in USDT. No card, no account, nothing renews by itself."}</p>
+            ? `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, nothing renews by itself. Your free account keeps your plan on every device.`
+            : `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, no account, nothing renews by itself.`}</p>
         </div>
       </div>
       {access.tier !== "free" && access.tier !== "owner" && (
@@ -321,6 +331,7 @@ export function PricingPage() {
           Your plan: <b>{access.tier === "trial" ? "Free trial" : access.tier.charAt(0).toUpperCase() + access.tier.slice(1)}</b>, {left(access.exp * 1000)}. Buying now adds the days on top.
         </div>
       )}
+      <UpiStatus />
       <div className="plans">
         <div className="card plan">
           <div className="pname">Free trial</div>
@@ -335,8 +346,14 @@ export function PricingPage() {
             {p.key === "pro" && <div className="ribbon">Most popular</div>}
             <div className="pname">{p.name}</div>
             <div className="pprice">${p.price.toFixed(2)}<span> / {p.days} days</span></div>
+            {upiPrice(b, p.key) > 0 && <div className="muted small">or {rupees(upiPrice(b, p.key))} by UPI</div>}
             <ul>{featureList(b).map(({ key: k, name: f }) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? <Icon name="check" size={14} /> : <span aria-label="not included">—</span>} {f}</li>)}</ul>
-            <button className="primary" disabled={!b.networks.length} onClick={() => { if (!needSignIn(b, `buy-${p.key}`)) setBuy(p); }}>{b.networks.length ? `Get ${p.name}` : "Payments not set up yet"}</button>
+            {(b.networks.length > 0 || !upiPrice(b, p.key)) && (
+              <button className="primary" disabled={!b.networks.length} onClick={() => { if (!needSignIn(b, `buy-${p.key}`)) setBuy(p); }}>{b.networks.length ? (upiPrice(b, p.key) ? `Get ${p.name} with USDT` : `Get ${p.name}`) : "Payments not set up yet"}</button>
+            )}
+            {upiPrice(b, p.key) > 0 && (
+              <button className={b.networks.length ? "" : "primary"} onClick={() => { if (!needSignIn(b, `buy-upi-${p.key}`)) setBuyUpi(p); }}>Pay {rupees(upiPrice(b, p.key))} by UPI</button>
+            )}
           </div>
         ))}
       </div>
@@ -376,11 +393,12 @@ export function PricingPage() {
         <p className="muted small">The key was shown after your payment. It works on any phone or computer. Keep it private.</p>
       </section>
       <p className="muted small explain" style={{ textAlign: "center", margin: "16px auto" }}>
-        Payments go directly to the owner's wallet on the blockchain. Questions, refunds or receipts: <a href={`mailto:${b.contact || SUPPORT_EMAIL}`}>{b.contact || SUPPORT_EMAIL}</a>.
+        Payments go directly to the owner's wallet on the blockchain{b.upi?.enabled ? " or the owner's UPI ID" : ""}. Questions, refunds or receipts: <a href={`mailto:${b.contact || SUPPORT_EMAIL}`}>{b.contact || SUPPORT_EMAIL}</a>.
         FlowRadar is a data and software tool, not financial advice -
         see the <a href="#/terms">Terms</a>. Trading is risky.
       </p>
       {buy && <Checkout plan={buy} networks={b.networks} onClose={() => setBuy(null)} />}
+      {buyUpi && b.upi && <UpiCheckout plan={buyUpi} upi={b.upi} onClose={() => setBuyUpi(null)} />}
     </div>
   );
 }
@@ -554,6 +572,7 @@ export function AdminPage() {
         <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(", ")}</div><div className="foot2">{d.trial_days}-day trial, free coins: {d.free_coins.join(", ")}</div></div>
       </div>
       <PaymentsReport rows={d.payments} />
+      <UpiAdmin />
       <PaymentSettings onSaved={load} />
       <TwoStep />
       <div className="cards2" style={{ marginTop: 14 }}>
