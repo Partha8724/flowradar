@@ -37,15 +37,20 @@ from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
 from .derivs import DerivsDesk, OkxLiqFeed
+from .derivs import BLOCK_SEC as DERIVS_BLOCK_SEC, okx_inst
+from .liqmap import RANGES as LIQMAP_RANGES, LiqMapDesk, okx_events
+from .alertfeed import build_feed, parse_symbols
 from .journal import journal as build_journal
 from .note import build_note
 from .record import SignalRecord
 from .testrules import FuturesData, PaperRules
 from .tradedb import TradeDB
+from .whalestore import WhaleStore
 from .onchain import OnchainWhales
 from .candles import STEP_MS, CandleFeed
 from .mt5desk import MT5Desk
 from .metals import MetalsState
+from .pricefeed import PublicPriceFeed
 from .today import INTERVALS, KlineCache, TodayPoller
 from .universe import STAGE, load_universe
 from .monitor import Monitor, OpsNotifier
@@ -180,6 +185,7 @@ class FlowRadar:
         self.fx_snaps: deque[tuple[float, dict]] = deque(maxlen=90)  # (time, {symbol: price}) every 20 s, for the delayed free preview
         self.bigorders: deque[dict] = deque(maxlen=300)
         self.positions: PositionTracker | None = None
+        self._ct_miss: dict[str, float] = {}  # OKX contract sizes that failed to load, and when
         self.bigtraders: BigTradersBoard | None = None
         self.traders: TraderDesk | None = None
         self.auth = Auth(cfg.app_password, cfg.session_hours, cfg.owner_totp_secret)
@@ -254,6 +260,9 @@ class FlowRadar:
         # OKX liquidations arrive over a WebSocket; LIQ_FEED=0 turns it off (tests)
         self.liq_feed = OkxLiqFeed(self.session) if os.environ.get("LIQ_FEED", "1") != "0" else None
         self.derivs = DerivsDesk(self.session, liq_feed=self.liq_feed)
+        # no MT5 broker connected: gold, silver and EUR/USD still come live from OKX and Binance public prices
+        self.pricefeed = PublicPriceFeed(self.session, self.metals, self.rest["spot"] if self.cfg.enable_spot else None) \
+            if self.cfg.public_fx_enabled else None
         self._note: tuple[float, dict] | None = None
         # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
         self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
@@ -268,6 +277,12 @@ class FlowRadar:
         self.record_db = TradeDB(self.cfg.database_url, Path(self.cfg.bot_data_dir).parent / "flowradar.db")
         self.record = SignalRecord(self.record_db)
         self.record.load()
+        # big trades of the last day come back after a restart (Postgres with DATABASE_URL keeps them)
+        self.whale_store = WhaleStore(self.record_db)
+        for ev in self.whale_store.load(now_ms(), int(self.started * 1000)):
+            self.whales.append(ev)
+            self.whales_delayed.append(ev)
+        self._whale_flushing = False
         if self.signals:
             self.signals.record = self.record
         # the 3 near-miss rules from the big rule search, live with pretend money only (TEST_RULES=0 turns it off)
@@ -325,6 +340,7 @@ class FlowRadar:
         ] + ([asyncio.create_task(self.positions.run())] if self.positions else []) + (
             [asyncio.create_task(self.bigtraders.run())] if self.bigtraders else []) + (
             [asyncio.create_task(self.traders.run())] if self.traders else []) + (
+            [asyncio.create_task(self.pricefeed.run())] if self.pricefeed else []) + (
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
@@ -341,6 +357,8 @@ class FlowRadar:
             self.bot.save()
             if getattr(self, "backup", None) and self.backup.enabled:
                 await self.backup.save()
+        if getattr(self, "whale_store", None) is not None:
+            await asyncio.to_thread(self.whale_store.flush)  # the last big trades before a deploy are kept too
         for c in self.collectors.values():
             await c.stop()
         if getattr(self, "users", None):
@@ -424,10 +442,27 @@ class FlowRadar:
                     await self._broadcast_flow()
                 if self._ticks % 20 == 1:
                     self._snap_forex()
+                if self._ticks % 15 == 0:
+                    self._flush_whales()
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("tick loop error")
+
+    def _flush_whales(self) -> None:
+        """Saves new big trades in the background (one save at a time; the database may be remote)."""
+        store = getattr(self, "whale_store", None)
+        if store is None or not store.ok or self._whale_flushing:
+            return
+        self._whale_flushing = True
+
+        async def run() -> None:
+            try:
+                await asyncio.to_thread(store.flush)
+            finally:
+                self._whale_flushing = False
+
+        asyncio.create_task(run())
 
     async def _focus_loop(self) -> None:
         while True:
@@ -567,6 +602,9 @@ class FlowRadar:
     def _on_whale(self, ev: dict) -> None:
         self.whales.append(ev)
         self.whales_delayed.append(ev)
+        store = getattr(self, "whale_store", None)
+        if store is not None:
+            store.add(ev)
         self.alerter.whale(ev)
         msg = dumps({"type": "whale", **ev})
         for cl in list(self.clients):
@@ -721,6 +759,8 @@ class FlowRadar:
 
     def metals_view(self, series_sec: int = 300) -> dict:
         view = self.metals.view(series_sec)
+        feed = getattr(self, "pricefeed", None)
+        view["public_feed"] = feed.view() if feed else {"on": False, "symbols": [], "venues": [], "errors": {}}
         fut = self.collectors.get("futures")
         spot = self.collectors.get("spot")
         pairs = []
@@ -1129,7 +1169,9 @@ class FlowRadar:
             except Exception:
                 pass
         whales = list(self.whales_delayed)
-        start = int(self.started * 1000)
+        store = getattr(self, "whale_store", None)
+        # with saved big trades the note covers the whole day, not only the time since this restart
+        start = store.since if store is not None and store.permanent and store.since else int(self.started * 1000)
         if whales and len(whales) == self.whales_delayed.maxlen:
             start = max(start, int(whales[0].get("time") or 0))  # older big trades fell out of memory
         board = self.bigtraders.rows(list(self.cfg.big_traders_symbols)) if self.bigtraders else []
@@ -1288,6 +1330,94 @@ class FlowRadar:
         if b.get("confirm") is not True:
             return web.json_response({"error": "Not confirmed."}, status=400)
         return await self._trade(self._trader(request).close_position(str(b.get("symbol", "")).upper()))
+
+    # ---------- liquidation map and alert feed ----------
+    async def _okx_ct_val(self, inst: str) -> float | None:
+        """OKX contract size (coins per contract), asked once per coin; None while OKX can't be reached."""
+        d = self.derivs
+        if inst in d.ct_val:
+            return d.ct_val[inst]
+        if time.time() - self._ct_miss.get(inst, 0.0) < 600:
+            return None
+        try:
+            j = await d._get(d.okx + "/api/v5/public/instruments", {"instType": "SWAP", "instId": inst})
+            d.ct_val[inst] = float(j["data"][0]["ctVal"])
+            return d.ct_val[inst]
+        except Exception:
+            self._ct_miss[inst] = time.time()
+            return None
+
+    async def _real_liqs(self, sym: str, since: int) -> list[dict]:
+        """Real liquidations of one coin since a time: Binance's force-order stream (kept since this server started)
+        and OKX's liquidation channel (24 hours). Both are samples, not every liquidation."""
+        out: list[dict] = []
+        pos = self.positions.data.get(sym) if self.positions else None
+        if pos is not None:
+            out += [{"time": t, "side": side, "price": px, "usd": round(usd_, 2), "venue": "Binance"}
+                    for t, side, usd_, px in list(pos.liqs) if t > since]
+        feed = getattr(self.derivs, "liq_feed", None)
+        if feed is not None and feed.since:
+            inst = okx_inst(sym)
+            uly = inst.removesuffix("-SWAP")
+            if feed.events.get(uly):
+                ct = await self._okx_ct_val(inst)
+                if ct:
+                    out += [e for e in okx_events(feed.block(uly), ct) if e["time"] > since]
+        return out
+
+    def _liqmap(self) -> LiqMapDesk:
+        lm = getattr(self, "_liqmap_desk", None)
+        if lm is None:
+            d = self.derivs
+
+            def refused() -> None:
+                d.binance_blocked_until = time.time() + DERIVS_BLOCK_SEC
+
+            lm = self._liqmap_desk = LiqMapDesk(d._get, d.binance, d.okx, self._real_liqs,
+                                                lambda: time.time() < d.binance_blocked_until, refused)
+        return lm
+
+    async def liqmap_api(self, request: web.Request) -> web.Response:
+        """Estimated liquidation levels (heatmap) + real liquidations for one coin. Free coins for everyone, every
+        coin with the paid plans."""
+        sym = request.match_info["symbol"].upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,15}USDT", sym):
+            raise web.HTTPBadRequest(text="symbol must look like BTCUSDT")
+        if sym not in self.payments.free_coins and not self._access(request).has("data"):
+            return self._locked("data")
+        rng = request.query.get("range", "1d")
+        if rng not in LIQMAP_RANGES:
+            raise web.HTTPBadRequest(text="range must be one of " + ", ".join(LIQMAP_RANGES))
+        return web.json_response(await self._liqmap().get(sym, rng), dumps=dumps)
+
+    def _alert_price(self, sym: str) -> dict:
+        cfg = self.cfg
+        for m in ("futures", "spot"):
+            col = self.collectors.get(m)
+            f = col.flows.get(sym) if col else None
+            if f is not None and getattr(f, "last_price", 0):
+                w = f.window_stats("5m", cfg.heavy_delta_ratio, cfg.heavy_spike, cfg.lean_delta_ratio)
+                return {"price": f.last_price, "signal": w.get("signal"), "market": m}
+        return {"price": None, "signal": None, "market": None}
+
+    async def alerts_feed_api(self, request: web.Request) -> web.Response:
+        """Price, 5-minute order-flow signal, big trades and liquidations since `since` (ms) for the coins that have
+        an alert rule in this browser (at most 20). Free coins for everyone, every coin with the paid plans."""
+        syms = parse_symbols(request.query.get("symbols", ""))
+        try:
+            since = int(request.query.get("since", "0") or 0)
+        except ValueError:
+            since = 0
+        now = now_ms()
+        since = max(since, now - 3_600_000)  # never more than the last hour
+        full = self._access(request).has("data")
+        ok = [s for s in syms if full or s in self.payments.free_coins]
+        liqs = {s: await self._real_liqs(s, since) for s in ok}
+        out = build_feed(ok, since, now, self._alert_price, list(self.whales) if full else
+                         [w for w in self.whales if w.get("symbol") in self.payments.free_coins],
+                         lambda s, t: liqs.get(s, []))
+        out["locked"] = [s for s in syms if s not in ok]
+        return web.json_response(out, dumps=dumps)
 
     # ---------- subscriptions ----------
     def _is_owner(self, request: web.Request) -> bool:
@@ -2181,6 +2311,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/strats/{key}/params", fr.btc_params_api)
     app.router.add_post("/api/mt5/stop", fr.mt5_stop_api)
     app.router.add_post("/api/mt5/start", fr.mt5_start_api)
+    app.router.add_get("/api/liqmap/{symbol}", fr.liqmap_api)
+    app.router.add_get("/api/alerts/feed", fr.alerts_feed_api)
 
     dist = Path(cfg.web_dist)
     if (dist / "index.html").is_file():

@@ -53,6 +53,7 @@ class MT5Symbol:
     sell_ticks: int = 0
     book: dict | None = None
     book_time: float = 0.0
+    source: str = "mt5"  # "mt5" (your broker, via mt5_bridge) or a public exchange: "okx", "binance" (pricefeed.py)
     _last_mid: float = 0.0
 
     def add_tick(self, t: dict) -> None:
@@ -121,8 +122,10 @@ class MT5Symbol:
         mid = self.mid()
         spread = self.ask - self.bid if self.bid and self.ask else None
         pip = self.point * 10 if self.point and self.digits in (3, 5) else self.point
+        sampled = self.source != "mt5"  # a public feed is read every few seconds: its updates are not market ticks
         return {
             "symbol": self.symbol,
+            "source": self.source,
             "broker_symbol": self.broker_symbol,
             "description": self.description,
             "category": category_of(self.symbol, self.path),
@@ -135,8 +138,8 @@ class MT5Symbol:
             "day_open": self.day_open,
             "chg_pct": round((mid - self.day_open) / self.day_open * 100, 3) if self.day_open and mid else None,
             "last_tick_age_sec": round(age, 1) if age is not None else None,
-            "ticks_1m": tpm1,
-            "tick_activity": round(tpm1 / tpm60, 2) if tpm60 and covered_min >= 10 else None,
+            "ticks_1m": None if sampled else tpm1,
+            "tick_activity": round(tpm1 / tpm60, 2) if tpm60 and covered_min >= 10 and not sampled else None,
             "pressure": self.pressure(),
             "broker_buy_ticks": self.buy_ticks,
             "broker_sell_ticks": self.sell_ticks,
@@ -180,7 +183,9 @@ class MetalsState:
             for t in msg.get("items", []):
                 sym = t.get("symbol")
                 if sym:
-                    self.get(sym).add_tick(t)
+                    s = self.get(sym)
+                    s.source = t.get("source") or "mt5"  # the MT5 bridge sends none; pricefeed.py names its exchange
+                    s.add_tick(t)
         elif typ == "book":
             s = self.get(msg["symbol"])
             s.book = {"bids": msg.get("bids", []), "asks": msg.get("asks", [])}

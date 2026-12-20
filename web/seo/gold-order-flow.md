@@ -1,11 +1,11 @@
 ---
 title: Gold Order Flow (XAUUSD) and Forex, Live | FlowRadar
-description: Gold, silver and forex prices from MT5 next to real exchange order flow for gold on Binance: buy and sell pressure, the order book and whales.
+description: Live gold, silver and EUR/USD prices next to real gold order flow on Binance: buy and sell pressure, the order book and whale trades.
 h1: Gold and forex order flow
 nav: Gold order flow
 kind: topic
 updated: 2026-12-17
-lede: Forex has no central exchange, so it has no single volume number. FlowRadar puts broker prices from MT5 next to real exchange order flow for gold, so you can see the money as well as the price.
+lede: Forex has no central exchange, so it has no single volume number. FlowRadar puts live gold and forex prices next to real exchange order flow for gold, so you can see the money as well as the price.
 cta_url: /#/forex
 cta_text: Open Forex and gold
 related: /crypto-order-flow, /order-book-heatmap, /learn/what-is-order-flow-trading
@@ -42,7 +42,7 @@ Example: the gold panel with test data from a local test server, not live market
 
 ## When gold order flow fails
 
-The biggest gold flows happen in futures markets and between banks that FlowRadar cannot see. Big economic news can move gold before any crypto exchange reacts. And MT5 data depends on a running bridge on a Windows PC; if the bridge is not connected, the MT5 rows stay empty. Use this page as extra evidence next to your own analysis, not as the full picture of the gold market.
+The biggest gold flows happen in futures markets and between banks that FlowRadar cannot see. Big economic news can move gold before any crypto exchange reacts. Without an MT5 bridge, gold, silver and EUR/USD come from public exchange prices (OKX gold and silver perpetuals, Binance EUR/USDT), which follow the real markets closely but are priced in USDT and keep trading on weekends; other pairs need a running MT5 bridge on a Windows PC. Use this page as extra evidence next to your own analysis, not as the full picture of the gold market.
 
 ## Questions
 
