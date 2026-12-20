@@ -1,0 +1,1 @@
+Store release: works on Android 16, a clearer menu with Markets, Today, Signals, Learn and More, and you can now delete your account from Your account.

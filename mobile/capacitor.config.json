@@ -25,6 +25,10 @@
       "style": "DARK",
       "backgroundColor": "#060708",
       "overlaysWebView": false
+    },
+    "SystemBars": {
+      "insetsHandling": "native",
+      "style": "DARK"
     }
   }
 }

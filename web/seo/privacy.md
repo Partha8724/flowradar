@@ -1,16 +1,17 @@
 ---
 title: FlowRadar Privacy: What We Keep and Why
-description: FlowRadar's privacy policy: no account or email needed, what stays in your browser, how API keys are stored, IP use, and how to have data removed.
+description: FlowRadar's privacy policy: what an optional account keeps, what stays in your browser, how API keys are stored, and how to delete your data.
 h1: Privacy
 crumb: Privacy
 kind: legal
-updated: 2026-12-16
+updated: 2026-12-19
 lede: What FlowRadar keeps about you, and why. The short version: very little, no advertising trackers, and nothing is sold.
 related: /terms, /about, /pricing
 ---
 ## What we store, and why
 
-- **No account, no name, no email needed** to use FlowRadar or to buy a plan.
+- **No account, no name, no email needed** to use FlowRadar or to buy a plan. An account is optional.
+- **If you create an account:** your email address, a scrambled (hashed) copy of your password, when you signed up and signed in, the plans linked to it, and one record per signed-in device (with its IP address) so you can sign out everywhere. Sign-in codes are sent to your email through our email provider (Brevo) and expire after 15 minutes.
 - **License key:** kept in your own browser (local storage) so the site knows your plan.
 - **Your watchlist and whether you saw the tour:** kept only in your own browser.
 - **Binance API keys** (only if you connect one): the secret is stored **encrypted** on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.
@@ -18,9 +19,17 @@ related: /terms, /about, /pricing
 - **Payments** are on a public blockchain; we see the paying address, amount and time, as anyone can.
 - No advertising trackers and no selling of data. Live market data comes from Binance's public feeds.
 
-## Having your data removed
+## Who sees your data
 
-To have your data removed, disconnect your API key on the Trade page and clear this site's data in your browser, or email [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com).
+We don't sell, rent or share your data for advertising. It is stored on our server host (Render) and its database, and sign-in emails go through Brevo. Market data comes from Binance's public feeds; we don't send them anything about you.
+
+## Deleting your account and data
+
+- **In the app or on the website:** sign in, open **Your account**, and tap **Delete my account**. Your account, email address, sign-ins and linked plans are deleted at once and for good. If you used the free trial, we keep only a one-way scrambled code made from your email, so the trial can't be claimed twice.
+- **By email:** write to [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com) from the address on the account. We delete it within 7 days and reply when it's done.
+- **Without an account:** disconnect your API key on the Trade page and clear this site's data in your browser (or uninstall the app).
+
+The full steps are on [Delete your FlowRadar account](/delete-account).
 
 ## Questions about privacy
 

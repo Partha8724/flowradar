@@ -32,6 +32,7 @@ from .bigtraders import BigTradersBoard
 from .hltraders import HLClient, HLError, TraderDesk, valid_addr
 from .accounts import AccountStore
 from .users import UserError, Users
+from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
 from .signals import SignalEngine
@@ -103,6 +104,7 @@ def _num(v: object, default: int, lo: int, hi: int) -> int:
 # Free visitors see Whales and Forex this many minutes late, and only a few rows. The server enforces both.
 APP_RELEASE = "https://api.github.com/repos/Partha8724/flowradar/releases/tags/android-latest"
 APP_DOWNLOAD = "https://github.com/Partha8724/flowradar/releases/download/android-latest/FlowRadar.apk"
+APP_META = APP_DOWNLOAD.rsplit("/", 1)[0] + "/app.json"  # plain download link, not the rate-limited API
 
 FREE_PREVIEW_DELAY_MIN = 15
 FREE_PREVIEW_WHALES = 5
@@ -110,7 +112,7 @@ FREE_PREVIEW_WHALES = 5
 # Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
 RATE_PER_MIN = 300
 STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
-          "/api/login": 20, "/api/clientlog": 30}
+          "/api/login": 20, "/api/clientlog": 30, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
 _hits: dict[str, list[float]] = {}
 
 
@@ -201,6 +203,7 @@ class FlowRadar:
         if self.payments.enabled:
             log.warning("Subscriptions ON: plans %s, %s-day trial, networks %s", list(self.payments.plans),
                         self.payments.trial_days, [n["key"] for n in self.payments.networks()])
+        self.upi = UpiPay(self.payments, self.payments._db)  # UPI with owner approval, next to USDT
         # customer accounts: on Render's free plan only with an outside Postgres (its disk is wiped on restart)
         self.users = Users(self.cfg.database_url, Path(self.cfg.bot_data_dir).parent / "flowradar.db", self.session,
                            self.cfg.resend_api_key, self.cfg.mail_from,
@@ -1057,35 +1060,48 @@ class FlowRadar:
         return {"delay_min": FREE_PREVIEW_DELAY_MIN, "as_of": int(snap[0] * 1000), "symbols": sorted(snap[1].values(), key=lambda x: x["symbol"])}
 
     async def app_info_api(self, request: web.Request) -> web.Response:
-        """Version, size and SHA-256 of the published Android APK (from the release's app.json), cached 15 minutes."""
+        """Version, size and SHA-256 of the published Android APK, cached 15 minutes.
+
+        Reads the release's app.json from its plain download link first (not GitHub's API, which allows only
+        60 calls an hour per address and a shared server address runs out), then the API for anything missing."""
         now = time.time()
         cached = getattr(self, "_app_info", None)
-        if cached and now - cached[0] < 900:
+        if cached and now - cached[0] < cached[2]:
             return web.json_response(cached[1])
         info: dict = {"url": APP_DOWNLOAD, "version": None, "size": None, "sha256": None, "signed": None, "built": None}
+        t = aiohttp.ClientTimeout(total=10)
+
+        def take(meta: dict) -> None:
+            for k in ("version", "size", "sha256", "signed", "built"):
+                if meta.get(k) not in (None, "") and info[k] in (None, ""):
+                    info[k] = meta[k]
+
         try:
-            t = aiohttp.ClientTimeout(total=10)
-            async with self.session.get(APP_RELEASE, headers={"Accept": "application/vnd.github+json"}, timeout=t) as r:
+            async with self.session.get(APP_META, timeout=t) as r:
                 r.raise_for_status()
-                rel = await r.json()
-            assets = {a.get("name"): a for a in rel.get("assets", [])}
-            if "FlowRadar.apk" in assets:
-                info["size"] = assets["FlowRadar.apk"].get("size")
-                info["built"] = assets["FlowRadar.apk"].get("updated_at")
-            if "app.json" in assets:
-                async with self.session.get(assets["app.json"]["browser_download_url"], timeout=t) as r:
-                    r.raise_for_status()
-                    meta = loads(await r.text())
-                for k in ("version", "size", "sha256", "signed", "built"):
-                    if meta.get(k) not in (None, ""):
-                        info[k] = meta[k]
+                take(loads(await r.text()))
         except Exception as e:
-            log.info("app info unavailable (%s)", e)
-            if cached:
-                return web.json_response(cached[1])
+            log.info("app.json download unavailable (%s)", e)
+        if info["version"] is None or info["size"] is None:
+            try:
+                async with self.session.get(APP_RELEASE, headers={"Accept": "application/vnd.github+json"}, timeout=t) as r:
+                    r.raise_for_status()
+                    rel = await r.json()
+                assets = {a.get("name"): a for a in rel.get("assets", [])}
+                if "FlowRadar.apk" in assets:
+                    take({"size": assets["FlowRadar.apk"].get("size"), "built": assets["FlowRadar.apk"].get("updated_at")})
+                if info["version"] is None and "app.json" in assets:
+                    async with self.session.get(assets["app.json"]["browser_download_url"], timeout=t) as r:
+                        r.raise_for_status()
+                        take(loads(await r.text()))
+            except Exception as e:
+                log.info("app info unavailable (%s)", e)
+        if info["version"] is None and cached:
+            return web.json_response(cached[1])
         if info["sha256"] and not re.fullmatch(r"[0-9a-f]{64}", str(info["sha256"])):
             info["sha256"] = None  # never show something that is not a real checksum
-        self._app_info = (now, info)
+        # a failed look is tried again after a minute, not kept for 15
+        self._app_info = (now, info, 900 if info["version"] else 60)
         return web.json_response(info)
 
     async def whales_preview_api(self, request: web.Request) -> web.Response:
@@ -1320,7 +1336,8 @@ class FlowRadar:
         if user and user["trial_used"]:
             trial = False
         return web.json_response({**self.payments.public_state(), "access": self._access(request).view(), "trial_available": trial,
-                                  "accounts": self.users.enabled, "user": Users.public(user) if user else None})
+                                  "accounts": self.users.enabled, "user": Users.public(user) if user else None,
+                                  "upi": self.upi.public_view()})
 
     async def billing_trial(self, request: web.Request) -> web.Response:
         ip = client_ip(request)
@@ -1370,6 +1387,60 @@ class FlowRadar:
             except Exception as e:  # never lose a payment over this: the key is still returned to the browser
                 log.error("could not save paid license to account %s: %s", uid[:6], e)
         return web.json_response({"ok": True, **res})
+
+    # ---------- UPI with owner approval ----------
+    async def upi_request(self, request: web.Request) -> web.Response:
+        """The buyer paid by UPI and sends the 12-digit UTR from the receipt: a pending request for the owner."""
+        b = await _json(request)
+        user = await self._user(request)
+        if self.users.enabled and not user:
+            return web.json_response({"ok": False, "signin": True, "error": "Sign in first, so the plan lands on your account."}, status=401)
+        try:
+            r = self.upi.create(str(b.get("plan", "")), b.get("utr", ""), client_ip(request), request.headers.get("X-FR-License"),
+                                user_id=user["id"] if user else "", email=user["email"] if user else "")
+        except UpiError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        self.alerter.owner_note(f"💸 UPI payment to check: {r['plan_name']} Rs {r['amount']}, UTR ending {r['utr_end']}. "
+                                f"Approve it on the owner page (Business).")
+        return web.json_response({"ok": True, **r})
+
+    async def upi_status(self, request: web.Request) -> web.Response:
+        b = await _json(request)
+        try:
+            return web.json_response({"ok": True, **self.upi.status(str(b.get("claim", "")))})
+        except UpiError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=404)
+
+    async def upi_admin(self, request: web.Request) -> web.Response:
+        """Owner only. GET: settings + payments to check. POST action settings | approve | reject."""
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=403)
+        if request.method == "POST":
+            b = await _json(request)
+            action = str(b.get("action", ""))
+            try:
+                if action == "settings":
+                    self.upi.update_settings(b)
+                elif action in ("approve", "reject"):
+                    r = self.upi.find(str(b.get("id", "")))
+                    user = None
+                    if r and r.get("user") and self.users.enabled:
+                        try:
+                            user = await self.users.get(r["user"])
+                        except Exception as e:  # database asleep: approve anyway, the key shows on the buyer's screen
+                            log.warning("account lookup for UPI payment failed: %s", e)
+                    ext = self.payments.access(user.get("license")).exp if user else 0
+                    r = self.upi.decide(str(b.get("id", "")), action == "approve", str(b.get("reason", "")), extend_from=ext)
+                    if action == "approve" and user:  # the buyer was signed in: the plan goes on the account too
+                        try:
+                            await self.users.save_license(user, self.upi.license_of(r), r["lic"], ext)
+                        except Exception as e:  # the buyer still gets the key on their status screen
+                            log.error("could not save UPI license to account %s: %s", user["id"][:6], e)
+                else:
+                    return web.json_response({"ok": False, "error": "Unknown action."}, status=400)
+            except UpiError as e:
+                return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, "settings": self.upi.settings_view(), "requests": self.upi.owner_list()})
 
     # ---------- customer accounts ----------
     async def _user(self, request: web.Request) -> dict | None:
@@ -1431,6 +1502,11 @@ class FlowRadar:
                 return web.json_response({"ok": True})
             if action == "link":
                 return await self._signed_in(request, token, user)
+            if action == "delete":  # Google Play asks for this: delete the account from inside the app
+                await self.users.delete_account(user, pw)
+                self.payments.forget_email(user["email"])
+                self.upi.forget_email(user["email"])
+                return web.json_response({"ok": True})
             return web.json_response({"ok": False, "error": "Unknown action."}, status=404)
         except UserError as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)
@@ -2107,6 +2183,10 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/billing/admin", fr.billing_admin)
     app.router.add_get("/api/billing/settings", fr.billing_settings)
     app.router.add_post("/api/billing/settings", fr.billing_settings)
+    app.router.add_post("/api/billing/upi/request", fr.upi_request)
+    app.router.add_post("/api/billing/upi/status", fr.upi_status)
+    app.router.add_get("/api/billing/upi/admin", fr.upi_admin)
+    app.router.add_post("/api/billing/upi/admin", fr.upi_admin)
     app.router.add_get("/api/accounts/me", fr.account_me)
     app.router.add_delete("/api/accounts/me", fr.account_remove)
     app.router.add_post("/api/bot/{action}", fr.bot_action)

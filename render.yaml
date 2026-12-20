@@ -51,6 +51,10 @@ services:
         sync: false
       - key: USDT_BEP20_ADDRESS     # optional: YOUR BNB Smart Chain address (USDT BEP20)
         sync: false
+      - key: UPI_ID                 # your UPI ID: buyers pay it and you approve each payment on the owner page (empty = UPI off)
+        value: "parthadutta8724-11@oksbi"
+      - key: UPI_NAME               # the payee name shown in the buyer's UPI app
+        value: "Partha Dutta"
       - key: REAL_TRADING_ENABLED  # real money stays OFF on this public server (1 = allow the owner)
         value: "0"
       - key: SUPPORT_EMAIL         # support + receipt email; empty = supportflowrader@gmail.com
