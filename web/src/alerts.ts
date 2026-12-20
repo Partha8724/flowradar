@@ -147,6 +147,11 @@ function push(t: Omit<Toast, "id" | "time">) {
   }
 }
 
+/** An alert rule the visitor set fired: always shown (they asked for it), with their sound / notification settings. */
+export function notify(t: Omit<Toast, "id" | "time">) {
+  push(t);
+}
+
 export function onWhale(ev: WhaleEvent) {
   if (!settings.enabled || ev.usd < settings.minTradeUsd) return;
   const base = ev.symbol.replace(/USDT$/, "");

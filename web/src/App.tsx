@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { startFollowing } from "./topTraders";
 import { onTraderMove } from "./alerts";
+import { setAlertPlan, startAlertEngine } from "./alertRules";
 import { useLive } from "./store";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { RadarMark } from "./components/Brand";
@@ -21,6 +22,9 @@ const Strategies = lazy(() => import("./pages/Strategies"));
 const Learn = lazy(() => import("./pages/Learn"));
 const Signals = lazy(() => import("./pages/Signals"));
 const SignalRecord = lazy(() => import("./pages/Record"));
+const Alerts = lazy(() => import("./pages/Alerts"));
+const LiqMap = lazy(() => import("./pages/LiqMap"));
+const Charts = lazy(() => import("./pages/Charts"));
 import AppBanner from "./components/AppBanner";
 import AppUpdate from "./components/AppUpdate";
 import MobileNav from "./components/MobileNav";
@@ -67,7 +71,7 @@ const NAV: [string, string, string][] = [
 import { apiUrl, live } from "./store";
 import { getToken } from "./api";
 import { AlertBell, Toasts } from "./components/AlertCenter";
-import { AdminPage, PlanBadge, PricingPage, useBilling } from "./components/Billing";
+import { AdminPage, PlanBadge, PricingPage, useAccess, useBilling } from "./components/Billing";
 import type { Market } from "./types";
 import { SUPPORT_EMAIL, telegramUrl } from "./contact";
 import { Icon } from "./components/Icon";
@@ -183,6 +187,7 @@ const TITLES: Record<string, string> = {
   "": "Live Crypto Order Flow and Whale Alerts", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
   metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signin: "Sign in", signup: "Create account", forgot: "Reset password", me: "Your account", signals: "Live signals", strategies: "Strategies on every coin", learn: "Chart school: candle patterns, support, resistance and liquidity",
   admin: "Owner", owner: "Owner",
+  alerts: "Price, whale and liquidation alerts", liquidations: "Liquidation map", charts: "Charts: several coins on one screen",
 };
 
 const DESCRIPTIONS: Record<string, string> = {
@@ -203,6 +208,9 @@ const DESCRIPTIONS: Record<string, string> = {
   help: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
   support: "FlowRadar customer support: a real person answers 24/7 by email and Telegram.",
   coin: "Live order flow, order-book heatmap, big orders and trades for this coin.",
+  alerts: "Crypto alerts for price levels, fast moves, whale trades, liquidations and heavy buying or selling. One alert free on BTC and ETH.",
+  liquidations: "Liquidation heatmap: estimated levels where leveraged longs and shorts would be force-closed, with real liquidations from Binance and OKX.",
+  charts: "Up to four live crypto charts on one screen, each with its own coin, market and timeframe.",
 };
 
 /** Company-style footer: what FlowRadar is, every page, trust facts, live system status. */
@@ -219,7 +227,7 @@ function SiteFooter() {
         </div>
         <nav aria-label="Product">
           <h3>Product</h3>
-          <a href="#/">Scanner</a><a href="#/signals">Live signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/learn">Chart school</a><a href="#/account">Trade</a>
+          <a href="#/">Scanner</a><a href="#/signals">Live signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/charts">Charts</a><a href="#/liquidations">Liquidation map</a><a href="#/alerts">Alerts</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/learn">Chart school</a><a href="#/account">Trade</a>
         </nav>
         <nav aria-label="Plans">
           <h3>Plans</h3>
@@ -269,7 +277,13 @@ function NotFound() {
 export default function App() {
   const hash = useHash();
   useEffect(() => startFollowing(onTraderMove), []); // alerts for followed top traders, on every page
+  useEffect(() => startAlertEngine(), []); // the visitor's own alert rules, checked on every page
   const billing = useBilling();
+  const access = useAccess();
+  useEffect(() => {
+    const tier = billing && !billing.enabled ? "owner" : access?.tier ?? "free";
+    setAlertPlan(tier, billing?.free_coins, tier !== "free");
+  }, [billing, access]);
   const auth = useLive((s) => s.auth);
   const parts = hash.replace(/^#\/?/, "").split("/");
   let page: JSX.Element;
@@ -295,6 +309,15 @@ export default function App() {
   } else if (parts[0] === "strategies") {
     page = <Strategies parts={parts.slice(1)} />;
     active = "strategies";
+  } else if (parts[0] === "alerts") {
+    page = <Alerts />;
+    active = "";
+  } else if (parts[0] === "liquidations") {
+    page = <LiqMap symbol={parts[1]?.toUpperCase()} />;
+    active = "charts";
+  } else if (parts[0] === "charts") {
+    page = <Charts />;
+    active = "charts";
   } else if (parts[0] === "app") {
     page = <AppDownload />;
     active = "";
@@ -347,7 +370,7 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
-          {[...NAV.slice(0, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
+          {[...NAV.slice(0, 4), ["charts", "#/charts", "Charts"] as [string, string, string], ...NAV.slice(4, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
             <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
           ))}
           {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}
