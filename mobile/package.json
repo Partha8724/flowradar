@@ -1,21 +1,21 @@
 {
   "name": "flowradar-mobile",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "FlowRadar Android app: a native shell around the live FlowRadar website",
   "scripts": {
     "sync": "cap sync android"
   },
   "dependencies": {
-    "@capacitor/android": "^6.2.0",
-    "@capacitor/app": "^6.0.3",
-    "@capacitor/core": "^6.2.0",
-    "@capacitor/haptics": "^6.0.3",
-    "@capacitor/splash-screen": "^6.0.4",
-    "@capacitor/status-bar": "^6.0.3"
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/haptics": "^8.0.0",
+    "@capacitor/splash-screen": "^8.0.0",
+    "@capacitor/status-bar": "^8.0.0"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^6.2.0"
+    "@capacitor/cli": "^8.0.0"
   }
 }

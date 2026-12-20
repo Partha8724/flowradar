@@ -5,7 +5,7 @@ export default function TrustStrip() {
   const items: [string, string, string][] = [
     ["flow", "Straight from Binance", "Every number comes from Binance's public live feeds."],
     ["lock", "Your keys stay locked", "Stored encrypted. Keys that can withdraw are refused."],
-    ["coins", "Pay on-chain, no card", "USDT only. Nothing renews by itself."],
+    ["coins", "Pay by UPI or USDT, no card", "UPI in rupees or USDT on-chain. Nothing renews by itself."],
     ["trophy", "Bots tested in public", "Paper trades on the live market, losses included."],
   ];
   return (
