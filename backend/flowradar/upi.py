@@ -115,7 +115,14 @@ class UpiPay:
     def settings_view(self) -> dict:
         return {"upi_id": self.upi_id, "name": self.name if (self.s.get("name") or self.env["name"]) else "",
                 "prices": {k: self.price(k) for k in ("lite", "pro")}, "enabled": self.enabled,
-                "payments_on": bool(self.payments.enabled), "kept": self.db is not None}
+                "payments_on": bool(self.payments.enabled), "kept": self.durable()}
+
+    def durable(self) -> bool:
+        """Will requests and settings survive a restart? Local SQLite on Render's free disk does not."""
+        try:
+            return bool(self.db is not None and self.db.view().get("permanent"))
+        except Exception:
+            return False
 
     def update_settings(self, d: dict) -> dict:
         new = dict(self.s)

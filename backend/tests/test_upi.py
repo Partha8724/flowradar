@@ -14,6 +14,9 @@ class MemDB:
     def __init__(self):
         self.kv = {}
 
+    def view(self):
+        return {"permanent": True}
+
     def get(self, k):
         return self.kv.get(k)
 
