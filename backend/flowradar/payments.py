@@ -47,6 +47,14 @@ FEATURES: dict[str, dict] = {
 PLAN_ORDER = ["lite", "pro"]
 ALL_FEATURES = list(FEATURES)
 
+TRIAL_MONTH_DAYS = 30.0  # "1 month free"
+OLD_TRIAL_DAYS = 3.0  # the trial length before the one-month trial
+TRIAL_MONTH_FLAG = "trial_month_v1"
+# Trials per network. Without accounts the network is the only guard (2 in 30 days). With accounts each confirmed
+# email gets one trial, so the network limit only stops bursts: mobile networks in India put many people on one address.
+TRIALS_PER_NETWORK, NETWORK_WINDOW = 2, 30 * 86400
+TRIALS_PER_NETWORK_ACCOUNTS, NETWORK_WINDOW_ACCOUNTS = 5, 86400
+
 
 def telegram_username(v: str | None) -> str | None:
     """'@name', 'name', 't.me/name' or 'https://t.me/name' -> 'name'; None if it is not a valid Telegram username."""
@@ -172,6 +180,12 @@ class Payments:
                 if v.get("days"):
                     self.plans[k]["days"] = int(v["days"])
         self.trial_days = float(self.s.get("trial_days", cfg.trial_days))
+        if self.trial_days == OLD_TRIAL_DAYS and not self.s.get(TRIAL_MONTH_FLAG):
+            # once: the old 3-day default (copied from .env.example or saved on the owner page) becomes the
+            # one-month trial. The flag keeps any length the owner chooses later on the owner page.
+            self.trial_days = self.s["trial_days"] = TRIAL_MONTH_DAYS
+            self.s[TRIAL_MONTH_FLAG] = True
+            self._save()
         self.free_coins = set(self.s.get("free_coins") or cfg.free_coins)
 
     def _save(self) -> None:
@@ -378,27 +392,34 @@ class Payments:
             d["f"] = self.plans.get(plan, {}).get("features", ["data"])
         return self.signer.sign("lic", d), d
 
-    def trial_available(self, ip: str, current: str | None) -> bool:
+    def _network_ok(self, ip: str, accounts: bool) -> tuple[bool, list[float]]:
+        cap, window = (TRIALS_PER_NETWORK_ACCOUNTS, NETWORK_WINDOW_ACCOUNTS) if accounts else (TRIALS_PER_NETWORK, NETWORK_WINDOW)
+        hits = [t for t in self._trial_ips.get(ip, []) if time.time() - t < window]
+        return len(hits) < cap, hits
+
+    def trial_available(self, ip: str, current: str | None, accounts: bool = False) -> bool:
         """One shared answer for every trial button: no trial once ANY license (trial or paid, even ended) was used
-        in this browser, or two trials came from this network in 30 days."""
+        in this browser, or too many trials came from this network (see TRIALS_PER_NETWORK)."""
         if not self.enabled or self.trial_days <= 0:
             return False
         if self.signer.verify(current, "lic"):
             return False
-        hits = [t for t in self._trial_ips.get(ip, []) if time.time() - t < 30 * 86400]
-        return len(hits) < 2
+        return self._network_ok(ip, accounts)[0]
 
-    def start_trial(self, ip: str, current: str | None) -> tuple[str, dict]:
+    def start_trial(self, ip: str, current: str | None, accounts: bool = False) -> tuple[str, dict]:
+        """accounts=True: the caller already checked that this confirmed account never had a trial."""
         if not self.enabled:
             raise ValueError("Payments are off on this server - everything is already open.")
+        if self.trial_days <= 0:
+            raise ValueError("There is no free trial right now. Choose a plan to continue.")
         cur = self.access(current)
         if cur.tier != "free":
             raise ValueError("You already have an active plan or trial.")
         old = self.signer.verify(current, "lic")
         if old and old.get("plan") == "trial":
             raise ValueError("Your free trial has ended. Choose a plan to continue.")
-        hits = [t for t in self._trial_ips.get(ip, []) if time.time() - t < 30 * 86400]
-        if len(hits) >= 2:
+        ok, hits = self._network_ok(ip, accounts)
+        if not ok:
             raise ValueError("A free trial was already started from this network. Choose a plan to continue.")
         self._trial_ips[ip] = hits + [time.time()]
         return self.issue("trial", self.trial_days)

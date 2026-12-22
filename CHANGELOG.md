@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22: one month free
+
+- **Free trial is now 1 month** (`TRIAL_DAYS`, default 30, was 3): every paid feature, no payment, once per account and
+  email (a deleted account can't claim it again), and it ends by itself to the free view; nothing renews or is charged.
+  A server still on the old 3-day value (from `.env.example` or the owner page) switches to 30 once at start-up
+  (`trial_month_v1` in `business.json`); a length the owner picks after that stays.
+- **Pricing and app say "1 month free"**: a line at the top of Pricing, the trial card ($0 / 1 month, everything in
+  Pro), trial buttons, the top-bar chip, paywalls, Terms and the static /pricing page.
+- **Shared mobile networks**: with accounts on, up to 5 trials a day from one network address (one per account still
+  applies); without accounts it stays 2 per network in 30 days.
+
 ## 2026-12-19: alerts, liquidation map, several charts on one screen
 
 - **Alerts** (`#/alerts`, also from the bell): price goes above / below a level, price moves N% within 15 minutes,

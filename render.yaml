@@ -43,7 +43,7 @@ services:
         value: "600"
       - key: MT5_BRIDGE_TOKEN
         generateValue: true
-      - key: PAYMENTS_ENABLED       # subscriptions: 3-day trial, then Lite / Pro paid in USDT
+      - key: PAYMENTS_ENABLED       # subscriptions: 1-month free trial, then Lite / Pro paid in USDT
         value: "1"
       - key: LICENSE_SECRET         # signs licenses - generated once by Render, never change it
         generateValue: true

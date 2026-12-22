@@ -96,6 +96,21 @@ export function useTrialAvailable(): boolean {
   return !!b?.trial_available;
 }
 
+/** How long the free trial is, in words: 30 days reads "1 month" (the pricing says "1 month free"). */
+export function trialLength(days: number): string {
+  return days === 30 ? "1 month" : `${days} day${days === 1 ? "" : "s"}`;
+}
+
+/** The same, before a noun: "1-month free trial", "3-day free trial". */
+export function trialAdj(days: number): string {
+  return days === 30 ? "1-month" : `${days}-day`;
+}
+
+/** Short label for trial buttons and the top-bar chip. */
+export function trialShort(days: number): string {
+  return days === 30 ? "1 month free" : "Free trial";
+}
+
 /** The trial button, or "Get Pro" once the trial is used - the same everywhere. */
 export function TrialOrPro({ small = false }: { small?: boolean }) {
   const b = useBilling();
@@ -106,7 +121,7 @@ export function TrialOrPro({ small = false }: { small?: boolean }) {
   return (
     <>
       {can
-        ? <button className={cls} style={{ width: "auto" }} onClick={async () => setMsg(await startTrial())}>{small ? "Free trial" : `Start ${b.trial_days}-day free trial`}</button>
+        ? <button className={cls} style={{ width: "auto" }} onClick={async () => setMsg(await startTrial())}>{small ? trialShort(b.trial_days) : `Start ${trialAdj(b.trial_days)} free trial`}</button>
         : <a className={`${cls} linkbtn`} href="#/pricing">Get Pro</a>}
       {msg && <span className="down small">{msg}</span>}
     </>
@@ -145,7 +160,7 @@ export function PlanBadge() {
   if (access.tier === "free") {
     if (getLicense()) return <a className="planbadge ended" href="#/pricing" title="Your plan has ended">Renew plan</a>;
     return b.trial_available
-      ? <a className="planbadge free" href="#/pricing"><Icon name="spark" /> Free trial</a>
+      ? <a className="planbadge free" href="#/pricing"><Icon name="spark" /> {trialShort(b.trial_days)}</a>
       : <a className="planbadge free" href="#/pricing">Get Pro</a>;
   }
   const label = access.tier === "trial" ? "Trial" : access.tier === "lite" ? "Lite" : "Pro";
@@ -164,7 +179,7 @@ export function Paywall({ feature, title, compact = false }: { feature: string; 
       <h3>{title ?? featureName(b, feature)}</h3>
       <p className="muted small">
         {cheapest ? `Included in ${cheapest.name} ($${cheapest.price.toFixed(2)} / ${cheapest.days} days)` : "Included in the paid plans"}
-        {b && canTrial ? `, try everything free for ${b.trial_days} days, no payment needed` : ""}
+        {b && canTrial ? `, try everything free for ${trialLength(b.trial_days)}, no payment needed` : ""}
       </p>
       <div className="row" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
         {b?.accounts && !getUserToken()
@@ -324,6 +339,9 @@ export function PricingPage() {
           <p className="lede">{b.accounts
             ? `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, nothing renews by itself. Your free account keeps your plan on every device.`
             : `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, no account, nothing renews by itself.`}</p>
+          {b.trial_days > 0 && access.tier === "free" && b.trial_available && (
+            <p className="trialhead"><Icon name="spark" /> <b>{b.trial_days === 30 ? "Your first month is free" : `Try it free for ${trialLength(b.trial_days)}`}</b>: everything in Pro, no payment, ends by itself.</p>
+          )}
         </div>
       </div>
       {access.tier !== "free" && access.tier !== "owner" && (
@@ -335,7 +353,8 @@ export function PricingPage() {
       <div className="plans">
         <div className="card plan">
           <div className="pname">Free trial</div>
-          <div className="pprice">$0<span> / {b.trial_days} days</span></div>
+          <div className="pprice">$0<span> / {trialLength(b.trial_days)}</span></div>
+          <div className="muted small">Everything in Pro. No payment, nothing to cancel.</div>
           <ul>{featureList(b).map((f) => <li key={f.key}><Icon name="check" size={14} /> {f.name}</li>)}</ul>
           {access.tier === "free" && b.trial_available
             ? <button className="primary" onClick={async () => setMsg(await startTrial())}>Start free trial</button>
@@ -360,14 +379,14 @@ export function PricingPage() {
       {msg && <div className="down small" style={{ textAlign: "center", marginTop: 10 }}>{msg}</div>}
       <p className="planwords">
         <b>Without a plan:</b> live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, the Today page, the Bot Arena results and Chart school basics (candle patterns, support and resistance), free.{" "}
-        <b>The {b.trial_days}-day trial</b> {b.accounts
+        <b>The {trialAdj(b.trial_days)} free trial</b> {b.accounts
           ? "needs no wallet and no payment: create a free account and start it with one tap, once per account."
           : "needs no wallet, no payment, no email and no account: one tap starts it, once per browser and network."}
       </p>
       <div className="faq planfaq">
         <details>
           <summary>What happens when the trial ends?</summary>
-          <p>Nothing is charged. The page goes back to the free view (live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, Today and the Bot Arena). Buy Lite or Pro any time to unlock everything again.</p>
+          <p>Nothing is charged and nothing renews: we never ask for a card. The page goes back to the free view (live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, Today and the Bot Arena). Buy Lite or Pro any time to unlock everything again.</p>
         </details>
         <details>
           <summary>How do I get a refund?</summary>

@@ -4,7 +4,7 @@ description: FlowRadar's terms for paid plans, USDT payments, free trials, licen
 h1: Terms, payments and trading
 crumb: Terms
 kind: legal
-updated: 2026-12-15
+updated: 2026-12-22
 lede: Questions, payments, refunds or receipts: [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com). The same terms are shown in the app, where you accept them before connecting a real-money key.
 related: /privacy, /pricing, /about
 ---
@@ -23,7 +23,7 @@ A plan gives you access to the data and software features listed on the [pricing
 
 ### 3. Free trial
 
-One free trial per person, device and network, no payment needed. Creating many trials is not allowed and may be blocked.
+One free trial of 1 month per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.
 
 ### 4. License key
 
