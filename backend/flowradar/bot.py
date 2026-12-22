@@ -699,7 +699,7 @@ class Runner:
             for k in keys:
                 if k not in self.open and k not in self.pending:
                     self.diag[k] = (f"Waiting for {self.bot.arena.by_key[f].name} to take a trade on this coin" if f
-                                    else "Copy-best mode: no bot has 30+ trades with profit yet")
+                                    else "Copy-best mode: no bot has 30+ trades with a result clearly above zero yet")
 
     def follows(self) -> str:
         """The arena strategy this runner copies ("" = its own AI logic)."""

@@ -1,6 +1,6 @@
 import CoinIcon from "./CoinIcon";
 import { price, time, word } from "../format";
-import { MIN_TRADES_FOR_RANKING, sinceText, useArena, warmText } from "./BotArena";
+import { MIN_TRADES_FOR_RANKING, sinceText, unrankedText, useArena } from "./BotArena";
 import { Paywall } from "./Billing";
 import { Icon } from "./Icon";
 
@@ -46,7 +46,7 @@ export default function MasterTraderPanel({ following, onFollow }: { following?:
         <div className="stats" style={{ marginTop: 12 }}>
           <div className="card stat"><div className="label">Win rate</div><div className={`value ${(row.win_rate ?? 0) >= 0.5 ? "up" : ""}`}>{row.win_rate === null ? "—" : `${(row.win_rate * 100).toFixed(1)}%`}</div><div className="foot2">{row.trades ? `${row.wins} of ${row.trades} trades, after fees` : "No closed trades stored yet"}</div></div>
           <div className="card stat"><div className="label">Profit</div><div className={`value ${row.pnl_bps >= 0 ? "up" : "down"}`}>{row.trades ? `${row.pnl_bps >= 0 ? "+" : ""}${pctb(row.pnl_bps)}` : "—"}</div><div className="foot2">pretend money, live data</div></div>
-          <div className="card stat"><div className="label">Direction right</div><div className="value">{row.accuracy === null ? "—" : `${(row.accuracy * 100).toFixed(1)}%`}</div><div className="foot2">{row.rank !== null ? `rank #${row.rank} of ${a.board.length} bots` : row.status === "below_zero" ? "Not ranked: below zero" : warmText(row, a.min_trades ?? MIN_TRADES_FOR_RANKING)}</div></div>
+          <div className="card stat"><div className="label">Direction right</div><div className="value">{row.accuracy === null ? "—" : `${(row.accuracy * 100).toFixed(1)}%`}</div><div className="foot2">{row.rank !== null ? `rank #${row.rank} of ${a.board.length} bots` : unrankedText(row, a.min_trades ?? MIN_TRADES_FOR_RANKING)}</div></div>
           <div className="card stat"><div className="label">Learning from</div><div className="value">{row.trades === 1 ? "1 trade" : `${row.trades} trades`}</div><div className="foot2">{row.gate_on ? "AI filter ON" : "exploring (AI filter starts at 30)"}</div></div>
         </div>
       )}

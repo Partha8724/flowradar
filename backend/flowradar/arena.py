@@ -84,9 +84,22 @@ class Stats:
     unfilled: int = 0  # maker entries the price never came back to (no trade, no fee)
     recent: list = field(default_factory=list)  # last 50 taken results: 1 win / 0 loss
     curve: list = field(default_factory=list)  # [time_ms, cumulative bps] every trade (last 300)
+    sumsq: float = 0.0  # sum of squared results: how much results swing, to tell an edge from luck
+
+    def t_stat(self) -> float | None:
+        """Average result divided by its standard error. About 2 or more = unlikely to be luck. None = can't tell."""
+        n = self.trades
+        if n < 2:
+            return None
+        mean = self.pnl_bps / n
+        var = max(0.0, (self.sumsq - n * mean * mean) / (n - 1))
+        if var == 0:
+            return math.inf if mean > 0 else (-math.inf if mean < 0 else 0.0)
+        return mean / math.sqrt(var / n)
 
     def add(self, net_bps: float, right: bool, t_ms: int) -> None:
         self.trades += 1
+        self.sumsq += net_bps * net_bps
         self.wins += int(net_bps > 0)
         self.right += int(right)
         self.pnl_bps += net_bps
@@ -522,8 +535,12 @@ class Team(Strategy):
         return None
 
 
-# A bot is only ranked or called "best" with at least this many closed trades AND a total result above zero.
+# A bot is only ranked or called "best" with at least this many closed trades AND a total result above zero that is
+# unlikely to be luck: its average result after fees at least MIN_T standard errors above zero. A bot above zero by
+# less than that is "unproven" - shown with its numbers, never ranked, never "best", never copied.
 MIN_TRADES_FOR_RANKING = 20
+MIN_T = 2.0
+DUP_MS = 10_000  # the same trade stored twice (two servers on one database) is counted once
 # Record filter: a bot stops TAKING signals on a coin where its last results there (taken + practice trades together)
 # lose money after fees on average. It keeps practice-trading that coin, so it starts again once the results recover.
 RECORD_WINDOW = 20  # last results per bot and coin that count
@@ -537,6 +554,28 @@ ARENA_RISK = GateLimits(
 )
 
 STRATEGIES: list[Strategy] = [AILearner(), WallBounce(), ImbalanceMomentum(), WhaleFollow(), Breakout(), Exhaustion(), TrendRider(), MasterTrader(), Team()]
+
+
+def dedupe(rows: list[dict]) -> tuple[list[dict], int]:
+    """Two servers sharing one database (a server move) each paper-trade the same signal and store it: the same bot,
+    coin, side, entry, exit and result, opened and closed within a few seconds. Count it once. Rows stay stored."""
+    kept: list[dict] = []
+    last: dict[tuple, list[dict]] = {}
+    dup = 0
+    for r in rows:
+        k = (r["bot"], r["symbol"], r["side"], round(float(r["entry"] or 0), 8), round(float(r["exit"] or 0), 8),
+             round(float(r["net_bps"] or 0), 1))
+        same = [x for x in last.get(k, []) if abs(int(x["opened"] or 0) - int(r["opened"] or 0)) <= DUP_MS
+                and abs(int(x["closed"] or 0) - int(r["closed"] or 0)) <= DUP_MS and not x.get("_twin")]
+        if same:
+            same[0]["_twin"] = True  # one twin per stored row: a third copy still counts once more
+            dup += 1
+            continue
+        kept.append(r)
+        last.setdefault(k, []).append(r)
+    for r in kept:
+        r.pop("_twin", None)
+    return kept, dup
 
 
 # ---------------------------------------------------------------- arena
@@ -570,6 +609,7 @@ class Arena:
         self.started = time.time()
         self.master: dict[str, dict] = {}  # latest Master Trader checklist per coin
         self.tracking_since: int | None = None  # ms of the first stored trade (None = no trades yet)
+        self.doubled = 0  # stored trades left out because another server stored the same trade (see dedupe)
         self._load()
         self._load_db()
 
@@ -617,6 +657,7 @@ class Arena:
             return
         if not rows:
             return
+        rows, self.doubled = dedupe(rows)
         fresh = {s.key: Stats() for s in STRATEGIES}
         for k, st in self.stats.items():  # practice-mode counts are not trades: keep them from the file
             fresh[k].shadow, fresh[k].shadow_wins, fresh[k].unfilled = st.shadow, st.shadow_wins, st.unfilled
@@ -823,11 +864,19 @@ class Arena:
                 "curve": st.curve[-120:], "score": round(score, 3), "risk": self.risk[s.key].state(time.time()),
                 "signals_now": {sym: {"side": g.side, "strength": round(g.strength, 2), "why": g.reason} for sym, g in self.live.get(s.key, {}).items()},
             })
-        # Only bots with MIN_TRADES_FOR_RANKING+ closed trades and a total result above zero get a rank.
-        # Everyone else is "warming up" (too few trades) or "below zero" - never ranked, never "best".
+        # Only bots with MIN_TRADES_FOR_RANKING+ closed trades and an average above zero by MIN_T standard errors get a
+        # rank. Everyone else is "warming up" (too few trades), "unproven" (above zero, but it could be luck) or "below
+        # zero" - never ranked, never "best".
         for r in out:
-            r["status"] = "warming" if r["trades"] < MIN_TRADES_FOR_RANKING else "ranked" if r["pnl_bps"] > 0 else "below_zero"
-        order = {"ranked": 0, "below_zero": 1, "warming": 2}
+            t = self.stats[r["key"]].t_stat()
+            r["t"] = None if t is None or math.isinf(t) else round(t, 2)
+            if r["trades"] < MIN_TRADES_FOR_RANKING:
+                r["status"] = "warming"
+            elif r["pnl_bps"] <= 0:
+                r["status"] = "below_zero"
+            else:
+                r["status"] = "ranked" if t is not None and t >= MIN_T else "unproven"
+        order = {"ranked": 0, "unproven": 1, "below_zero": 2, "warming": 3}
         out.sort(key=lambda r: (order[r["status"]], 0 if r["status"] != "warming" else -r["trades"], -r["score"]))
         n = 0
         for r in out:
@@ -840,12 +889,14 @@ class Arena:
 
     def best(self, min_trades: int = MIN_TRADES_FOR_RANKING) -> str | None:
         """The top-ranked bot, or None. Never a bot under the threshold or with a total result at or below zero."""
-        b = [r for r in self.board() if r["trades"] >= max(min_trades, MIN_TRADES_FOR_RANKING) and r["pnl_bps"] > 0 and (r["avg_bps"] or 0) > 0]
+        b = [r for r in self.board() if r["status"] == "ranked" and r["trades"] >= max(min_trades, MIN_TRADES_FOR_RANKING)
+             and r["pnl_bps"] > 0 and (r["avg_bps"] or 0) > 0]
         b.sort(key=lambda r: r["score"], reverse=True)
         return b[0]["key"] if b else None
 
     def view(self) -> dict:
         return {"started": int(self.started * 1000), "tracking_since": self.tracking_since, "min_trades": MIN_TRADES_FOR_RANKING,
+                "min_t": MIN_T, "doubled": self.doubled,
                 "fee_bps": self.fee_bps, "maker": self.maker, "maker_fee_bps": self.maker_fee_bps,
                 "board": self.board(), "master": self.master,
                 "best": self.best(), "recent": {k: list(v)[-15:][::-1] for k, v in self.history.items()}}
