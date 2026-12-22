@@ -185,7 +185,7 @@ function LogoutButton() {
 
 const TITLES: Record<string, string> = {
   "": "Live Crypto Order Flow and Whale Alerts", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
-  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signin: "Sign in", signup: "Create account", forgot: "Reset password", me: "Your account", signals: "Live signals", strategies: "Strategies on every coin", learn: "Chart school: candle patterns, support, resistance and liquidity",
+  metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signin: "Sign in", signup: "Create account", forgot: "Reset password", me: "Your account", signals: "Signals", strategies: "Strategies on every coin", learn: "Chart school: candle patterns, support, resistance and liquidity",
   admin: "Owner", owner: "Owner",
   alerts: "Price, whale and liquidation alerts", liquidations: "Liquidation map", charts: "Charts: several coins on one screen",
 };
@@ -201,7 +201,7 @@ const DESCRIPTIONS: Record<string, string> = {
   pricing: "FlowRadar plans: Free, Lite and Pro, paid in USDT, with a free trial.",
   terms: "FlowRadar terms, payments, refunds and privacy policy.",
   privacy: "What FlowRadar keeps about you, and why.",
-  signals: "Live crypto trade signals with entry, stop-loss and targets, the reasons, and how often each setup won before.",
+  signals: "Crypto trade signal setups, why they are paused after an 18-month test, and the public record of every signal shown.",
   strategies: "Ten rule-based crypto strategies on every coin: live status, backtests since 2017, equity curves and trade lists.",
   app: "Download the FlowRadar Android app, with its version, size and SHA-256 checksum.",
   refunds: "When FlowRadar refunds a payment, and how to ask.",
@@ -227,7 +227,7 @@ function SiteFooter() {
         </div>
         <nav aria-label="Product">
           <h3>Product</h3>
-          <a href="#/">Scanner</a><a href="#/signals">Live signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/charts">Charts</a><a href="#/liquidations">Liquidation map</a><a href="#/alerts">Alerts</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/learn">Chart school</a><a href="#/account">Trade</a>
+          <a href="#/">Scanner</a><a href="#/signals">Signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/charts">Charts</a><a href="#/liquidations">Liquidation map</a><a href="#/alerts">Alerts</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/learn">Chart school</a><a href="#/account">Trade</a>
         </nav>
         <nav aria-label="Plans">
           <h3>Plans</h3>

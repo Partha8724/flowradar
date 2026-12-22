@@ -74,6 +74,16 @@ def _lot_filters(sym: dict) -> dict:
     return out
 
 
+# Crypto coins whose name ends in "B" and that are not stock tokens (keep this list short and explicit).
+CRYPTO_B = {"BNB", "ARB", "SAHARB", "PLB", "MOB", "SNB", "KMNB"}
+
+
+def is_stock_token(base: str) -> bool:
+    """Binance tokenized stocks and ETFs (NVDAB, SOXLB, SNDKB ...): a US ticker plus "B". Not crypto, and their
+    1-hour candles follow the stock market's hours, so the crypto signal rules don't apply to them."""
+    return len(base) >= 4 and base.endswith("B") and base.isalpha() and base not in CRYPTO_B
+
+
 def _is_leveraged_token(base: str) -> bool:
     return base.endswith(("UP", "DOWN", "BULL", "BEAR")) and len(base) > 4
 
