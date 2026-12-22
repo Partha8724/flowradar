@@ -26,8 +26,8 @@ export default function Story() {
         text="The order book heatmap shows where large orders wait, how long they stay, and whether they get filled or pulled when price arrives.">
         <Candles3D mode="scroll" label="3D candlesticks rising, an illustration of a market moving" />
       </Chapter>
-      <Chapter n={4} title="Signals that show their homework" link={["#/signals", "See live signals"]} flip
-        text="Entry, stop-loss and two targets, the reasons for the trade, and how often the same setup made money before, after costs.">
+      <Chapter n={4} title="Signals that show their homework" link={["#/signals", "See the signals and their record"]} flip
+        text="Every signal ever shown is kept in a public record with its result after costs. When a test showed our setups lose after fees, we paused them instead of hiding it.">
         <LiveSignal />
       </Chapter>
       <Chapter n={5} title="Bots that prove themselves in public" link={["#/bot/arena", "Open the Bot Arena"]}
@@ -111,15 +111,15 @@ interface Sig { symbol: string; side: string; setup: string; entry: number; sl: 
 
 function LiveSignal() {
   const box = useRef<HTMLDivElement>(null);
-  const [sig, setSig] = useState<Sig | null | "none">(null);
+  const [sig, setSig] = useState<Sig | null | "none" | "paused">(null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const io = new IntersectionObserver((es) => { // only asks the server when the chapter is on screen
       if (!es.some((e) => e.isIntersecting)) return;
       io.disconnect();
-      apiGet<{ signals: Sig[] }>("/api/signals")
-        .then((j) => setSig(j.signals.find((s) => s.status === "Active") ?? j.signals[0] ?? "none"))
+      apiGet<{ signals: Sig[]; paused?: boolean }>("/api/signals")
+        .then((j) => setSig(j.paused ? "paused" : j.signals.find((s) => s.status === "Active") ?? j.signals[0] ?? "none"))
         .catch(() => setSig("none"));
     }, { rootMargin: "200px" });
     io.observe(el);
@@ -129,7 +129,8 @@ function LiveSignal() {
     <div ref={box}>
       {sig === null && <p className="muted small storywait">Loading the latest signal…</p>}
       {sig === "none" && <p className="muted small storywait">No signal right now. Quiet markets have none, on purpose.</p>}
-      {sig && sig !== "none" && (
+      {sig === "paused" && <p className="muted small storywait">Signals are paused: in an 18-month test, none of the setups made money after fees. Every past signal and its result stays in the public record.</p>}
+      {sig && sig !== "none" && sig !== "paused" && (
         <div className="storysig">
           <div className="row" style={{ gap: 8 }}>
             <CoinIcon base={sig.symbol.replace(/USDT$/, "")} size={20} /><b>{sig.symbol.replace(/USDT$/, "")}</b>

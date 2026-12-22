@@ -19,15 +19,20 @@ Stop-loss beyond the level, TP1 at the next level (at least 1.5x the risk), TP2 
 Win rate: the SAME rules are replayed over the coin's past candles (walk-forward, closed candles only). A signal
 wins when TP1 is reached before the stop within 48 hours (stop first if both happen in one candle). Shown as
 "won X of N" for the coin, and for all top coins together. Nothing is promised; it is what happened before.
+
+Since 22 Dec 2026 the setups are PAUSED as live signals (see AUDIT below): none made money after costs in an
+18-month test. Stock tokens, pegged coins and stops under 1.2% are skipped for every setup.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 
 from .candles import OKX, CandleFeed
+from .universe import is_stock_token
 from .util import dumps, fmt_price
 
 log = logging.getLogger("signals")
@@ -149,6 +154,36 @@ class Setup:
 
 SETUP_NAMES = {"breakout": "Resistance breakout", "bounce": "Demand zone bounce", "fvg": "Bullish gap retest",
                "breakdown": "Support breakdown", "reject": "Supply zone rejection", "sfvg": "Bearish gap retest"}
+
+
+# ---------------------------------------------------------------- paused setups
+# On 22 Dec 2026 every setup was replayed on 18 months of 1-hour candles of the 30 busiest Binance coins (about 14,000
+# signals, tools/signal_audit.py). After 0.15% costs each side, every setup lost money in the 12 months used for tuning
+# AND in the 6 held-out months, also after removing stablecoins, stock tokens and tight stops. Before costs they were
+# about break-even. So no setup is published as a live signal any more; the past record stays public.
+# The owner can switch setups back on with SIGNAL_SETUPS_LIVE=breakout,breakdown (they still show this test result).
+PAUSED_SINCE = "2026-12-22"
+AUDIT = {  # average % per signal after costs: (development months, held-out months, signals in both)
+    "breakout": (-0.309, -0.265, 4169), "bounce": (-0.281, -0.593, 632), "fvg": (-0.400, -0.369, 1597),
+    "breakdown": (-0.300, -0.436, 4901), "reject": (-0.313, -0.275, 551), "sfvg": (-0.309, -0.529, 2112),
+}
+AUDIT_ALL = {"signals": 13962, "dev_pct": -0.315, "held_pct": -0.391, "dev_gross": -0.015, "held_gross": -0.091,
+             "coins": 30, "months": 18, "dev_until": "2026-06-25"}
+
+
+def live_setups(env: str | None = None) -> set[str]:
+    raw = os.environ.get("SIGNAL_SETUPS_LIVE", "") if env is None else env
+    return {k.strip() for k in raw.split(",") if k.strip() in SETUP_NAMES}
+
+
+def tradable(sym: str, cs: list[list[float]], s: "Setup") -> bool:
+    """Coins and signals the setups were never meant for: stock tokens, coins pegged to a price, and stops so close
+    that the 0.3% round-trip costs are more than a quarter of the risk."""
+    if sym and is_stock_token(sym[:-4] if sym.endswith("USDT") else sym):
+        return False
+    if abs(s.entry - s.sl) / s.entry < MIN_RISK:
+        return False
+    return not is_pegged(cs, s.t)
 
 
 def ema_list(xs: list[float], n: int) -> list[float]:
@@ -282,7 +317,7 @@ def r_multiple(s: Setup, result: str) -> float:
     return gross - 2 * COST * s.entry / risk
 
 
-def history(cs: list[list[float]]) -> tuple[list[Struct], list[float], list[tuple[Setup, str]]]:
+def history(cs: list[list[float]], sym: str = "") -> tuple[list[Struct], list[float], list[tuple[Setup, str]]]:
     h, l, o, c = [x[2] for x in cs], [x[3] for x in cs], [x[1] for x in cs], [x[4] for x in cs]
     a = atr_list(h, l, c)
     st = structures(h, l, o, c, a)
@@ -291,6 +326,8 @@ def history(cs: list[list[float]]) -> tuple[list[Struct], list[float], list[tupl
     last_side: dict[str, int] = {}
     for t in range(60, len(cs)):
         for s in detect(cs, st, a, t, ema):
+            if not tradable(sym, cs, s):
+                continue
             if t - last_side.get(s.side, -99) < 6:  # one signal per side every 6 hours per coin
                 continue
             last_side[s.side] = t
@@ -352,7 +389,7 @@ class SignalEngine:
 
     def top(self, n: int) -> list[str]:
         syms = self.symbols_fn() or {}
-        ranked = sorted((s for s in syms if s.endswith("USDT")), key=lambda s: -float(getattr(syms[s], "quote_volume_24h", 0) or 0))
+        ranked = sorted((s for s in syms if s.endswith("USDT") and not is_stock_token(s[:-4])), key=lambda s: -float(getattr(syms[s], "quote_volume_24h", 0) or 0))
         return ranked[:n]
 
     async def _klines(self, sym: str, interval: str, limit: int) -> list[list[float]]:
@@ -406,12 +443,13 @@ class SignalEngine:
             del cs[:-500]
         else:
             self.h1[sym] = cs = new
-        st, a, done = history(cs)
+        st, a, done = history(cs, sym)
         self.struct[sym] = (st, a)
         self.hist[sym] = done
         rec = getattr(self, "record", None)  # the public signal record (record.py), set by the server
         if rec is not None:
-            rec.observe(sym, cs, done)
+            live = live_setups()
+            rec.observe(sym, cs, [(x, r) for x, r in done if x.kind in live])  # paused setups are not written down
             rec.update(sym, cs)
             if rec.pending:
                 await asyncio.to_thread(rec.flush)
@@ -545,9 +583,12 @@ class SignalEngine:
     def view(self) -> dict:
         sigs = []
         now_t = int(time.time() * 1000)
+        live = live_setups()
         for sym, rows in self.hist.items():
             cs = self.h1.get(sym) or []
             for s, r in rows:
+                if s.kind not in live:  # paused setups are not shown as signals
+                    continue
                 if now_t - cs[s.t][0] > 24 * H:  # signals of the last 24 hours, live or decided
                     continue
                 lp = self.live_price(sym)
@@ -565,7 +606,10 @@ class SignalEngine:
         sigs.sort(key=lambda x: (x["status"] != "Active", -x["time"]))
         return {"updated": self.updated, "error": self.error, "lookahead_h": LOOKAHEAD, "coins": len(self.h1), "signals": sigs,
                 "source": SOURCE_NAMES.get(self.source, ""),
-                "setups": {k: {"name": v, **self._rate(k, None)["all"]} for k, v in SETUP_NAMES.items()}}
+                "setups": {k: {"name": v, **self._rate(k, None)["all"], "paused": k not in live,
+                               "test_dev_pct": AUDIT[k][0], "test_held_pct": AUDIT[k][1], "test_n": AUDIT[k][2]}
+                           for k, v in SETUP_NAMES.items()},
+                "paused": not live, "paused_since": PAUSED_SINCE, "test": AUDIT_ALL}
 
     def coin(self, sym: str) -> dict | None:
         cs = self.h1.get(sym)

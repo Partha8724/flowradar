@@ -127,6 +127,20 @@ class TradeDB:
         tail = " ON CONFLICT (key) DO NOTHING" if self.kind == "postgres" else ""
         self._exec(f"{verb} signal_record ({','.join(cols)}) VALUES ({','.join('?' * len(cols))}){tail}", tuple(row[c] for c in cols))
 
+    def signal_add_linked(self, row: dict) -> bool:
+        """Adds a row only if it links to the newest stored row (and its key is new), in one statement, so two servers
+        sharing this database can't fork the hash chain. True when this exact row is stored now."""
+        if not self.ok:
+            return False
+        cols = [c for c in SIGNAL_COLS if c not in ("result", "closed", "exit", "ret_pct", "r")]
+        genesis = "0" * 64
+        self._exec(f"INSERT INTO signal_record ({','.join(cols)}) SELECT {','.join('?' * len(cols))} "
+                   "WHERE NOT EXISTS (SELECT 1 FROM signal_record WHERE key = ?) "
+                   "AND COALESCE((SELECT hash FROM signal_record ORDER BY id DESC LIMIT 1), ?) = ?",
+                   tuple(row[c] for c in cols) + (row["key"], genesis, row["prev_hash"]))
+        got = self._exec("SELECT hash FROM signal_record WHERE key = ?", (row["key"],), fetch=True)
+        return bool(got) and got[0][0] == row["hash"]
+
     def signal_result(self, row: dict) -> None:
         """Fills in a result once; a row that already has one is never changed."""
         if not self.ok:
