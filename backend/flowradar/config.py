@@ -201,7 +201,8 @@ class Settings:
     onchain_xrp_rpc: str = field(default_factory=lambda: _env("ONCHAIN_XRP_RPC", "https://xrplcluster.com"))
     bsc_rpc: str = field(default_factory=lambda: _env("BSC_RPC", "https://bsc-dataseed.binance.org"))
     bsc_lookback_blocks: int = field(default_factory=lambda: _env_int("BSC_LOOKBACK_BLOCKS", 3000))
-    trial_days: float = field(default_factory=lambda: _env_float("TRIAL_DAYS", 3))
+    # the free trial: one month of everything (Pro), once per account, no payment; ends by itself to the free view
+    trial_days: float = field(default_factory=lambda: _env_float("TRIAL_DAYS", 30))
     free_coins: list[str] = field(default_factory=lambda: _env_list("FREE_COINS", "BTCUSDT,ETHUSDT"))
     # big traders board: Binance top-trader long/short (USD-M futures, 5-minute data) for these coins
     top_traders_enabled: bool = field(default_factory=lambda: _env("TOP_TRADERS_ENABLED", "1") == "1")

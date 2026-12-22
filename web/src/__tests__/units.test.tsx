@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { pct, plural, price, usd } from "../format";
 import { pfText, type BoardRow } from "../components/BotArena";
-import { featureName, planFor, type Billing } from "../components/Billing";
+import { featureName, planFor, trialAdj, trialLength, trialShort, type Billing } from "../components/Billing";
 import DataState from "../components/DataState";
 
 const billing: Billing = {
@@ -30,6 +30,18 @@ describe("plan feature map", () => {
   });
   it("every lock agrees with the plans' own feature lists", () => {
     for (const f of billing.features!) expect(billing.plans.find((p) => p.key === f.plan)!.features).toContain(f.key);
+  });
+});
+
+describe("free trial wording", () => {
+  it("30 days reads as one month, other lengths as days", () => {
+    expect(trialLength(30)).toBe("1 month");
+    expect(trialAdj(30)).toBe("1-month");
+    expect(trialShort(30)).toBe("1 month free");
+    expect(trialLength(3)).toBe("3 days");
+    expect(trialLength(1)).toBe("1 day");
+    expect(trialAdj(7)).toBe("7-day");
+    expect(trialShort(7)).toBe("Free trial");
   });
 });
 

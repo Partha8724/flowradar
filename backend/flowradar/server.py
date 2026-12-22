@@ -1432,7 +1432,7 @@ class FlowRadar:
 
     async def billing_api(self, request: web.Request) -> web.Response:
         user = await self._user(request)
-        trial = self.payments.trial_available(client_ip(request), request.headers.get("X-FR-License"))
+        trial = self.payments.trial_available(client_ip(request), request.headers.get("X-FR-License"), accounts=self.users.enabled)
         if user and user["trial_used"]:
             trial = False
         return web.json_response({**self.payments.public_state(), "access": self._access(request).view(), "trial_available": trial,
@@ -1448,7 +1448,7 @@ class FlowRadar:
             if user["trial_used"]:
                 return web.json_response({"ok": False, "error": "This account has already used its free trial. Choose a plan to continue."}, status=400)
         try:
-            lic, d = self.payments.start_trial(ip, request.headers.get("X-FR-License"))
+            lic, d = self.payments.start_trial(ip, request.headers.get("X-FR-License"), accounts=self.users.enabled)
         except ValueError as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)
         if user:
@@ -2192,6 +2192,11 @@ def app_ld(state: dict) -> dict:
             "offers": offers}
 
 
+def trial_length(days: float) -> str:
+    """30 days reads as "1 month" (what the pricing says), any other length as days."""
+    return "1 month" if days == 30 else f"{days:g} day" + ("" if days == 1 else "s")
+
+
 def plans_html(state: dict) -> str:
     """The plan cards on /pricing, from the live plans (the same numbers the checkout uses)."""
     names = {f["key"]: f["name"] for f in state.get("features", [])}
@@ -2203,7 +2208,8 @@ def plans_html(state: dict) -> str:
         cards.append(f'<div class="plan"><h2>{_h(p["name"])}</h2><p class="price">{float(p["price"]):.2f} USDT</p>'
                      f'<p>For {int(p["days"])} days. Never renews by itself.</p><ul>{feats}</ul></div>')
     trial = state.get("trial_days")
-    note = (f'<p>Try every paid feature free for {trial:g} days, no payment needed.</p>' if trial else "")
+    note = (f'<p>Try every paid feature free for {trial_length(trial)}, no payment needed. Nothing is charged when it ends.</p>'
+            if trial else "")
     return f'<div class="plans">{"".join(cards)}</div>{note}'
 
 

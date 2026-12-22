@@ -1225,6 +1225,8 @@ h4, .stat .label, .heronums dt, .sitefoot nav h3, .grid th, .scoreboard th, .lab
 .star.on { color: var(--warn); }
 .planwords { max-width: 900px; margin: 18px auto 8px; text-align: center; color: var(--text-2); line-height: 1.6; }
 .planwords b { color: var(--text); }
+.trialhead { margin: 10px auto 0; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px;
+  background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--text); font-size: 14px; }
 .planfaq { margin: 10px auto 24px; }
 
 /* --- Android app page --- */

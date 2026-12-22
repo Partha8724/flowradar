@@ -4,7 +4,7 @@ description: FlowRadar pricing: Bitcoin and Ethereum order flow free and live, p
 h1: Pricing
 crumb: Pricing
 kind: page
-updated: 2026-12-17
+updated: 2026-12-22
 lede: Bitcoin and Ethereum are free and live, with no account. Paid plans unlock every coin and more, are paid in USDT and never renew by themselves.
 cta_url: /#/pricing
 cta_text: Choose a plan or start the free trial
@@ -27,7 +27,7 @@ No. Plans never renew by themselves, so nothing is ever charged automatically. W
 
 ### Is there a free trial?
 
-Yes. One free trial per person, device and network, with no payment needed. It unlocks the paid features for the trial period shown above.
+Yes, your first month is free. One free trial per person, with every paid feature and no payment needed. It ends by itself after the trial period shown above: nothing is charged and nothing renews.
 
 ### What is free without paying?
 

@@ -77,6 +77,7 @@ def test_live_parts():
              "features": [{"key": "data", "name": "All coins live"}], "trial_days": 3}
     html = plans_html(state)
     assert "5.99 USDT" in html and "All coins live" in html and "free for 3 days" in html
+    assert "free for 1 month" in plans_html({**state, "trial_days": 30}) and "free for 1 day," in plans_html({**state, "trial_days": 1})
     ld = app_ld(state)
     json.dumps(ld)
     assert [o["price"] for o in ld["offers"]] == ["0", "5.99"]
