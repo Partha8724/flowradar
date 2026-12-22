@@ -1235,13 +1235,14 @@ class FlowRadar:
         sym = request.match_info["symbol"].upper()
         interval = request.query.get("interval", "1m")
         limit = qint(request, "limit", 300, 10, 1000)
+        end = qint(request, "end", 0, 0, 10**11)  # unix seconds: candles up to this time (bar replay); 0 = newest
         col = self.collectors.get(m)
         if not col or sym not in col.flows or interval not in INTERVALS:
             raise web.HTTPBadRequest(text="unknown market/symbol or interval")
         if not self._access(request).has("data") and sym not in self.payments.free_coins:
             return self._locked("data")
         try:
-            rows = await self.klines.get(m, sym, interval, limit)
+            rows = await self.klines.get(m, sym, interval, limit, end)
             source = "binance"
         except Exception as e:
             # Binance history unreachable (e.g. blocked cloud IP): a backup exchange's history, else candles from live trades
@@ -1250,6 +1251,10 @@ class FlowRadar:
                 secs = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600}.get(interval)
                 rows = col.flows[sym].candles(secs, limit) if secs else []
                 source = "live"
+            if end:  # the backups only have recent candles: keep the ones up to `end`
+                rows = [r for r in rows if r[0] <= end]
+            if not rows and end:
+                raise web.HTTPBadGateway(text="Older candle history is not available on this server right now.")
             if not rows:
                 raise web.HTTPBadGateway(text=f"Candle history unavailable ({e}); live candles build up after a few minutes.")
         return web.json_response({"symbol": sym, "interval": interval, "candles": rows, "source": source}, dumps=dumps)

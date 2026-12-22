@@ -51,7 +51,9 @@ async def start_fake_binance():
 
     async def klines(r):
         n = int(r.query.get("limit", "1"))
-        return web.json_response([[1_700_000_000_000 + i * 60_000, "100", "101", "99", "100.5", "1000", 0, "100000", 50, "600", "60000", "0"] for i in range(n)])
+        last = int(r.query["endTime"]) // 60_000 * 60_000 if "endTime" in r.query else 1_700_000_000_000 + (n - 1) * 60_000
+        first = last - (n - 1) * 60_000
+        return web.json_response([[first + i * 60_000, "100", "101", "99", "100.5", "1000", 0, "100000", 50, "600", "60000", "0"] for i in range(n)])
 
     async def ws(r):
         w = web.WebSocketResponse()
@@ -167,6 +169,10 @@ async def test_full_pipeline(tmp_path):
             kl = await (await s.get(api + "/api/klines/spot/BTCUSDT?interval=1m&limit=50")).json()
             assert len(kl["candles"]) == 50 and kl["candles"][0][6] == 60000
             assert (await s.get(api + "/api/klines/spot/BTCUSDT?interval=7m")).status == 400
+            # bar replay: candles up to a past time
+            old = await (await s.get(api + "/api/klines/spot/BTCUSDT?interval=1m&limit=20&end=1690000000")).json()
+            assert len(old["candles"]) == 20 and old["candles"][-1][0] == 1_690_000_000 // 60 * 60
+            assert (await s.get(api + "/api/klines/spot/BTCUSDT?interval=1m&end=soon")).status == 400
             wh = await (await s.get(api + "/api/whales")).json()
             assert any(w["symbol"] == "BTCUSDT" and w["side"] == "BUY" for w in wh["items"])
 

@@ -37,7 +37,8 @@ async def fake():
     async def klines(r):
         s = r.query["symbol"]; n = int(r.query.get("limit", "500")); iv = r.query.get("interval", "1m")
         sec = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}.get(iv, 60)
-        now = int(time.time()) // sec * sec; out = []
+        end = int(r.query["endTime"]) // 1000 if "endTime" in r.query else int(time.time())  # bar replay asks for past candles
+        now = min(end, int(time.time())) // sec * sec; out = []
         rnd = random.Random(hash(s + iv)); steps = [rnd.gauss(0.00006, 0.0025 * math.sqrt(sec / 60) ** 0.5) for _ in range(n)]
         p = P[s] / math.prod(1 + x for x in steps)
         for i in range(n):
