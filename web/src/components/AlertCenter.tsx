@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { dismiss, updateSettings, useAlertSettings, useToasts } from "../alerts";
+import { dismiss, testSound, updateSettings, useAlertSettings, useToasts } from "../alerts";
 import { useAlertRules } from "../alertRules";
 import { Icon } from "./Icon";
 
@@ -41,7 +41,8 @@ export function AlertBell() {
           </div>
           <a className="belllink" href="#/alerts">Your price, liquidation and order-flow alerts{rules ? ` (${rules} on)` : ""} →</a>
           <label className="chk"><input type="checkbox" checked={s.enabled} onChange={(e) => updateSettings({ enabled: e.target.checked })} /> Show alerts</label>
-          <label className="chk"><input type="checkbox" checked={s.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /> Play sound (rising = buy, falling = sell)</label>
+          <label className="chk"><input type="checkbox" checked={s.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /> Sound for market pop-ups (rising = buy, falling = sell)</label>
+          <SoundSettings />
           <label className="chk"><input type="checkbox" checked={s.desktop} onChange={(e) => updateSettings({ desktop: e.target.checked })} /> Desktop notification when this tab is hidden</label>
           <div className="field">
             <span>Big market buy/sell (executed) of at least</span>
@@ -78,13 +79,27 @@ export function AlertBell() {
   );
 }
 
+/** Your own alerts ring, how loud, and a test: the same block under the bell and on the Alerts page. */
+export function SoundSettings() {
+  const s = useAlertSettings();
+  return (
+    <>
+      <label className="chk"><input type="checkbox" checked={s.ruleSound} onChange={(e) => updateSettings({ ruleSound: e.target.checked })} /> Ring three times for your own alerts</label>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <span className="seg small" role="group" aria-label="Sound volume">{(["soft", "loud", "max"] as const).map((v) => <button type="button" key={v} className={s.volume === v ? "on" : ""} aria-pressed={s.volume === v} onClick={() => updateSettings({ volume: v })}>{{ soft: "Soft", loud: "Loud", max: "Very loud" }[v]}</button>)}</span>
+        <button type="button" className="small" onClick={testSound}>Test the sound</button>
+      </div>
+    </>
+  );
+}
+
 /** Toast stack (bottom-right). */
 export function Toasts() {
   const toasts = useToasts();
   return (
     <div className="toasts" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className={`toast toast-${t.kind}`} onClick={() => { location.hash = t.href; dismiss(t.id); }}>
+        <div key={t.id} className={`toast toast-${t.kind} ${t.own ? "toast-own" : ""}`} role={t.own ? "alert" : undefined} onClick={() => { location.hash = t.href; dismiss(t.id); }}>
           <div className="toast-title">{t.title}</div>
           <div className="toast-body">{t.body}</div>
           <button className="toast-x" aria-label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(t.id); }}>×</button>

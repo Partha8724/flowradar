@@ -9,7 +9,9 @@ import { haptic } from "./native";
 
 export interface AlertSettings {
   enabled: boolean;
-  sound: boolean;
+  sound: boolean; // market pop-ups (whales, big orders)
+  ruleSound: boolean; // your own alerts
+  volume: "soft" | "loud" | "max";
   desktop: boolean;
   minTradeUsd: number; // big market buy/sell (executed)
   bigOrders: boolean; // big limit orders placed / pulled / filled
@@ -30,12 +32,15 @@ export interface Toast {
   body: string;
   href: string;
   time: number;
+  own?: boolean; // the visitor asked for this one: bigger, louder and longer on screen
 }
 
 const KEY = "fr.alerts.v1";
 const DEFAULTS: AlertSettings = {
   enabled: true,
   sound: false,
+  ruleSound: true,
+  volume: "loud",
   desktop: false,
   minTradeUsd: 500_000,
   bigOrders: true,
@@ -84,7 +89,8 @@ export function updateSettings(p: Partial<AlertSettings>) {
   } catch {
     /* ignore */
   }
-  if (p.sound) beep("info"); // also unlocks audio after a click
+  if (p.sound || p.volume) ring("info", false); // also unlocks audio after a click
+  if (p.ruleSound) ring("buy", true);
   if (p.desktop && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
   emit();
 }
@@ -95,29 +101,47 @@ export function dismiss(id: number) {
 }
 
 // ---------- sound (generated, no files needed) ----------
-let ctx: AudioContext | null = null;
-function beep(kind: Toast["kind"]) {
+let ctx: AudioContext | null = null, out: AudioNode | null = null;
+const LEVEL: Record<AlertSettings["volume"], number> = { soft: 0.25, loud: 0.7, max: 1.4 };
+
+/** Which notes to play: [start s, frequency, length s]. Up = buy, down = sell; a visitor's own alert rings three times. */
+export function tune(kind: Toast["kind"], own: boolean): [number, number, number][] {
+  const step = kind === "buy" ? [659, 880, 1175] : kind === "sell" ? [784, 587, 392] : [880, 880, 1047];
+  const once = step.map((f, i): [number, number, number] => [i * 0.13, f, i === 2 ? 0.42 : 0.2]);
+  return own ? [0, 0.75, 1.5].flatMap((at) => once.map(([t, f, l]): [number, number, number] => [t + at, f, l])) : once;
+}
+
+function ring(kind: Toast["kind"], own: boolean) {
   try {
     ctx = ctx ?? new AudioContext();
-    if (ctx.state === "suspended") ctx.resume();
-    const notes = kind === "buy" ? [660, 990] : kind === "sell" ? [520, 330] : [740];
-    notes.forEach((f, i) => {
-      const o = ctx!.createOscillator();
-      const g = ctx!.createGain();
-      o.type = "sine";
-      o.frequency.value = f;
-      const t = ctx!.currentTime + i * 0.13;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-      o.connect(g).connect(ctx!.destination);
-      o.start(t);
-      o.stop(t + 0.13);
-    });
+    if (ctx.state === "suspended") void ctx.resume();
+    if (!out) { // the compressor keeps a loud ring clean instead of crackling
+      const c = ctx.createDynamicsCompressor();
+      c.threshold.value = -14; c.ratio.value = 8;
+      c.connect(ctx.destination);
+      out = c;
+    }
+    const level = LEVEL[settings.volume] ?? LEVEL.loud;
+    for (const [at, f, len] of tune(kind, own)) {
+      // a bell: the note, plus higher tones that fade sooner and carry well on small phone speakers
+      for (const [mul, part, fade] of [[1, 1, 1], [2, 0.45, 0.7], [3, 0.22, 0.45]]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.02 + at;
+        o.type = mul === 1 ? "triangle" : "sine";
+        o.frequency.value = f * mul;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(level * part, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len * fade);
+        o.connect(g).connect(out);
+        o.start(t);
+        o.stop(t + len * fade + 0.02);
+      }
+    }
   } catch {
     /* audio not available */
   }
 }
+/** The "Test the sound" button (a click also allows sound in the browser). */
+export const testSound = () => ring("buy", true);
 
 function passesCoinFilter(base: string): boolean {
   if (settings.starredOnly) return isStarred(base);
@@ -130,13 +154,13 @@ function passesCoinFilter(base: string): boolean {
 let lastSoundAt = 0;
 function push(t: Omit<Toast, "id" | "time">) {
   const toast: Toast = { ...t, id: nextId++, time: Date.now() };
-  toasts = [toast, ...toasts].slice(0, 4);
+  toasts = [toast, ...toasts].sort((x, y) => Number(!!y.own) - Number(!!x.own) || y.id - x.id).slice(0, 4); // your own alerts stay on top
   emit();
-  setTimeout(() => dismiss(toast.id), 9_000);
+  setTimeout(() => dismiss(toast.id), t.own ? 20_000 : 9_000);
   haptic(t.kind); // a tap you can feel in the Android app
-  if (settings.sound && Date.now() - lastSoundAt > 400) {
-    lastSoundAt = Date.now();
-    beep(t.kind);
+  if (t.own ? settings.ruleSound : settings.sound && Date.now() - lastSoundAt > 400) {
+    lastSoundAt = Date.now() + (t.own ? 2000 : 0); // market sounds wait until your own alert has finished ringing
+    ring(t.kind, !!t.own);
   }
   if (settings.desktop && "Notification" in window && Notification.permission === "granted" && document.hidden) {
     try {
@@ -149,7 +173,7 @@ function push(t: Omit<Toast, "id" | "time">) {
 
 /** An alert rule the visitor set fired: always shown (they asked for it), with their sound / notification settings. */
 export function notify(t: Omit<Toast, "id" | "time">) {
-  push(t);
+  push({ ...t, own: true });
 }
 
 /** In a lesson or a practice round the market-wide pop-ups stay quiet (the visitor's own alerts still come). */

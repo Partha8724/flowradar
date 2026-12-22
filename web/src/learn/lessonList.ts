@@ -16,6 +16,7 @@ const sideways = path([50, 57, 52, 44, 49, 58, 53, 45, 50, 57, 51, 46]);
 const bounce = path([62, 54, 45, 38, 47, 56, 50, 41, 38, 48, 58, 52, 42, 39, 49, 60]);
 const reject = path([40, 49, 58, 64, 55, 46, 52, 61, 64, 54, 45, 51, 60, 63, 53, 43]);
 const breakout = path([40, 49, 58, 63, 54, 47, 55, 63, 56, 60, 70, 78, 74, 68, 76, 86]);
+const fakeOut = path([44, 52, 47, 58, 54, 60, 57, 66, 69, 60, 52, 45]);
 const fall: Bar[] = path([78, 71, 65, 60, 53, 47]);
 const rise: Bar[] = path([28, 35, 41, 46, 53, 59]);
 const hammer: Bar[] = [...fall, [46, 48.5, 30, 47.5], [47.5, 57, 47, 56], [56, 63, 55, 62]];
@@ -72,6 +73,21 @@ export const LESSONS: Lesson[] = [
     quiz: [
       { q: "What is the line under these candles?", d: { bars: bounce, lines: [{ p: 37, label: "?", kind: "info" }] }, opts: ["Support", "Resistance"], a: 0, why: "The price bounced up from it three times." },
       { q: "The price is at support. Will it go up?", opts: ["Yes, always", "Maybe: support can break"], a: 1, why: "A level is a place to watch, not a promise." },
+    ],
+  },
+  {
+    id: "volume", free: true, chart: "levels",
+    title: "Volume: how strong is the move?",
+    goal: "See if real money is behind a move",
+    steps: [
+      { t: "The bars below the candles are volume: how much was traded in that candle. Tall bar, a lot of money. Short bar, only a little.", d: { bars: upTrend, vol: [42, 28, 48, 30, 55, 34, 62, 36, 70, 40, 82] } },
+      { t: "A breakout with high volume is often stronger: a lot of money is behind the new price.", d: { bars: breakout, vol: [34, 36, 38, 30, 26, 32, 36, 28, 40, 94, 84, 44, 36, 58, 64], lines: [{ p: 65, label: "Old ceiling", kind: "warn" }], focus: [9, 10] } },
+      { t: "A move with low volume is often weaker. Little money is behind it, so it can turn back.", d: { bars: fakeOut, vol: [46, 40, 48, 38, 44, 36, 20, 14, 52, 58, 50], lines: [{ p: 65, label: "Ceiling", kind: "warn" }], focus: [6, 7] } },
+      { t: "On our live chart, each support and zone shows how many trades and how much money are inside it right now.", d: { bars: bounce, vol: [44, 50, 62, 88, 56, 42, 46, 60, 92, 54, 40, 46, 58, 84, 52], lines: [{ p: 38, label: "Support", kind: "up" }], focus: [3, 8, 13] } },
+    ],
+    quiz: [
+      { q: "The price breaks the ceiling, but volume is very low. What do you think?", d: { bars: fakeOut.slice(0, 8), vol: [46, 40, 48, 38, 44, 36, 20, 14], lines: [{ p: 65, label: "Ceiling", kind: "warn" }] }, opts: ["Strong, buy at once", "Weak, be careful"], a: 1, why: "Little money is behind the move, so it can turn back." },
+      { q: "100 trades happened at support. Does that mean 100 people?", opts: ["Yes", "No, one person can make many trades"], a: 1, why: "Exchanges show trades, not people." },
     ],
   },
   {

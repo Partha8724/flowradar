@@ -9,6 +9,7 @@ export interface Drawing {
   marks?: { i: number; side: "up" | "down"; label: string }[];
   ma?: { n: number; kind: Kind; label: string }[];
   focus?: number[]; // the candles this step is about; the others are dimmed
+  vol?: number[]; // one bar under each candle, 0 to 100
   rsi?: boolean;
 }
 const COL: Record<Kind, string> = { up: "var(--up)", down: "var(--down)", warn: "var(--warn)", liq: "var(--liq)", info: "var(--ema-fast)" };
@@ -54,7 +55,7 @@ export default function Draw({ d, height = 280 }: { d: Drawing; height?: number 
     return () => window.clearInterval(iv);
   }, [d, n, run, still]);
 
-  const W = 640, H = height, rsiH = d.rsi ? 110 : 0, plot = H - rsiH, right = Math.max(110, 14 + 12 * Math.max(0, ...[...(d.lines ?? []), ...(d.zones ?? []), ...(d.ma ?? [])].map((x) => x.label.length))); // room for the longest name on a phone
+  const W = 640, H = height, rsiH = d.rsi ? 110 : 0, volH = d.vol ? 84 : 0, plot = H - rsiH - volH, right = Math.max(110, 14 + 12 * Math.max(0, ...[...(d.lines ?? []), ...(d.zones ?? []), ...(d.ma ?? [])].map((x) => x.label.length))); // room for the longest name on a phone
   const all = [...d.bars.flatMap((b) => [b[1], b[2]]), ...(d.lines ?? []).map((l) => l.p), ...(d.zones ?? []).flatMap((z) => [z.lo, z.hi])];
   const max = Math.max(...all), min = Math.min(...all), pad = (max - min) * 0.12 || 1;
   const roomUp = (d.marks ?? []).some((m) => m.side !== "up") ? 26 : 0, roomLow = (d.marks ?? []).some((m) => m.side === "up") ? 30 : 0;
@@ -109,6 +110,11 @@ export default function Draw({ d, height = 280 }: { d: Drawing; height?: number 
             </g>
           );
         })}
+        {d.vol?.slice(0, shown).map((v, i) => (
+          <rect key={`v${i}`} className="lbar" x={X(i) - cw / 2} width={cw} y={H - 6 - (v / 100) * (volH - 16)} height={(v / 100) * (volH - 16)} rx={2}
+            fill={d.bars[i][3] >= d.bars[i][0] ? "var(--up)" : "var(--down)"} opacity={d.focus && ready && !d.focus.includes(i) ? 0.2 : 0.55} />
+        ))}
+        {d.vol && <text x={W - right + 8} y={H - volH / 2 + 8} className="llabel" fill="var(--text-3)">Volume</text>}
         {d.rsi && (
           <g>
             {[70, 30].map((v) => <g key={v}><line x1={12} x2={W - right} y1={RY(v)} y2={RY(v)} stroke={v === 70 ? "var(--down)" : "var(--up)"} strokeDasharray="4 5" opacity={0.6} />

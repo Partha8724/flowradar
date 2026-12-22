@@ -5,6 +5,7 @@ import Heatmap, { type LiqBand } from "../components/Heatmap";
 import { ApiError, apiGet } from "../api";
 import CvdChart from "../components/CvdChart";
 import Candles from "../components/Candles";
+import CoinZones from "../components/CoinZones";
 import TradePanel from "../components/TradePanel";
 import BigTraders from "../components/BigTraders";
 import FuturesData from "../components/FuturesData";
@@ -183,6 +184,7 @@ export default function Coin({ market, symbol }: { market: Market; symbol: strin
             <CvdChart model={model} />
           </section>
           <Candles market={market} symbol={symbol} model={model} />
+          <CoinZones symbol={symbol} />
         </div>
 
         <section className="card">

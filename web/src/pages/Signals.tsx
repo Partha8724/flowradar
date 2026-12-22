@@ -1,3 +1,5 @@
+import ZoneLive from "../components/ZoneLive";
+import { useZoneFlow, type ZoneDef } from "../zones";
 import { useEffect, useRef, useState } from "react";
 import type { IChartApi } from "lightweight-charts";
 import { apiGet } from "../api";
@@ -216,9 +218,17 @@ function SignalCard({ s, hours }: { s: Sig; hours: number }) {
         <button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Hide chart" : "Chart and levels"}</button>
         <a className="small" href={`#/coin/spot/${s.symbol}`}>Open {base(s.symbol)}</a>
       </div>
-      {open && <SigChart s={s} />}
+      {open && <><SigChart s={s} /><SigZones s={s} /></>}
     </article>
   );
+}
+
+/** Live trading around the signal's own prices: entry, stop-loss and the first target. */
+function SigZones({ s }: { s: Sig }) {
+  const h = Math.max(Math.abs(s.entry - s.sl) * 0.12, s.entry * 0.0003);
+  const at = (key: string, label: string, kind: ZoneDef["kind"], p: number): ZoneDef => ({ key, label, kind, lo: p - h, hi: p + h });
+  const flow = useZoneFlow(s.symbol, [at("e", "Entry", "plain", s.entry), at("s", "Stop-loss", "down", s.sl), at("t", "Target 1", "up", s.tp1)]);
+  return <ZoneLive d={flow.d} zones={flow.zones} title="Live trading at these prices" />;
 }
 
 function SigChart({ s }: { s: Sig }) {

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22: live zones, volume, louder alerts
+
+- **Live zones** (`GET /api/zoneflow/{symbol}?z=low-high,...`, `backend/flowradar/zoneflow.py`): for every support, resistance, demand
+  and supply zone and gap: how many trades and how much money (bought, sold) are inside it in the last minute, 5 minutes and
+  hour, spot and futures together, updated every 2 seconds, with visits, whale trades, waiting orders where the order book reaches,
+  and a one-hour volume chart. On the learning chart, every coin page and open signals. One tap sets an alert at a zone; a switch
+  rings when the price enters one. It counts trades, never "traders": exchanges do not publish who trades. Free: BTC and ETH.
+- **Volume** on the learning chart (green = bought, red = sold) and a free lesson about it.
+- **Alerts**: a richer, louder ring with Soft / Loud / Very loud and a test button. A visitor's own alerts ring three times (on by
+  default, separate from the market pop-ups), are bigger, stay 20 seconds and stay on top.
+
 ## 2026-12-22: bar replay
 
 - **Bar replay** on the coin page's Candles chart and on every Charts pane (`⏪ Replay`, `web/src/components/Replay.tsx`,

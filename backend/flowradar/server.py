@@ -34,7 +34,7 @@ from .hltraders import HLClient, HLError, TraderDesk, valid_addr
 from .accounts import AccountStore
 from .users import UserError, Users
 from .tgalerts import TelegramAlerts
-from . import truth
+from . import truth, zoneflow
 from .visits import Visits
 from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
@@ -1725,6 +1725,29 @@ class FlowRadar:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
         return web.json_response(self.signals.movers(), dumps=dumps)
 
+    async def zoneflow_api(self, request: web.Request) -> web.Response:
+        """Live trading inside price zones: ?z=low-high,low-high (at most 16). Free coins for everyone, every coin with a plan."""
+        sym = request.match_info["symbol"].upper()
+        if not sym.endswith("USDT"):
+            sym += "USDT"
+        if sym not in self.payments.free_coins and not self._access(request).has("data"):
+            return self._locked("data")
+        raw = request.query.get("z", "")
+        cache = self.__dict__.setdefault("_zone_cache", {})
+        hit = cache.get((sym, raw))
+        if hit is None or time.time() - hit[0] > 1.5:  # everybody looking at the same chart shares one answer
+            try:
+                zones = zoneflow.parse_zones(raw)
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+            d = zoneflow.build(self.collectors, sym, zones)
+            if d is None:
+                return web.json_response({"error": "This coin has no live trades on this server right now."}, status=404)
+            for k in [k for k, v in cache.items() if time.time() - v[0] > 10]:
+                del cache[k]
+            hit = cache[(sym, raw)] = (time.time(), d)
+        return web.json_response(hit[1], dumps=dumps, headers={"Cache-Control": "no-store"})
+
     TRUTH_FREE = 3  # checks a day without a plan
 
     async def truth_api(self, request: web.Request) -> web.Response:
@@ -2549,6 +2572,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/signals/test-rules", fr.signals_test_rules_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
     app.router.add_get("/api/learn/{symbol}", fr.learn_api)
+    app.router.add_get("/api/zoneflow/{symbol}", fr.zoneflow_api)
     app.router.add_post("/api/truth", fr.truth_api)
     app.router.add_get("/api/practice", fr.practice_api)
     app.router.add_get("/api/strats", fr.btc_api)

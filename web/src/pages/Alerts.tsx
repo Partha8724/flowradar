@@ -3,6 +3,7 @@ import { addRule, base, cannotAdd, clearLog, deleteRule, describe, DIR_LABEL, KI
   type AlertRule, type Dir, type RuleKind } from "../alertRules";
 import { updateSettings, useAlertSettings } from "../alerts";
 import { TrialOrPro, useAccess, useBilling } from "../components/Billing";
+import { SoundSettings } from "../components/AlertCenter";
 import TelegramCard from "../components/TelegramCard";
 import { price, time } from "../format";
 import { inApp } from "../native";
@@ -65,7 +66,7 @@ export default function Alerts() {
 
       <div className="card alerthow">
         <b>How they reach you.</b> FlowRadar checks your alerts every few seconds while it is open {inApp() ? "in the app" : "in a browser tab or the app"}.
-        When an alert fires you get a pop-up{inApp() ? " and a buzz" : ""}, plus sound or a {inApp() ? "" : "desktop "}notification if you turn them on below.{" "}
+        When an alert fires you get a pop-up{inApp() ? " and a buzz" : ""}, a sound that rings three times, and a {inApp() ? "" : "desktop "}notification if you turn it on below.{" "}
         {tg?.linked ? "When it is closed, our server checks them and tells you on Telegram. Your alerts are saved in your account."
           : <>If FlowRadar is closed, nothing checks your alerts{tg?.ready ? " unless you connect Telegram" : ""}. Your alerts are saved in this {inApp() ? "app" : "browser"} only.</>}
       </div>
@@ -128,7 +129,8 @@ export default function Alerts() {
 
       <section className="card">
         <h3>How to tell you</h3>
-        <label className="chk"><input type="checkbox" checked={settings.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /> Play a sound</label>
+        <label className="chk"><input type="checkbox" checked={settings.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /> Sound for market pop-ups (whales, big orders)</label>
+        <SoundSettings />
         {!inApp() && <label className="chk"><input type="checkbox" checked={settings.desktop} onChange={(e) => updateSettings({ desktop: e.target.checked })} /> Notification when this tab is in the background</label>}
         <p className="muted small">Whale trades, big orders and big-trader moves on every coin are under the bell at the top ({paid ? "on" : "Lite and Pro"}).</p>
       </section>

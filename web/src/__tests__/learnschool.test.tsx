@@ -23,10 +23,11 @@ describe("chart school", () => {
       }
       expect(l.quiz.length).toBeGreaterThan(0);
       for (const q of l.quiz) expect(q.opts[q.a]).toBeDefined();
+      for (const s of [...l.steps, ...l.quiz]) if (s.d?.vol) expect(s.d.vol.length).toBe(s.d.bars.length);
       for (const s of l.steps) for (const m of s.d?.marks ?? []) expect(s.d!.bars[m.i]).toBeDefined();
       for (const s of l.steps) for (const [o, h, lo, c] of s.d?.bars ?? []) expect(h >= Math.max(o, c) && lo <= Math.min(o, c), `${l.id} ${[o, h, lo, c]}`).toBe(true);
     }
-    expect(LESSONS.filter((l) => l.free).map((l) => l.id)).toEqual(["candle", "trend", "levels", "turns", "safe"]);
+    expect(LESSONS.filter((l) => l.free).map((l) => l.id)).toEqual(["candle", "trend", "levels", "volume", "turns", "safe"]);
   });
 
   it("a lesson can be finished from start to end and is then marked done", () => {
@@ -47,8 +48,8 @@ describe("chart school", () => {
 
   it("routes, layers, hints and the small sums", () => {
     expect([[], ["lesson", "rsi"], ["practice"], ["words"], ["BTC", "1h"]].map(learnTab)).toEqual(["lessons", "lessons", "practice", "words", "chart"]);
-    expect(Object.entries(startLayers(undefined)).filter(([, v]) => v).map(([k]) => k)).toEqual(["patterns", "levels"]);
-    expect(Object.entries(startLayers("rsi")).filter(([, v]) => v).map(([k]) => k)).toEqual(["rsi"]);
+    expect(Object.entries(startLayers(undefined)).filter(([, v]) => v).map(([k]) => k)).toEqual(["patterns", "levels", "volume"]);
+    expect(Object.entries(startLayers("rsi")).filter(([, v]) => v).map(([k]) => k)).toEqual(["volume", "rsi"]);
     expect(Object.values(startLayers("all")).every(Boolean)).toBe(true);
     expect(leftAfter(10, 2)).toBeCloseTo(81);
     expect(hintText({ kind: "support", side: "bull" })).toContain("support");
