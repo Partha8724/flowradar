@@ -23,6 +23,7 @@ log = logging.getLogger("flowradar.tradedb")
 
 SIGNAL_COLS = ("key", "published", "symbol", "side", "kind", "candle", "entry", "sl", "tp1", "tp2", "prev_hash", "hash",
                "result", "closed", "exit", "ret_pct", "r")
+SIGNAL_LOCK = 7_042_026  # Postgres advisory lock id for appending to signal_record
 COLS = ("bot", "symbol", "side", "entry", "exit", "opened", "closed", "net_bps", "win", "right_dir", "reason", "why", "tier")
 
 
@@ -134,11 +135,28 @@ class TradeDB:
             return False
         cols = [c for c in SIGNAL_COLS if c not in ("result", "closed", "exit", "ret_pct", "r")]
         genesis = "0" * 64
-        self._exec(f"INSERT INTO signal_record ({','.join(cols)}) SELECT {','.join('?' * len(cols))} "
-                   "WHERE NOT EXISTS (SELECT 1 FROM signal_record WHERE key = ?) "
-                   "AND COALESCE((SELECT hash FROM signal_record ORDER BY id DESC LIMIT 1), ?) = ?",
-                   tuple(row[c] for c in cols) + (row["key"], genesis, row["prev_hash"]))
-        got = self._exec("SELECT hash FROM signal_record WHERE key = ?", (row["key"],), fetch=True)
+        insert = (f"INSERT INTO signal_record ({','.join(cols)}) SELECT {','.join('?' * len(cols))} "
+                  "WHERE NOT EXISTS (SELECT 1 FROM signal_record WHERE key = ?) "
+                  "AND COALESCE((SELECT hash FROM signal_record ORDER BY id DESC LIMIT 1), ?) = ?")
+        args = tuple(row[c] for c in cols) + (row["key"], genesis, row["prev_hash"])
+        if self.kind == "sqlite":  # one connection per file and SQLite writes one at a time: the statement is enough
+            self._exec(insert, args)
+            got = self._exec("SELECT hash FROM signal_record WHERE key = ?", (row["key"],), fetch=True)
+            return bool(got) and got[0][0] == row["hash"]
+        # Postgres: two servers can run the statement at the same moment and both see the same head. A lock held by
+        # this connection while it checks and inserts makes them take turns; the insert runs as its own statement
+        # after the lock is taken, so it sees the other server's row. A dropped connection releases the lock.
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("SELECT pg_advisory_lock(%s)", (SIGNAL_LOCK,))
+            cur.fetchall()
+            try:
+                cur.execute(self._sql(insert), args)
+                cur.execute(self._sql("SELECT hash FROM signal_record WHERE key = ?"), (row["key"],))
+                got = cur.fetchall()
+            finally:
+                cur.execute("SELECT pg_advisory_unlock(%s)", (SIGNAL_LOCK,))
+                cur.fetchall()
         return bool(got) and got[0][0] == row["hash"]
 
     def signal_result(self, row: dict) -> None:
