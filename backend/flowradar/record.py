@@ -14,7 +14,7 @@ import logging
 import time
 from typing import Any
 
-from .signals import COST, LOOKAHEAD, SETUP_NAMES, Setup
+from .signals import COST, LOOKAHEAD, PAUSED_SINCE, SETUP_NAMES, Setup, live_setups
 
 log = logging.getLogger("flowradar.record")
 
@@ -134,13 +134,48 @@ class SignalRecord:
             op, row = self.pending[0]
             try:
                 if op == "add":
-                    self.db.signal_add(row)
+                    linked = getattr(self.db, "signal_add_linked", None)
+                    ok = None
+                    if linked is not None:
+                        try:
+                            ok = linked(row)
+                        except Exception as e:  # the guarded insert is not supported here: plain insert, as before
+                            log.warning("signal record: linked insert failed (%s), plain insert instead", str(e)[:160])
+                    if ok is None:
+                        self.db.signal_add(row)
+                    elif not ok:
+                        self._resync()  # another server wrote first: link our new rows onto the stored chain
+                        continue
                 else:
                     self.db.signal_result(row)
             except Exception as e:
                 log.warning("signal record write failed, will retry: %s", e)
                 return
             self.pending.pop(0)
+
+    def _resync(self) -> None:
+        """Another server shares this database and wrote rows we don't have. Reload the stored chain and put our
+        unsaved new rows on top of it (re-linked, so the chain never forks). Stored rows are never touched; a signal
+        the other server already stored is dropped from our unsaved list (it is in the record once, as theirs)."""
+        stored = self.db.signal_rows()
+        keys = {r["key"] for r in stored}
+        mine = [r for op, r in self.pending if op == "add" and r["key"] not in keys]
+        results = [(op, r) for op, r in self.pending if op == "result"]
+        self.rows, self.keys = stored, keys
+        self.pending = []
+        for r in mine:
+            r["prev_hash"] = self.last_hash
+            r["hash"] = chain_hash(r["prev_hash"], r)
+            self.rows.append(r)
+            self.keys.add(r["key"])
+            self.pending.append(("add", r))
+        by_key = {r["key"]: r for r in self.rows}
+        for _, r in results:  # results we worked out still apply to the stored copy of the same signal
+            s = by_key.get(r["key"])
+            if s is not None and s["result"] is None and r["result"] is not None:
+                s.update({k: r[k] for k in ("result", "closed", "exit", "ret_pct", "r")})
+                self.pending.append(("result", s))
+        log.info("signal record: another server wrote first; reloaded %d stored rows, re-linked %d new", len(stored), len(mine))
 
     def verify(self) -> bool:
         prev = GENESIS  # the chain must start at the genesis hash, or rows cut from the front would go unnoticed
@@ -149,6 +184,32 @@ class SignalRecord:
                 return False
             prev = r["hash"]
         return True
+
+    def chain_report(self) -> dict:
+        """Where the chain breaks and why, for the public page. Never repairs anything: past rows stay as stored.
+        edited  = rows whose hash no longer matches their own content (a changed row)
+        unlinked = rows pointing to a previous hash that is not in the record (a removed row, or a row another
+                   server wrote with the same signal that the database kept only once)
+        forks   = two rows pointing to the same previous row (two servers writing at once)."""
+        known = {GENESIS}
+        edited, unlinked, seen_prev, forks = [], [], set(), []
+        for r in self.rows:
+            if chain_hash(r["prev_hash"], r) != r["hash"]:
+                edited.append(r["published"])
+            if r["prev_hash"] not in known:
+                unlinked.append(r["published"])
+            if r["prev_hash"] in seen_prev:
+                forks.append(r["published"])
+            seen_prev.add(r["prev_hash"])
+            known.add(r["hash"])
+        breaks = edited + unlinked + forks
+        last_break = max(breaks) if breaks else None
+        since = None
+        if last_break is not None:
+            later = [r["published"] for r in self.rows if r["published"] > last_break]
+            since = min(later) if later else None
+        return {"edited": len(edited), "unlinked": len(unlinked), "forks": len(forks),
+                "first_break": min(breaks) if breaks else None, "last_break": last_break, "intact_since": since}
 
     def view(self, limit: int = 200, permanent: bool = True) -> dict:
         closed = [r for r in self.rows if r["result"] in ("win", "loss", "expired")]
@@ -164,12 +225,14 @@ class SignalRecord:
                     "avg_pct": round(tot / n, 3) if n else None, "sum_pct": round(tot, 2),
                     "avg_r": round(sum(r["r"] or 0 for r in rows) / n, 3) if n else None}
 
-        by_setup = {k: {"name": v, **stats([r for r in closed if r["kind"] == k])} for k, v in SETUP_NAMES.items()}
+        live = live_setups()
+        by_setup = {k: {"name": v, **stats([r for r in closed if r["kind"] == k]), "paused": k not in live}
+                    for k, v in SETUP_NAMES.items()}
         return {
             "since": self.rows[0]["published"] if self.rows else None,
             "total": len(self.rows), "open": sum(1 for r in self.rows if r["result"] is None),
             "wins": wins, "losses": losses, "expired": expired, **{k: v for k, v in stats(closed).items() if k != "wins"},
-            "by_setup": by_setup, "chain_ok": self.verify(), "head": self.last_hash, "permanent": permanent,
+            "by_setup": by_setup, "paused": not live, "paused_since": PAUSED_SINCE, "chain_ok": self.verify(), "chain": self.chain_report(), "head": self.last_hash, "permanent": permanent,
             "costs": "0.1% fee + 0.05% slippage on entry and on exit", "lookahead_h": LOOKAHEAD,
             "rows": [{k: r[k] for k in FIELDS} for r in reversed(self.rows[-limit:])],
         }

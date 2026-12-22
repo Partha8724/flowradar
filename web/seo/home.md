@@ -11,7 +11,7 @@ updated: 2026-12-17
 
 **Order book heatmaps.** Bright bands show where large buy and sell orders are resting, drawn over time with the live trades on top, so you can watch support and resistance form, get filled or get pulled. [How the heatmap works](/order-book-heatmap).
 
-**Live signals and tested bots.** Trade ideas with an entry, a stop-loss, two targets, the reasons, and how often the same setup won before. Trading bots run on the live market with pretend money, and every result is shown after fees. [AI trading bots](/ai-trading-bots).
+**Signals tested in public, and bots too.** Every trade idea the site ever showed is kept in a public record with its result after fees. In December 2026 an 18-month test found that none of the signal setups made money after fees, so they are paused until one does, and the record stays up. Trading bots run on the live market with pretend money, and every result is shown after fees. [AI trading bots](/ai-trading-bots).
 
 ## Who it is for
 

@@ -14,7 +14,12 @@ interface Sig {
   status: string; price: number; move: number; reasons: string[]; winrate: { coin: Rate | null; all: Rate }; spot_ok: boolean;
   flow: { whale_buys: number; whale_sells: number; whale_buy_usd: number; whale_sell_usd: number; hour_bought?: number; hour_sold?: number };
 }
-interface View { updated: number; error: string; lookahead_h: number; coins: number; source?: string; signals: Sig[]; setups: Record<string, { name: string } & Rate> }
+interface SetupRow extends Rate { name: string; paused?: boolean; test_dev_pct?: number; test_held_pct?: number; test_n?: number }
+interface Test { signals: number; dev_pct: number; held_pct: number; dev_gross: number; held_gross: number; coins: number; months: number; dev_until: string }
+interface View {
+  updated: number; error: string; lookahead_h: number; coins: number; source?: string; signals: Sig[]; setups: Record<string, SetupRow>;
+  paused?: boolean; paused_since?: string; test?: Test;
+}
 interface Mover { symbol: string; price: number; price_live?: boolean; daily_close?: number; chg_1d: number; chg_7d: number; vol_x: number; breakout: boolean; near_high: number; history: { n: number; hit20: number; hit50: number } }
 interface Movers { rows: Mover[]; pooled: { n: number; hit20: number; hit50: number }; rule: string; error: string }
 interface CoinData { candles: number[][]; vwap: number | null; resistance: number[]; support: number[]; zones: { kind: string; lo: number; hi: number }[]; gaps: { kind: string; lo: number; hi: number }[] }
@@ -26,6 +31,15 @@ const ago = (ms: number) => {
   return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
 const rTxt = (x: number) => `${x > 0 ? "+" : ""}${x.toFixed(2)}R`;
+const pTxt = (x: number) => `${x > 0 ? "+" : ""}${x.toFixed(2)}%`;
+
+/** Why the signals are paused, in plain words, from the test the server reports. */
+export function pausedText(t: Test): string {
+  return `We replayed every setup on ${t.months} months of hourly prices of the ${t.coins} busiest coins: ${t.signals.toLocaleString("en-US")} signals. ` +
+    `After a 0.1% fee and 0.05% slippage on entry and on exit, they lost ${pTxt(t.dev_pct)} per signal on average in the months used to tune them ` +
+    `and ${pTxt(t.held_pct)} in the months held back to check them. Before fees they were close to break-even (${pTxt(t.dev_gross)} and ${pTxt(t.held_gross)}). ` +
+    "Removing stablecoins, stock tokens and very tight stops did not change that, and neither did any single setup on its own.";
+}
 const rateText = (r: Rate | null, who: string) =>
   !r || r.rate === null
     ? `${who}: not enough past cases yet`
@@ -59,22 +73,30 @@ export default function Signals() {
     <div className="page signals">
       <div className="pagehead">
         <div>
-          <h1>Live signals</h1>
-          <p>Trade ideas from support and resistance, demand and supply zones, fair value gaps and real buying and selling, on the top {d?.coins || 30} coins. Every signal shows why, its stop and targets, and how often the same setup won before.</p>
+          <h1>Signals</h1>
+          {d?.paused && <p><b>Paused since {d.paused_since}.</b> None of our signal setups made money after fees in an {d.test?.months ?? 18}-month test, so we stopped showing new ones. Every signal we showed before stays in the <a href="#/signals/record">public record</a>, results included.</p>}
+          {!d?.paused && <p>Trade ideas from support and resistance, demand and supply zones, fair value gaps and real buying and selling, on the top {d?.coins || 30} coins. Every signal shows why, its stop and targets, and how often the same setup won before.</p>}
         </div>
       </div>
       {v === "error" && <p className="muted">Signals could not load. Try again in a minute.</p>}
       {d?.error && <p className="small warnline">{d.error}</p>}
-      <div className="toolbar">
+      {d?.paused && d.test && (
+        <div className="card sigempty">
+          <b>Why the signals are paused</b>
+          <p>{pausedText(d.test)}</p>
+          <p className="muted">A signal that loses money on average is not worth following, even when some of its trades win. We will switch a setup back on only if it makes money after fees on months it has never seen, and the record will show it.</p>
+        </div>
+      )}
+      {!d?.paused && <div className="toolbar">
         <div className="seg">
           {(["all", "LONG", "SHORT"] as const).map((k) => <button key={k} className={side === k ? "on" : ""} onClick={() => setSide(k)}>{k === "all" ? "All" : k === "LONG" ? "Buy (spot and futures)" : "Sell (futures only)"}</button>)}
         </div>
         <label className="chk small"><input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active only</label>
         <label className="chk small"><input type="checkbox" checked={goodOnly} onChange={(e) => setGoodOnly(e.target.checked)} /> Only setups that made money before</label>
         <span className="small muted">{d ? `Checked every hour on closed candles. Updated ${d.updated ? ago(d.updated) : "soon"}.${d.source ? ` Price history: ${d.source}.` : ""}` : ""}</span>
-      </div>
+      </div>}
 
-      <div className="sigs">
+      {!d?.paused && <div className="sigs">
         {!d && v !== "error" && Array.from({ length: 4 }, (_, i) => <div key={i} className="card skel" style={{ height: 260 }} />)}
         {d && d.coins === 0 && !d.error && (
           <div className="card sigempty">
@@ -89,9 +111,9 @@ export default function Signals() {
           </div>
         )}
         {list.map((s) => <SignalCard key={`${s.symbol}-${s.time}-${s.kind}`} s={s} hours={d?.lookahead_h ?? 48} />)}
-      </div>
+      </div>}
 
-      <p className="small">Every signal shown here is written down the moment it appears, with its result after fees: <a href="#/signals/record">see the full public record</a>. Signals are data, not financial advice.</p>
+      <p className="small">Every signal shown here was written down the moment it appeared, with its result after fees: <a href="#/signals/record">see the full public record</a>. Signals are data, not financial advice.</p>
 
       <p className="small"><b>An honest note.</b> We tested about 245,000 trading rules built on “big money” data and checked each one on months it had never seen. Most lost money after fees, and none was proven to beat chance. No signal here is a sure thing: use a stop, size each trade so a loss costs at most 1% of your account (the size calculator on each card does this), and judge a setup by its public record, not by one win.</p>
 
@@ -102,14 +124,17 @@ export default function Signals() {
           <h2 className="sectionh">How each setup did before (all top coins)</h2>
           <div className="tablewrap">
             <table className="grid">
-              <thead><tr><th className="left">Setup</th><th>Won</th><th>Lost</th><th>Win rate</th><th>Average per trade</th></tr></thead>
+              <thead><tr><th className="left">Setup</th><th>Won</th><th>Lost</th><th>Win rate</th><th>Average per trade</th><th>{d.test?.months ?? 18}-month test, after fees</th><th className="left">Now</th></tr></thead>
               <tbody>{Object.entries(d.setups).map(([k, x]) => (
                 <tr key={k} style={{ cursor: "default" }}><td className="left">{x.name}</td><td className="num up">{x.wins}</td><td className="num down">{x.losses}</td>
                   <td className="num"><b>{x.rate === null ? "—" : `${Math.round(x.rate * 100)}%`}</b></td>
-                  <td className={`num ${x.avg_r == null ? "" : x.avg_r > 0 ? "up" : "down"}`}>{x.avg_r == null ? "—" : rTxt(x.avg_r)}</td></tr>))}</tbody>
+                  <td className={`num ${x.avg_r == null ? "" : x.avg_r > 0 ? "up" : "down"}`}>{x.avg_r == null ? "—" : rTxt(x.avg_r)}</td>
+                  <td className={`num ${(x.test_held_pct ?? 0) > 0 ? "up" : "down"}`} title={x.test_dev_pct == null ? "" : `Months used to tune: ${pTxt(x.test_dev_pct)} per signal. Months held back: ${pTxt(x.test_held_pct ?? 0)}.`}>
+                    {x.test_held_pct == null ? "—" : `${pTxt(x.test_held_pct)} per signal`}</td>
+                  <td className="left small">{x.paused ? <span className="muted">Paused</span> : <b>Live</b>}</td></tr>))}</tbody>
             </table>
           </div>
-          <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Average per trade is in R: 1R is the distance from entry to the stop, so +0.20R means a trade made a fifth of what it risked, on average, after 0.1% fee and 0.05% slippage on entry and exit. A setup with a low win rate can still lose money even when its targets are bigger than its stops. Measured on the last ~3 weeks of hourly candles of every top coin.{d.source && d.source !== "Binance" ? " Binance is not reachable from this server right now, so history comes from a backup exchange: for hours the server did not measure itself, the buyers-versus-sellers check is skipped." : ""}</p>
+          <p className="small muted">A win = the first target was reached before the stop within {d.lookahead_h} hours (if both happened in one candle, it counts as a loss). Average per trade is in R: 1R is the distance from entry to the stop, so +0.20R means a trade made a fifth of what it risked, on average, after 0.1% fee and 0.05% slippage on entry and exit. A setup with a low win rate can still lose money even when its targets are bigger than its stops. Measured on the last ~3 weeks of hourly candles of every top coin. The test column is the average result per signal after fees in the 6 months held back in the {d.test?.months ?? 18}-month test (point at it for the months used to tune).{d.source && d.source !== "Binance" ? " Binance is not reachable from this server right now, so history comes from a backup exchange: for hours the server did not measure itself, the buyers-versus-sellers check is skipped." : ""}</p>
         </>
       )}
 

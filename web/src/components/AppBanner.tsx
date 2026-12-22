@@ -11,7 +11,7 @@ export default function AppBanner() {
   const close = () => { try { localStorage.setItem("fr.appBanner", "x"); } catch { /* ignore */ } setHidden(true); };
   return (
     <div className="appbanner" role="note">
-      <span><b>FlowRadar for Android</b> <span className="muted">Live signals and alerts in an app.</span></span>
+      <span><b>FlowRadar for Android</b> <span className="muted">Live order flow and alerts in an app.</span></span>
       <a className="btn-white small" href="#/app">Get the app</a>
       <button className="toast-x" onClick={close} aria-label="Hide">×</button>
     </div>
