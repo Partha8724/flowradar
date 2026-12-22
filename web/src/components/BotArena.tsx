@@ -7,15 +7,18 @@ import { tok, tokA } from "../theme";
 
 export interface BoardRow {
   key: string; name: string; style: string; about: string; rank: number | null;
-  /** ranked = 20+ trades and a total above zero; warming = under 20 trades; below_zero = enough trades, total at or below zero */
-  status?: "ranked" | "warming" | "below_zero";
+  /** ranked = 20+ trades and an average clearly above zero (2+ standard errors); unproven = above zero but it could be
+   * luck; warming = under 20 trades; below_zero = enough trades, total at or below zero */
+  status?: "ranked" | "unproven" | "warming" | "below_zero";
+  /** average result divided by its standard error (null = can't tell yet) */
+  t?: number | null;
   trades: number; wins: number; win_rate: number | null; accuracy: number | null; recent_win_rate: number | null;
   pnl_bps: number; avg_bps: number | null; profit_factor: number | null; max_dd_bps: number; no_losses?: boolean;
   learned_from: number; gate_on: boolean; shadow: number; unfilled?: number; skipping?: string[]; risk?: { day_pnl: number; streak: number; paused_until: number | null; blocked: number; reason: string }; open: number; curve: [number, number][]; score: number;
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
 export interface ArenaView {
-  available: boolean; market: string; started: number; tracking_since?: number | null; min_trades?: number;
+  available: boolean; market: string; started: number; tracking_since?: number | null; min_trades?: number; min_t?: number; doubled?: number;
   database?: { permanent?: boolean }; fee_bps: number; maker?: boolean; maker_fee_bps?: number; board: BoardRow[]; best: string | null;
   recent: Record<string, { symbol: string; side: string; net_bps: number; win: boolean; reason: string; why: string; closed: number }[]>;
 }
@@ -66,8 +69,16 @@ export function sinceText(ms?: number | null): string {
   return `Tracking since ${new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
 }
 
+/** Why a bot has no rank, in a few words. */
+export function unrankedText(r: BoardRow, min: number): string {
+  if (r.status === "below_zero") return "Not ranked: below zero";
+  if (r.status === "unproven") return "Not ranked: could be luck";
+  return warmText(r, min);
+}
+
 function verdict(r: BoardRow): [string, string] {
   if (r.status === "warming" || r.trades < MIN_TRADES_FOR_RANKING) return ["Warming up", "muted"];
+  if (r.status === "unproven") return ["Too close to call", "muted"];
   if ((r.avg_bps ?? 0) > 2 && r.trades >= 30 && (r.profit_factor ?? Infinity) >= 1.2) return ["Strong", "up"];
   if ((r.avg_bps ?? 0) > 0) return ["Profitable", "up"];
   if ((r.avg_bps ?? 0) > -3) return ["Break-even", "muted"];
@@ -147,7 +158,8 @@ export default function BotArena({ following, onFollow }: { following?: string; 
             {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after real fees
             {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}.
           </p>
-          <p className="small trackline"><b>{sinceText(a.tracking_since)}</b>{a.tracking_since ? `, ${plural(total, "closed trade")} stored` : ""}. A bot is ranked after {min} trades with a total above zero.
+          <p className="small trackline"><b>{sinceText(a.tracking_since)}</b>{a.tracking_since ? `, ${plural(total, "closed trade")} stored` : ""}. A bot is ranked after {min} trades only when its average after fees is clearly above zero (at least {a.min_t ?? 2} standard errors), so a lucky run is not called a winner.
+            {a.doubled ? ` ${plural(a.doubled, "trade")} stored twice while two of our servers ran at once ${a.doubled === 1 ? "is" : "are"} counted once.` : ""}
             {a.database && a.database.permanent === false ? " History on this server restarts when it is updated." : ""}</p>
         </div>
       </div>
@@ -159,7 +171,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
           return (
             <div key={r.key} className={`card botcard ${isBest ? "best" : ""} ${following === r.key ? "mine" : ""}`}>
               <div className="row between">
-                <span className="rankcell">{r.rank === null ? <span className="warmbadge">{r.status === "below_zero" ? "Not ranked: below zero" : warmText(r, min)}</span> : r.rank <= 3 ? <Rank n={r.rank} /> : `#${r.rank}`}</span>
+                <span className="rankcell">{r.rank === null ? <span className="warmbadge">{unrankedText(r, min)}</span> : r.rank <= 3 ? <Rank n={r.rank} /> : `#${r.rank}`}</span>
                 <span className="pill">{r.style}</span>
               </div>
               <h3 className="botname">{r.name}{isBest && <span className="bestpill">Best</span>}</h3>
