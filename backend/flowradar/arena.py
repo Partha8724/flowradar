@@ -85,11 +85,12 @@ class Stats:
     recent: list = field(default_factory=list)  # last 50 taken results: 1 win / 0 loss
     curve: list = field(default_factory=list)  # [time_ms, cumulative bps] every trade (last 300)
     sumsq: float = 0.0  # sum of squared results: how much results swing, to tell an edge from luck
+    sumsq_n: int = 0  # trades counted in sumsq (older saved stats have none: their swing is unknown, so never ranked)
 
     def t_stat(self) -> float | None:
         """Average result divided by its standard error. About 2 or more = unlikely to be luck. None = can't tell."""
         n = self.trades
-        if n < 2:
+        if n < 2 or self.sumsq_n != n:
             return None
         mean = self.pnl_bps / n
         var = max(0.0, (self.sumsq - n * mean * mean) / (n - 1))
@@ -100,6 +101,7 @@ class Stats:
     def add(self, net_bps: float, right: bool, t_ms: int) -> None:
         self.trades += 1
         self.sumsq += net_bps * net_bps
+        self.sumsq_n += 1
         self.wins += int(net_bps > 0)
         self.right += int(right)
         self.pnl_bps += net_bps

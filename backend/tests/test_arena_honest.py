@@ -51,3 +51,12 @@ def test_more_trades_still_needed_before_any_rank(tmp_path):
     a = make(tmp_path)
     add(a, STRATEGIES[0].key, [5.0] * (MIN_TRADES_FOR_RANKING - 1))
     assert a.board()[-1]["status"] == "warming" or all(r["status"] != "ranked" for r in a.board())
+
+
+def test_saved_stats_without_the_swing_are_never_ranked(tmp_path):
+    from flowradar.arena import Stats
+    a = make(tmp_path)
+    k = STRATEGIES[3].key
+    a.stats[k] = Stats(trades=40, wins=30, pnl_bps=200.0, gross_win=300.0, gross_loss=100.0)  # an older arena.json
+    r = {x["key"]: x for x in a.board()}[k]
+    assert r["status"] == "unproven" and r["t"] is None and a.best() is None
