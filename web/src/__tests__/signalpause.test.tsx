@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { pausedText } from "../pages/Signals";
 import { chainText } from "../pages/Record";

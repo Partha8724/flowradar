@@ -53,5 +53,5 @@ jobs:
       - name: Guarded record insert on Postgres
         working-directory: backend
         env:
-          DATABASE_URL: postgresql://postgres:pw@localhost:5432/postgres
+          DATABASE_URL: postgresql://postgres:pw@localhost:5432/postgres?sslmode=disable
         run: python tools/pg_record_check.py
