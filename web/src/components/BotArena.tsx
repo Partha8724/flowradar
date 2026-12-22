@@ -158,7 +158,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
             {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after real fees
             {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}.
           </p>
-          <p className="small trackline"><b>{sinceText(a.tracking_since)}</b>{a.tracking_since ? `, ${plural(total, "closed trade")} stored` : ""}. A bot is ranked after {min} trades only when its average after fees is clearly above zero (at least {a.min_t ?? 2} standard errors), so a lucky run is not called a winner.
+          <p className="small trackline"><b>{sinceText(a.tracking_since)}</b>{a.tracking_since ? `, ${plural(total, "closed trade")} stored` : ""}. A bot is ranked after {min} trades only when its average after fees is clearly above zero (at least {a.min_t ?? 2} standard errors), so a lucky run is unlikely to be called a winner.
             {a.doubled ? ` ${plural(a.doubled, "trade")} stored twice while two of our servers ran at once ${a.doubled === 1 ? "is" : "are"} counted once.` : ""}
             {a.database && a.database.permanent === false ? " History on this server restarts when it is updated." : ""}</p>
         </div>
@@ -239,8 +239,8 @@ export default function BotArena({ following, onFollow }: { following?: string; 
         breakout bots only trade when the market is trending; the fade bot only when it is choppy. Entries are limit orders at the
         best price (lower fee) - if the price runs away, there is no trade. A target fills at the target price, never better, and stops and
         time exits pay slippage like a real market order. When a bot's last 20 results on a coin lose money after fees, it stops taking
-        trades there and only practice-trades that coin until its results recover. Only bots with {min}+ closed trades and a total above zero are
-        ranked, by average profit per trade after fees, adjusted for how many trades they have made. A bot that did well before can still lose - no bot wins
+        trades there and only practice-trades that coin until its results recover. A bot is ranked only after {min}+ closed trades, and only when its average
+        profit per trade after fees is clearly above zero (at least {a.min_t ?? 2} standard errors), so a lucky run is unlikely to be ranked. A bot that did well before can still lose - no bot wins
         every trade.
       </p>
     </section>

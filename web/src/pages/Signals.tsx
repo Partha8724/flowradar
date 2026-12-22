@@ -32,12 +32,13 @@ const ago = (ms: number) => {
 };
 const rTxt = (x: number) => `${x > 0 ? "+" : ""}${x.toFixed(2)}R`;
 const pTxt = (x: number) => `${x > 0 ? "+" : ""}${x.toFixed(2)}%`;
+const lossTxt = (x: number) => `${Math.abs(x).toFixed(2)}%`;
 
 /** Why the signals are paused, in plain words, from the test the server reports. */
 export function pausedText(t: Test): string {
   return `We replayed every setup on ${t.months} months of hourly prices of the ${t.coins} busiest coins: ${t.signals.toLocaleString("en-US")} signals. ` +
-    `After a 0.1% fee and 0.05% slippage on entry and on exit, they lost ${pTxt(t.dev_pct)} per signal on average in the months used to tune them ` +
-    `and ${pTxt(t.held_pct)} in the months held back to check them. Before fees they were close to break-even (${pTxt(t.dev_gross)} and ${pTxt(t.held_gross)}). ` +
+    `After a 0.1% fee and 0.05% slippage on entry and on exit, they lost ${lossTxt(t.dev_pct)} per signal on average in the months used to tune them ` +
+    `and ${lossTxt(t.held_pct)} in the months held back to check them. Before fees they were close to break-even (${pTxt(t.dev_gross)} and ${pTxt(t.held_gross)}). ` +
     "Removing stablecoins, stock tokens and very tight stops did not change that, and neither did any single setup on its own.";
 }
 const rateText = (r: Rate | null, who: string) =>
@@ -115,7 +116,7 @@ export default function Signals() {
 
       <p className="small">Every signal shown here was written down the moment it appeared, with its result after fees: <a href="#/signals/record">see the full public record</a>. Signals are data, not financial advice.</p>
 
-      <p className="small"><b>An honest note.</b> We tested about 245,000 trading rules built on “big money” data and checked each one on months it had never seen. Most lost money after fees, and none was proven to beat chance. No signal here is a sure thing: use a stop, size each trade so a loss costs at most 1% of your account (the size calculator on each card does this), and judge a setup by its public record, not by one win.</p>
+      <p className="small"><b>An honest note.</b> We tested about 245,000 trading rules built on “big money” data and checked each one on months it had never seen. Most lost money after fees, and none was proven to beat chance. No signal here is a sure thing: use a stop, size each trade so a loss costs at most 1% of your account, and judge a setup by its public record, not by one win.</p>
 
       <p className="small muted">Prefer it automatic? The <a href="#/bot">AI bots</a> trade on their own (demo money first). Signals here are for you to decide: nothing trades by itself.</p>
 
