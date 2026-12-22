@@ -1,0 +1,35 @@
+name: Signal audit
+
+# Why the Signals page setups lose and which (if any) hold up after a clean-up. See backend/tools/signal_audit.py.
+on:
+  workflow_dispatch:
+  push:
+    branches: [signal-fixes]
+    paths: ["backend/tools/signal_audit.py", ".github/workflows/signal-audit.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - name: Read the live public record
+        continue-on-error: true
+        run: curl -sS -m 60 -A "FlowRadar-audit" "https://flowradar.dpdns.org/api/signals/record?limit=5000" -o live-record.json && head -c 300 live-record.json
+      - name: Audit
+        working-directory: backend
+        run: python tools/signal_audit.py --record ../live-record.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signal-audit-report
+          path: |
+            reports/
+            live-record.json

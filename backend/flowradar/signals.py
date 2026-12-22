@@ -36,6 +36,18 @@ D = 86_400_000
 LOOKAHEAD = 48  # hours a signal has to reach TP1
 TOP_COINS = 30
 MOVER_COINS = 50
+MIN_RISK = 0.012  # stop at least 1.2% away: then the 0.3% round-trip costs are at most a quarter of the risk
+PEG_RANGE = 0.02  # a coin whose last 500 hours stayed inside a 2% band is pegged (a stablecoin): no setups on it
+
+
+def is_pegged(cs: list[list[float]], t: int, window: int = 500) -> bool:
+    """True when candles up to t stayed inside a PEG_RANGE band: stablecoins the stablecoin list does not know yet."""
+    lo_i = max(0, t - window)
+    if t - lo_i < 48:
+        return False
+    hi = max(x[2] for x in cs[lo_i:t + 1])
+    lo = min(x[3] for x in cs[lo_i:t + 1])
+    return lo > 0 and hi / lo - 1 < PEG_RANGE
 
 
 # ---------------------------------------------------------------- structure
