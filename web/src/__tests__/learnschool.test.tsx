@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AlertRule } from "../alertRules";
 import { hintText } from "../learn/Practice";
-import { LESSONS } from "../learn/lessons";
+import { LESSONS } from "../learn/lessonList";
 import { LessonPath, LessonPlayer, nextLesson } from "../learn/Lessons";
 import { addGuess, resetPractice } from "../learn/progress";
 import { leftAfter } from "../learn/Tools";

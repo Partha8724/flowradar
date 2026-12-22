@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Paywall, useCan } from "../components/Billing";
 import Draw from "./Draw";
-import { LESSONS, type Lesson, type Quiz } from "./lessons";
+import { LESSONS, type Lesson, type Quiz } from "./lessonList";
 import { finishLesson, useProgress } from "./progress";
 import { BuildCandle, RiskTool } from "./Tools";
 
