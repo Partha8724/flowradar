@@ -38,6 +38,7 @@ from .visits import Visits
 from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
+from .strat_test import clean as clean_rule, report as rule_report
 from .signals import SignalEngine
 from .derivs import DerivsDesk, OkxLiqFeed
 from .derivs import BLOCK_SEC as DERIVS_BLOCK_SEC, okx_inst
@@ -120,7 +121,7 @@ FREE_PREVIEW_WHALES = 5
 # Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
 RATE_PER_MIN = 300
 STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
-          "/api/login": 20, "/api/clientlog": 30, "/api/telegram/test": 5, "/api/telegram/link": 20, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
+          "/api/login": 20, "/api/clientlog": 30, "/api/telegram/test": 5, "/api/strats/test": 40, "/api/telegram/link": 20, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
 _hits: dict[str, list[float]] = {}
 
 
@@ -1852,6 +1853,34 @@ class FlowRadar:
     async def strats_coins_api(self, request: web.Request) -> web.Response:
         return web.json_response({"coins": self.btc.coin_list() if self.btc else []}, dumps=dumps)
 
+    async def strats_test_api(self, request: web.Request) -> web.Response:
+        """A visitor's own buy rule tested on a coin's real history. Free coins without a plan. Nothing is saved here."""
+        b = await _json(request)
+        if not self.btc:
+            return web.json_response({"error": "Spot market is off on this server."}, status=503)
+        sym = str(b.get("symbol") or "").upper().strip()
+        if sym and not sym.endswith("USDT"):
+            sym += "USDT"
+        if not self.btc.valid(sym):
+            return web.json_response({"error": "This coin was not found. Try BTC, ETH or SOL."}, status=404)
+        if sym not in self.payments.free_coins and not self._access(request).has("data"):
+            return self._locked("data")
+        try:
+            rule = clean_rule(b)
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        rows = await self.btc.candles_for(sym, rule["tf"])
+        if rows is None:
+            err = self.btc.coins[sym].error
+            return web.json_response({"error": err}, status=503) if err else web.json_response({"loading": True, "symbol": sym})
+        slots = self.__dict__.setdefault("_test_slots", asyncio.Semaphore(1))  # one at a time: the live data comes first
+        async with slots:
+            try:
+                out = await asyncio.to_thread(rule_report, rows, rule)
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({"symbol": sym, **out}, dumps=dumps)
+
     async def btc_params_api(self, request: web.Request) -> web.Response:
         """Owner only: change a strategy's settings for every coin ({"params": {...}}) or reset them ({"reset": true})."""
         if not self._is_owner(request):
@@ -2420,6 +2449,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/strats/board", fr.strats_board_api)
     app.router.add_get("/api/strats/coins", fr.strats_coins_api)
     app.router.add_get("/api/strats/{key}", fr.btc_detail_api)
+    app.router.add_post("/api/strats/test", fr.strats_test_api)
     app.router.add_post("/api/strats/{key}/params", fr.btc_params_api)
     app.router.add_post("/api/mt5/stop", fr.mt5_stop_api)
     app.router.add_post("/api/mt5/start", fr.mt5_start_api)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22: test your own strategy
+
+- **Test your own strategy** (`#/strategies/test`, `POST /api/strats/test`, `backend/flowradar/strat_test.py`): a visitor picks a
+  buy rule (trend, breakout or dip), a stop-loss and optional exits, and sees the result on real closed candles next to just
+  holding. Buys at the next candle's open, checks stops inside candles (both touched = loss, gaps = the worse price), and takes
+  fees and slippage. Warns about few trades, weak recent years and trying many versions. BTC and ETH free, every coin with the
+  trial, Lite and Pro. Rules stay in the visitor's browser.
+
 ## 2026-12-22: the learning section, Telegram alerts, visitor count
 
 - **Chart school** (`#/learn`) now starts with **11 short lessons** (one idea and one moving drawing per step, a build-a-candle

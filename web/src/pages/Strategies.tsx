@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { IChartApi } from "lightweight-charts";
 import { apiGet, apiPost } from "../api";
 import { useAccess } from "../components/Billing";
 import { price } from "../format";
 import { tok } from "../theme";
 
-interface Stats { trades: number; win_rate: number | null; dollar_became: number | null; max_drawdown: number; profit_factor: number | null;
+const StrategyTest = lazy(() => import("./StrategyTest"));
+
+export interface Stats { trades: number; win_rate: number | null; dollar_became: number | null; max_drawdown: number; profit_factor: number | null;
   hold_became: number | null; hold_max_drawdown: number; from: number | null; to: number | null;
   avg_win?: number | null; avg_loss?: number | null; avg_trade?: number | null; split?: Split | null }
 interface Part { trades: number; win_rate: number | null; avg_trade: number | null; change: number | null; hold_change: number | null }
@@ -15,15 +17,15 @@ interface Status { in_trade: boolean; last_close: number | null; last_time: numb
   take_profit?: number; stop_loss?: number; locked?: boolean; lock_pct?: number; stop_level?: number; channel_exit?: number | null; latest_signal: Signal | null }
 interface Strat { key: string; name: string; group: string; tf: "1d" | "4h"; type: string; type_name: string; params: Record<string, number>; stats: Stats | null; status: Status | null }
 interface View { symbol: string; loading?: boolean; error: string; source?: string; updated: number; data: Record<string, { candles: number; from: number | null; to: number | null }>; strategies: Strat[] }
-interface Trade { entry_time: number; entry_price: number; exit_time: number; exit_price: number; profit: number; reason: string }
+export interface Trade { entry_time: number; entry_price: number; exit_time: number; exit_price: number; profit: number; reason: string }
 interface Detail extends Strat { loading?: boolean; ranges: Record<string, [number, number]>; defaults: Record<string, number>; equity: [number, number][]; hold: [number, number][]; trades: Trade[]; error: string }
 
 const GROUPS = ["High win rate", "Balanced", "Big profit"];
 const DISCLAIMER = "Backtest results, not financial advice. Past results do not guarantee future profit.";
-const day = (ms?: number | null) => (ms ? new Date(ms).toISOString().slice(0, 10) : "—");
-const when = (ms: number, tf: string) => (tf === "4h" ? new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC" : day(ms));
-const pc = (x: number | null | undefined, d = 1) => (x === null || x === undefined ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(d)}%`);
-const money = (x: number | null | undefined) => (x === null || x === undefined ? "—" : `$${x >= 100 ? x.toFixed(0) : x.toFixed(2)}`);
+export const day = (ms?: number | null) => (ms ? new Date(ms).toISOString().slice(0, 10) : "—");
+export const when = (ms: number, tf: string) => (tf === "4h" ? new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC" : day(ms));
+export const pc = (x: number | null | undefined, d = 1) => (x === null || x === undefined ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(d)}%`);
+export const money = (x: number | null | undefined) => (x === null || x === undefined ? "—" : `$${x >= 100 ? x.toFixed(0) : x.toFixed(2)}`);
 const tfName = (tf: string) => (tf === "4h" ? "4-hour candles" : "daily candles");
 
 function StatusText({ s, tf }: { s: Status | null; tf: string }) {
@@ -42,13 +44,14 @@ function SignalText({ sig, tf }: { sig: Signal | null; tf: string }) {
  *  (#/strategies/b7 still works and means BTC.) */
 export default function Strategies({ parts }: { parts: string[] }) {
   const [a, b] = parts;
+  if (a === "test") return <Suspense fallback={<div className="page"><div className="skel" style={{ height: 420 }} /></div>}><StrategyTest /></Suspense>;
   if (a && /^b\d+$/.test(a)) return <StrategyPage id={a} symbol="BTCUSDT" />;
   if (a && b) return <StrategyPage id={b} symbol={a.toUpperCase()} />;
   if (a) return <Compare symbol={a.toUpperCase()} />;
   return <Board />;
 }
 
-const base = (sym: string) => sym.replace(/USDT$/, "");
+export const base = (sym: string) => sym.replace(/USDT$/, "");
 
 function CoinPicker({ current }: { current?: string }) {
   const [coins, setCoins] = useState<{ symbol: string; base: string }[]>([]);
@@ -75,8 +78,8 @@ interface Reach { coins: number; profit: number; beat_hold: number }
 interface BoardView { strategies: { key: string; name: string; group: string; tf: string; reach?: Reach }[]; coins: { symbol: string; loading: boolean; cells?: Record<string, BoardCell> }[]; error: string }
 
 /** The plain truth next to the backtest: how big the losses are, and whether it still worked in the last 2 years. */
-function HonestCheck({ st }: { st: Stats }) {
-  const notes: string[] = [];
+export function HonestCheck({ st, intro, extra = [] }: { st: Stats; intro?: string; extra?: string[] }) {
+  const notes: string[] = [...extra];
   if (st.avg_win && st.avg_loss && st.avg_loss > st.avg_win * 1.5) {
     notes.push(`Wins are small and losses are big: one average loss takes away about ${Math.round(st.avg_loss / st.avg_win)} average wins. A high win rate alone does not mean profit.`);
   }
@@ -88,7 +91,7 @@ function HonestCheck({ st }: { st: Stats }) {
   return (
     <section className="card honestcheck">
       <h2 className="sectionh" style={{ marginTop: 0 }}>Honest check</h2>
-      <p className="small muted">The settings were chosen by looking at the whole history, which flatters any backtest. The last 2 years show how it did lately.</p>
+      <p className="small muted">{intro ?? "The settings were chosen by looking at the whole history, which flatters any backtest. The last 2 years show how it did lately."}</p>
       {sp && (
         <div className="tablewrap" style={{ margin: "10px 0" }}>
           <table className="grid mini">
@@ -131,6 +134,7 @@ function Board() {
           <p>Ten rule-based strategies, long only, on closed daily and 4-hour candles. The board shows the top coins right now; pick any other coin below.</p>
         </div>
       </div>
+      <a className="card stcta" href="#/strategies/test"><span><b>Test your own strategy</b><small className="muted">Pick when to buy and sell, and see what it would have done on real past prices.</small></span><span className="btn-white">Start</span></a>
       <p className="small"><a href="#/bot/arena">AI bots tested live</a></p>
       <CoinPicker />
       {b === "error" && <p className="muted">Could not load the board. Try again in a minute.</p>}
@@ -304,7 +308,7 @@ function StrategyPage({ id, symbol }: { id: string; symbol: string }) {
       {st && <HonestCheck st={st} />}
 
       <h2 className="sectionh">Equity: strategy vs buy and hold</h2>
-      <EquityChart eq={d.equity} hold={d.hold} />
+      <EquityChart eq={d.equity} hold={d.hold} coin={base(symbol)} />
 
       <h2 className="sectionh">Settings</h2>
       <Settings d={d} owner={owner} onSaved={load} />
@@ -330,7 +334,7 @@ function StrategyPage({ id, symbol }: { id: string; symbol: string }) {
   );
 }
 
-function EquityChart({ eq, hold }: { eq: [number, number][]; hold: [number, number][] }) {
+export function EquityChart({ eq, hold, coin = "BTC" }: { eq: [number, number][]; hold: [number, number][]; coin?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -351,7 +355,7 @@ function EquityChart({ eq, hold }: { eq: [number, number][]; hold: [number, numb
     });
     return () => { gone = true; chart?.remove(); };
   }, [eq, hold]);
-  return <div className="card eqchart"><div ref={box} className="eqplot" /><p className="small muted">$1 at the start, log scale. Green: this strategy. Grey: buy and hold BTC.</p></div>;
+  return <div className="card eqchart"><div ref={box} className="eqplot" /><p className="small muted">$1 at the start, log scale. Green: this strategy. Grey: buy and hold {coin}.</p></div>;
 }
 
 function Settings({ d, owner, onSaved }: { d: Detail; owner: boolean; onSaved: () => void }) {

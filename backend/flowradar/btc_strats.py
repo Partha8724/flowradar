@@ -455,6 +455,25 @@ class StrategyHub:
                 c.candles = None  # results stay; candles are on disk
         return c
 
+    async def candles_for(self, symbol: str, tf: str) -> list[list[float]] | None:
+        """The coin's closed candles for a visitor's own test, or None while they are still downloading."""
+        c = self.start_loading(symbol)
+        if not c.updated:
+            return None
+        async with c.lock:
+            from_disk = c.candles is None
+            if from_disk:
+                await asyncio.to_thread(self._load_candles, c)
+            assert c.candles is not None
+            rows = list(c.candles[tf])
+            if from_disk:
+                c.candles = None  # not kept: many visitors on many coins must not fill a small server
+        if not rows:  # the saved file is gone: download again
+            c.updated = 0
+            self.start_loading(symbol)
+            return None
+        return rows
+
     def start_loading(self, symbol: str) -> Coin:
         c = self.coins.get(symbol)
         if c is None:
