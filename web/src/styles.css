@@ -1835,3 +1835,91 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
   .chartgrid.n2, .chartgrid.n4 { grid-template-columns: minmax(0, 1fr); }
   .rulerow { flex-direction: column; align-items: flex-start; }
 }
+
+/* ---------- Chart school: lessons, practice (learn/*) ---------- */
+.learntabs { display: inline-flex; margin: 0 0 20px; }
+.learntabs a { padding: 9px 18px; border-radius: 999px; color: var(--text-2); font-size: 14px; font-weight: 600; white-space: nowrap; text-decoration: none; }
+.learntabs a.on { background: var(--paper); color: var(--ink); }
+.lpath { display: grid; gap: 16px; }
+.lhero { display: flex; align-items: center; gap: 24px; padding: clamp(20px, 3vw, 32px); }
+.lhero h2 { font-size: clamp(22px, 3vw, 30px); margin: 0 0 6px; letter-spacing: -0.02em; }
+.lhero p { margin: 0 0 14px; }
+.lbar2 { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-bottom: 8px; }
+.lbar2 i { display: block; height: 100%; background: var(--up); border-radius: 999px; transform-origin: left; transition: transform 0.4s; }
+.lcards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px; }
+.lcard { display: flex; align-items: center; gap: 14px; padding: 16px 18px; height: 100%; color: var(--text); text-decoration: none; }
+.lcard:hover { border-color: color-mix(in srgb, var(--paper) 24%, transparent); }
+.lcard b { display: block; font-size: 15.5px; }
+.lcard small { font-size: 12.5px; line-height: 1.45; }
+.lcard.next { border-color: color-mix(in srgb, var(--up) 55%, transparent); }
+.lnum { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--surface-2); color: var(--text-2); }
+.lcard.ok .lnum, .lnum.big { background: var(--up-soft); color: var(--up); }
+.lnum.big { width: 56px; height: 56px; font-size: 24px; margin: 0 auto; }
+.lplay { max-width: 760px; margin: 0 auto; display: grid; gap: 12px; }
+.lplay h2 { font-size: clamp(24px, 3.4vw, 34px); letter-spacing: -0.02em; margin: 0; }
+.lplay > p { margin: 0; }
+.ldots { display: flex; gap: 6px; }
+.ldots i { flex: 1; height: 5px; border-radius: 999px; background: var(--surface-2); }
+.ldots i.done { background: var(--up); }
+.ldots i.on { background: var(--paper); }
+.lstep { padding: clamp(14px, 2.4vw, 24px); display: grid; gap: 14px; }
+.lstep.lend { text-align: center; }
+.lstep.lend h3 { margin: 0; font-size: 22px; }
+.ltext { margin: 0; font-size: clamp(17px, 2vw, 19px); line-height: 1.55; }
+.lstep .lnext { width: auto; min-width: 130px; min-height: 46px; font-size: 16px; }
+.ldraw { display: block; width: 100%; padding: 0; border: 0; background: var(--bg); border-radius: 14px; cursor: pointer; }
+.ldraw svg, .lbuild svg, .lplot { display: block; width: 100%; height: auto; }
+.lplot, .lbuild svg { background: var(--bg); border-radius: 14px; }
+.llabel { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; font: 600 14px Inter, sans-serif; }
+.lbar { animation: lpop 0.22s ease-out; }
+.lfade { animation: lfade 0.4s ease-out; transition: opacity 0.3s; }
+@keyframes lpop { from { opacity: 0; transform: translateY(8px); } }
+@keyframes lfade { from { opacity: 0; } }
+.lbuild { display: grid; gap: 12px; }
+.lbtns { gap: 10px; }
+.lbtns button { flex: 1; min-height: 52px; font-size: 17px; font-weight: 700; border-radius: 14px; }
+.lbtns .lbuy { background: var(--up-soft); color: var(--up); border-color: color-mix(in srgb, var(--up) 45%, transparent); }
+.lbtns .lsell { background: var(--down-soft); color: var(--down); border-color: color-mix(in srgb, var(--down) 45%, transparent); }
+.lsays { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-size: 15.5px; line-height: 1.5; min-height: 48px; }
+.lrisk { display: flex; gap: 6px; height: 180px; align-items: stretch; }
+.lrisk span { flex: 1; display: grid; grid-template-rows: 1fr auto; gap: 6px; text-align: center; color: var(--text-3); }
+.lrisk i { transform-origin: bottom; border-radius: 6px; transition: transform 0.2s, background-color 0.2s; }
+.lslide { display: grid; gap: 8px; font-size: 15.5px; }
+.lslide input { width: 100%; min-height: 34px; accent-color: var(--up); }
+.lopts { display: grid; gap: 10px; }
+.lopts button { text-align: left; padding: 14px 16px; min-height: 52px; font-size: 16px; border-radius: 14px; white-space: normal; }
+.lopts button:disabled { opacity: 0.55; }
+.lopts button.right { opacity: 1; background: var(--up-soft); color: var(--up); border-color: var(--up); }
+.lopts button.wrong { opacity: 1; background: var(--down-soft); color: var(--down); border-color: var(--down); }
+.lwhy { display: grid; gap: 12px; justify-items: start; }
+.lwhy p { margin: 0; font-size: 16px; line-height: 1.55; }
+.lscore { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.lscore span { padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--hair); text-align: center; }
+.lscore b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+.lscore small { color: var(--text-3); }
+.lhints { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.lhints li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); font-size: 15px; }
+@media (max-width: 760px) {
+  .learntabs { display: flex; }
+  .learntabs a { flex: 1; text-align: center; padding: 9px 10px; font-size: 13.5px; }
+  .lhero { flex-direction: column; align-items: stretch; text-align: left; }
+  .lhero .btn-white { justify-content: center; text-align: center; }
+  .llabel { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) { .lbar, .lfade { animation: none; } .lbar2 i, .lrisk i { transition: none; } }
+
+.learn-play .pagehead p { display: none; }
+@media (max-width: 760px) { .learn-play .pagehead { padding-bottom: 10px; margin-bottom: 12px; } .learn-play .pagehead h1 { font-size: 24px; } .learn .pagehead { flex-direction: row; align-items: center; } }
+.tgcard { display: flex; align-items: center; gap: 20px; margin: 14px 0; }
+.tgcard h3 { margin: 0 0 4px; } .tgcard p { margin: 0 0 6px; }
+.tgbtns { gap: 8px; flex: none; }
+@media (max-width: 760px) { .tgcard { flex-direction: column; align-items: stretch; } }
+/* a laptop-wide header: everything fits on one line */
+.topbar nav a { white-space: nowrap; }
+@media (min-width: 761px) and (max-width: 1420px) {
+  .topbar { gap: 10px; }
+  .topbar nav { margin-left: 4px; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .topbar nav a { padding: 0 9px; }
+  .topbar .right { gap: 6px; flex: none; }
+  .helpbtn { padding: 7px; } .helpbtn span { display: none; }
+}

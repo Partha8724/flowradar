@@ -109,3 +109,36 @@ def test_analyze_has_indicators_aligned_with_candles():
     ind = d["ind"]
     assert len(ind["ema20"]) == len(ind["rsi"]) == len(ind["sma200"]) == len(d["candles"]) == 200
     assert ind["sma200"][-1] is not None and 0 <= ind["now"]["rsi"] <= 100
+
+
+def test_practice_round_hints_come_only_from_the_past():
+    import random
+    from flowradar.learn import PRACTICE_HIDE, PRACTICE_SHOW, practice_round
+    g = random.Random(5)
+    p, rows = 100.0, []
+    for i in range(600):
+        o = p
+        p *= 1 + g.gauss(0, 0.01)
+        rows.append([i * 3600_000, o, max(o, p) * 1.003, min(o, p) * 0.997, p])
+    for seed in range(20):
+        r = practice_round(rows, random.Random(seed))
+        assert len(r["seen"]) == PRACTICE_SHOW and len(r["next"]) == PRACTICE_HIDE
+        px = r["seen"][-1][3]
+        assert r["up"] == (r["next"][-1][3] > px)
+        i = r["at"] // 3600_000 + 1
+        assert r["next"][0] == rows[i][1:5]  # the answer is what really came next
+        # changing the future changes nothing the player sees
+        other = [list(x) for x in rows]
+        for x in other[i:]:
+            x[1:5] = [v * 3 for v in x[1:5]]
+        q = practice_round(other[:i] + other[i:], _Fixed(i))
+        assert q["seen"] == r["seen"] and q["hints"] == r["hints"] and q["support"] == r["support"] and q["resistance"] == r["resistance"]
+    assert practice_round(rows[:100], random.Random(1)) is None
+
+
+class _Fixed:
+    def __init__(self, i):
+        self.i = i
+
+    def randrange(self, *_):
+        return self.i

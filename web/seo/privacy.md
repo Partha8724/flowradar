@@ -4,7 +4,7 @@ description: FlowRadar's privacy policy: what an optional account keeps, what st
 h1: Privacy
 crumb: Privacy
 kind: legal
-updated: 2026-12-19
+updated: 2026-12-22
 lede: What FlowRadar keeps about you, and why. The short version: very little, no advertising trackers, and nothing is sold.
 related: /terms, /about, /pricing
 ---
@@ -13,7 +13,9 @@ related: /terms, /about, /pricing
 - **No account, no name, no email needed** to use FlowRadar or to buy a plan. An account is optional.
 - **If you create an account:** your email address, a scrambled (hashed) copy of your password, when you signed up and signed in, the plans linked to it, and one record per signed-in device (with its IP address) so you can sign out everywhere. Sign-in codes are sent to your email through our email provider (Brevo) and expire after 15 minutes.
 - **License key:** kept in your own browser (local storage) so the site knows your plan.
-- **Your watchlist and whether you saw the tour:** kept only in your own browser.
+- **If you connect Telegram:** the number of your chat with our bot, your alert list, and whether you want the daily summary, so alerts can reach you while the site is closed. Disconnecting (on the Alerts page, or /stop in Telegram) deletes them. Messages pass through Telegram.
+- **Visitor count:** we count how many different people open the site each day, without cookies. For that day we keep a scrambled code made from the IP address and browser; it is deleted when the next day starts and only the number stays.
+- **Your watchlist, lesson progress and whether you saw the tour:** kept only in your own browser.
 - **Binance API keys** (only if you connect one): the secret is stored **encrypted** on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.
 - **IP address:** used for a short time, in memory, to stop abuse (too many wrong passwords, too many free trials). It is not sold or shared.
 - **Payments** are on a public blockchain; we see the paying address, amount and time, as anyone can.
@@ -21,7 +23,7 @@ related: /terms, /about, /pricing
 
 ## Who sees your data
 
-We don't sell, rent or share your data for advertising. It is stored on our server host (Render) and its database, and sign-in emails go through Brevo. Market data comes from Binance's public feeds; we don't send them anything about you.
+We don't sell, rent or share your data for advertising. It is stored on our server host (Amazon Web Services) and database, and sign-in emails go through Brevo. Market data comes from Binance's public feeds; we don't send them anything about you.
 
 ## Deleting your account and data
 

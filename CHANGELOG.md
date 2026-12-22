@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-22: the learning section, Telegram alerts, visitor count
+
+- **Chart school** (`#/learn`) now starts with **11 short lessons** (one idea and one moving drawing per step, a build-a-candle
+  toy, a risk slider, a question at the end, saved progress). Free: the first 5 (candles, trend,
+  support and resistance, turning candles, staying safe). Trial, Lite and Pro: all 11.
+- **Practice** (`#/learn/practice`, `GET /api/practice`): "Up or down next?" on a random moment of a coin's real history.
+  Hints are worked out only from candles before that moment. Free: BTC and ETH.
+- **Live chart** starts with only candle patterns and support / resistance on; the other layers are one tap away. The word
+  list and the pattern library moved to **Dictionary** (`#/learn/words`).
+- **Alerts on Telegram** (`backend/flowradar/tgalerts.py`, `/api/telegram`): a signed-in visitor connects a chat with a
+  one-time link; the server then checks their alerts every 5 s, also while FlowRadar is closed, within the same plan
+  limits. Daily summary at 03:00 UTC (8:30 in India), can be turned off. Needs `TELEGRAM_BOT_TOKEN` and accounts; without
+  them the page shows nothing about it. Only one server may run with the same bot token.
+- **Visitors** on the owner page (`GET /api/visits`): people, new accounts, trials and payments per day. No cookies; today's
+  one-way hashes are deleted when the day ends.
+
 ## 2026-12-22: one month free
 
 - **Free trial is now 1 month** (`TRIAL_DAYS`, default 30, was 3): every paid feature, no payment, once per account and

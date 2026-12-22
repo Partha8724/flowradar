@@ -120,6 +120,9 @@ class Users:
         # one-way hashes of the emails of deleted accounts that had used the free trial, so deleting an account
         # and signing up again doesn't give a second trial (said on the privacy and delete-account pages)
         x("CREATE TABLE IF NOT EXISTS used_trials (email_hash TEXT PRIMARY KEY, created BIGINT)")
+        # the Telegram chat an account gets its alerts in (tgalerts.py)
+        x("""CREATE TABLE IF NOT EXISTS tg_links (user_id TEXT PRIMARY KEY, chat_id BIGINT NOT NULL, rules TEXT,
+             summary INTEGER NOT NULL DEFAULT 1, created BIGINT NOT NULL)""")
 
     async def _q(self, sql: str, args: tuple = (), fetch: bool = False) -> list:
         return await asyncio.to_thread(self.db._exec, sql, args, False, fetch)
@@ -332,6 +335,7 @@ class Users:
             await self._q("INSERT INTO used_trials (email_hash, created) VALUES (?, ?)", (_sha(user["email"]), int(time.time())))
         await self._q("DELETE FROM user_sessions WHERE user_id = ?", (user["id"],))
         await self._q("DELETE FROM user_licenses WHERE user_id = ?", (user["id"],))
+        await self._q("DELETE FROM tg_links WHERE user_id = ?", (user["id"],))
         await self._q("DELETE FROM user_codes WHERE email = ?", (user["email"],))
         await self._q("DELETE FROM users WHERE id = ?", (user["id"],))
 

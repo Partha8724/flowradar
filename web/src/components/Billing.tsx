@@ -590,6 +590,7 @@ export function AdminPage() {
         <div className="card stat"><div className="label">Wallets</div><div className="value" style={{ fontSize: 15 }}>{d.networks.map((n) => n.key.toUpperCase()).join(" + ") || "none"}</div><div className="foot2">{d.networks.map((n) => n.address.slice(0, 6) + "…" + n.address.slice(-4)).join(", ")}</div></div>
         <div className="card stat"><div className="label">Plans</div><div className="value" style={{ fontSize: 15 }}>{d.plans.map((p) => `${p.name} $${p.price}`).join(", ")}</div><div className="foot2">{d.trial_days}-day trial, free coins: {d.free_coins.join(", ")}</div></div>
       </div>
+      <VisitsReport />
       <PaymentsReport rows={d.payments} />
       <UpiAdmin />
       <PaymentSettings onSaved={load} />
@@ -624,6 +625,34 @@ interface PaidRow {
 const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 const addrUrl = (net: string, a: string) => (net === "trc20" ? `https://tronscan.org/#/address/${a}` : `https://bscscan.com/address/${a}`);
 const txUrl = (net: string, tx: string) => (net === "trc20" ? `https://tronscan.org/#/transaction/${tx}` : `https://bscscan.com/tx/${tx}`);
+
+interface VisitDay { day: string; visitors: number | null; signups: number; trials: number; payments: number }
+/** Owner only: people, new accounts, trials and payments per day. */
+function VisitsReport() {
+  const [d, setD] = useState<{ days: VisitDay[]; telegram: number | null } | null>(null);
+  useEffect(() => { apiGet<{ days: VisitDay[]; telegram: number | null }>("/api/visits").then(setD).catch(() => undefined); }, []);
+  if (!d) return null;
+  const week = d.days.slice(0, 7), sum = (k: "signups" | "trials" | "payments") => week.reduce((s, x) => s + x[k], 0);
+  return (
+    <section className="card payreport" style={{ margin: "14px 0" }}>
+      <h3 style={{ margin: 0 }}>Visitors</h3>
+      <div className="paysum">
+        <div><span className="muted small">Today so far</span><b>{d.days[0].visitors ?? 0}</b><span className="muted small">people</span></div>
+        <div><span className="muted small">New accounts</span><b>{sum("signups")}</b><span className="muted small">last 7 days</span></div>
+        <div><span className="muted small">Trials started</span><b>{sum("trials")}</b><span className="muted small">last 7 days</span></div>
+        <div><span className="muted small">Payments</span><b>{sum("payments")}</b><span className="muted small">last 7 days</span></div>
+        {d.telegram !== null && <div><span className="muted small">On Telegram</span><b>{d.telegram}</b><span className="muted small">connected</span></div>}
+      </div>
+      <div className="tablewrap" style={{ maxHeight: 320, overflowY: "auto" }}>
+        <table className="grid mini">
+          <thead><tr><th className="left">Day (UTC)</th><th>Visitors</th><th>New accounts</th><th>Trials</th><th>Payments</th></tr></thead>
+          <tbody>{d.days.map((x) => <tr key={x.day} style={{ cursor: "default" }}><td className="left">{x.day}</td><td>{x.visitors ?? "not counted"}</td><td>{x.signups}</td><td>{x.trials}</td><td>{x.payments}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <p className="muted small">Different people per day, about: two people on the same Wi-Fi with the same browser count as one. Robots and your own owner visits are left out.</p>
+    </section>
+  );
+}
 
 /** Owner only: every payment, who paid, from which wallet, into which of your wallets, with totals and a CSV. */
 function PaymentsReport({ rows }: { rows: PaidRow[] }) {

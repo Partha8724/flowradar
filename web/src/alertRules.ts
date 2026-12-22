@@ -24,6 +24,7 @@ export interface AlertRule {
   on: boolean;
   created: number;
   fired?: number;
+  touched?: number; // when the person last changed it (so an old "on" never undoes a fired alert)
 }
 
 export interface FiredAlert { id: number; rule: string; time: number; title: string; body: string; kind: "buy" | "sell" | "info"; href: string }
@@ -213,18 +214,32 @@ export function useAlertRules(): Store {
   return useSyncExternalStore(subscribe, () => store);
 }
 
+let edited: () => void = () => undefined;
+/** telegram.ts listens here, to send the person's own changes to the server. */
+export function onRulesEdited(f: () => void) {
+  edited = f;
+}
+export const currentRules = () => store.rules;
+/** Take over the list the server keeps for this account (Telegram connected). */
+export function adoptRules(rules: AlertRule[]) {
+  if (JSON.stringify(rules) !== JSON.stringify(store.rules)) set({ rules });
+}
+
 export function addRule(r: Omit<AlertRule, "id" | "created" | "on">): AlertRule {
   const rule: AlertRule = { ...r, id: Math.random().toString(36).slice(2, 10), created: Date.now(), on: true };
   set({ rules: [...store.rules, rule] });
+  edited();
   kick();
   return rule;
 }
 export function updateRule(id: string, p: Partial<AlertRule>) {
-  set({ rules: store.rules.map((r) => (r.id === id ? { ...r, ...p } : r)) });
+  set({ rules: store.rules.map((r) => (r.id === id ? { ...r, ...p, touched: Date.now() } : r)) });
+  edited();
   kick();
 }
 export function deleteRule(id: string) {
   set({ rules: store.rules.filter((r) => r.id !== id) });
+  edited();
 }
 /** Tests only: forget every rule, fired alert and engine memory. */
 export function _resetRules() {

@@ -3,8 +3,10 @@ import { addRule, base, cannotAdd, clearLog, deleteRule, describe, DIR_LABEL, KI
   type AlertRule, type Dir, type RuleKind } from "../alertRules";
 import { updateSettings, useAlertSettings } from "../alerts";
 import { TrialOrPro, useAccess, useBilling } from "../components/Billing";
+import TelegramCard from "../components/TelegramCard";
 import { price, time } from "../format";
 import { inApp } from "../native";
+import { useTelegram } from "../telegram";
 
 const KINDS: RuleKind[] = ["above", "below", "move", "whale", "liq", "flow"];
 const QUICK = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE"];
@@ -15,6 +17,7 @@ const UNIT: Record<RuleKind, string> = { above: "Price (USDT)", below: "Price (U
 export default function Alerts() {
   const { rules, log, feed, error } = useAlertRules();
   const settings = useAlertSettings();
+  const tg = useTelegram();
   const billing = useBilling();
   const access = useAccess();
   const tier = billing && !billing.enabled ? "owner" : access?.tier ?? "free";
@@ -62,9 +65,11 @@ export default function Alerts() {
 
       <div className="card alerthow">
         <b>How they reach you.</b> FlowRadar checks your alerts every few seconds while it is open {inApp() ? "in the app" : "in a browser tab or the app"}.
-        When an alert fires you get a pop-up{inApp() ? " and a buzz" : ""}, plus sound or a {inApp() ? "" : "desktop "}notification if you turn them on below.
-        If FlowRadar is closed, nothing checks your alerts yet. Your alerts are saved in this {inApp() ? "app" : "browser"} only.
+        When an alert fires you get a pop-up{inApp() ? " and a buzz" : ""}, plus sound or a {inApp() ? "" : "desktop "}notification if you turn them on below.{" "}
+        {tg?.linked ? "When it is closed, our server checks them and tells you on Telegram. Your alerts are saved in your account."
+          : <>If FlowRadar is closed, nothing checks your alerts{tg?.ready ? " unless you connect Telegram" : ""}. Your alerts are saved in this {inApp() ? "app" : "browser"} only.</>}
       </div>
+      <TelegramCard />
 
       <section className="card alertform">
         <div className="row between wrap">

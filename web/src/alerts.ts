@@ -152,8 +152,11 @@ export function notify(t: Omit<Toast, "id" | "time">) {
   push(t);
 }
 
+/** In a lesson or a practice round the market-wide pop-ups stay quiet (the visitor's own alerts still come). */
+const studying = () => typeof location !== "undefined" && /^#\/learn(\/(lesson|practice)|$)/.test(location.hash);
+
 export function onWhale(ev: WhaleEvent) {
-  if (!settings.enabled || ev.usd < settings.minTradeUsd) return;
+  if (!settings.enabled || studying() || ev.usd < settings.minTradeUsd) return;
   const base = ev.symbol.replace(/USDT$/, "");
   if (!passesCoinFilter(base)) return;
   const buy = ev.side === "BUY";
@@ -166,7 +169,7 @@ export function onWhale(ev: WhaleEvent) {
 }
 
 export function onBigOrder(ev: BigOrderEvent) {
-  if (!settings.enabled || !settings.bigOrders || ev.usd < settings.minOrderUsd) return;
+  if (!settings.enabled || studying() || !settings.bigOrders || ev.usd < settings.minOrderUsd) return;
   if (!passesCoinFilter(ev.base)) return;
   const bid = ev.side === "BID";
   const what = bid ? "buy order" : "sell order";

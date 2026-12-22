@@ -335,3 +335,45 @@ def analyze(closed: list[list[float]], show: int = 200) -> dict:
         "liquidity": liquidity(closed, st, a),
         "ind": indicators(closed, first),
     }
+
+
+# ---------- practice: "up or down next?" on real past candles ----------
+PRACTICE_SHOW, PRACTICE_HIDE = 60, 10
+
+
+def practice_round(closed: list[list[float]], rng, tries: int = 40) -> dict | None:  # type: ignore[no-untyped-def]
+    """One random spot in real history: 60 candles to look at and the 10 that came next. Levels and patterns are found
+    from the candles BEFORE the spot only, so the hints never know the answer. Spots where the price ended almost where
+    it was (under half a normal candle) are skipped, because neither answer would be fair."""
+    n = len(closed)
+    lo, hi = 120, n - PRACTICE_HIDE
+    if hi <= lo:
+        return None
+    for _ in range(tries):
+        i = rng.randrange(lo, hi + 1)  # candles [0, i) are known
+        past = closed[max(0, i - 300):i]
+        o, h, l, c = ([x[k] for x in past] for k in (1, 2, 3, 4))
+        a = atr_list(h, l, c)
+        nxt = closed[i:i + PRACTICE_HIDE]
+        px = c[-1]
+        move = nxt[-1][4] - px
+        if a[-1] <= 0 or abs(move) < 0.5 * a[-1]:
+            continue
+        res, sup = levels_at(structures(h, l, o, c, a), len(past) - 1, a[-1], window=200)
+        res = sorted((r for r in res if r > px), key=lambda r: r - px)[:1]
+        sup = sorted((s for s in sup if s < px), key=lambda s: px - s)[:1]
+        hints = []
+        tr = _trend(c + [px], a + [a[-1]], len(c))
+        if tr != "flat":
+            hints.append({"kind": "trend", "side": "bull" if tr == "up" else "bear"})
+        if sup and px - sup[0] <= 1.2 * a[-1]:
+            hints.append({"kind": "support", "side": "bull"})
+        if res and res[0] - px <= 1.2 * a[-1]:
+            hints.append({"kind": "resistance", "side": "bear"})
+        for p in detect_patterns(past, a)[-2:]:
+            if p["i"] >= len(past) - 2 and p["side"] != "neutral":
+                hints.append({"kind": "pattern", "key": p["key"], "name": p["name"], "side": p["side"]})
+        row = lambda r: [r[1], r[2], r[3], r[4]]  # noqa: E731
+        return {"seen": [row(r) for r in past[-PRACTICE_SHOW:]], "next": [row(r) for r in nxt], "support": sup, "resistance": res,
+                "up": move > 0, "move": round(move / px, 5), "at": int(past[-1][0]), "hints": hints}
+    return None

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from "react";
 import { startFollowing } from "./topTraders";
 import { onTraderMove } from "./alerts";
 import { setAlertPlan, startAlertEngine } from "./alertRules";
+import { startTelegramSync } from "./telegram";
 import { useLive } from "./store";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { RadarMark } from "./components/Brand";
@@ -278,6 +279,7 @@ export default function App() {
   const hash = useHash();
   useEffect(() => startFollowing(onTraderMove), []); // alerts for followed top traders, on every page
   useEffect(() => startAlertEngine(), []); // the visitor's own alert rules, checked on every page
+  useEffect(() => startTelegramSync(), []); // the same rules on the server, when Telegram is connected
   const billing = useBilling();
   const access = useAccess();
   useEffect(() => {

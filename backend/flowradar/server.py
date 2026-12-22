@@ -7,6 +7,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import random
 import re
 import hmac
 import logging
@@ -32,6 +33,8 @@ from .bigtraders import BigTradersBoard
 from .hltraders import HLClient, HLError, TraderDesk, valid_addr
 from .accounts import AccountStore
 from .users import UserError, Users
+from .tgalerts import TelegramAlerts
+from .visits import Visits
 from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
@@ -41,7 +44,7 @@ from .derivs import BLOCK_SEC as DERIVS_BLOCK_SEC, okx_inst
 from .liqmap import RANGES as LIQMAP_RANGES, LiqMapDesk, okx_events
 from .alertfeed import build_feed, parse_symbols
 from .journal import journal as build_journal
-from .note import build_note
+from .note import build_note, fmt_price as note_price
 from .record import SignalRecord
 from .testrules import FuturesData, PaperRules
 from .tradedb import TradeDB
@@ -117,7 +120,7 @@ FREE_PREVIEW_WHALES = 5
 # Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
 RATE_PER_MIN = 300
 STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
-          "/api/login": 20, "/api/clientlog": 30, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
+          "/api/login": 20, "/api/clientlog": 30, "/api/telegram/test": 5, "/api/telegram/link": 20, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
 _hits: dict[str, list[float]] = {}
 
 
@@ -217,6 +220,8 @@ class FlowRadar:
                            brevo_key=self.cfg.brevo_api_key)
         if self.cfg.accounts_enabled and not self.users.enabled:
             log.error("ACCOUNTS_ENABLED=1 but accounts are off: set DATABASE_URL to a Postgres database")
+        self.tg = TelegramAlerts(self.session, self.cfg.telegram_bot_token, self.users, self.payments, self._tg_feed, self._tg_note)
+        self.visits = Visits(self.users.db if self.users.db.ok else None)
         self.alerter.start()
         self.ops = OpsNotifier(self.session, telegram_token=self.cfg.telegram_bot_token, telegram_chat=self.cfg.ops_telegram_chat_id,
                                webhook=self.cfg.alert_webhook_url, email=self.cfg.ops_alert_email,
@@ -346,7 +351,8 @@ class FlowRadar:
             for m, p in self.today.items()
         ] + ([asyncio.create_task(self.liq_feed.run())] if self.liq_feed else []) + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
             [asyncio.create_task(self.testrules.loop())] if self.testrules else []) + (
-            [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else [])
+            [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else []) + [
+            asyncio.create_task(c) for c in self.tg.tasks()] + [asyncio.create_task(self._visits_loop())]
 
     async def cleanup(self, app: web.Application) -> None:
         for t in self._tasks:
@@ -361,11 +367,21 @@ class FlowRadar:
             await asyncio.to_thread(self.whale_store.flush)  # the last big trades before a deploy are kept too
         for c in self.collectors.values():
             await c.stop()
+        if getattr(self, "visits", None) is not None:
+            await asyncio.to_thread(self.visits.save)
         if getattr(self, "users", None):
             await self.users.drain()  # code emails still being sent need the session
         await self.session.close()
 
     # ---------- loops ----------
+    async def _visits_loop(self) -> None:
+        while True:
+            await asyncio.sleep(300)
+            try:
+                await asyncio.to_thread(self.visits.save)
+            except Exception as e:
+                log.warning("visitor count not saved: %s", e)
+
     async def _memory_log_loop(self) -> None:
         """One log line every 10 minutes with the memory in use, so a slow rise shows in Render's logs before the 512 MB limit."""
         while True:
@@ -1160,8 +1176,11 @@ class FlowRadar:
 
     async def note_api(self, request: web.Request) -> web.Response:
         """Today's plain-language note on big-money activity, rebuilt at most every 15 minutes. Free."""
+        return web.json_response(await self._note_data(), dumps=dumps)
+
+    async def _note_data(self) -> dict:
         if self._note and time.time() - self._note[0] < 900:
-            return web.json_response(self._note[1], dumps=dumps)
+            return self._note[1]
         derivs = {}
         for sym in self.DERIVS_FREE:
             try:
@@ -1177,7 +1196,7 @@ class FlowRadar:
         board = self.bigtraders.rows(list(self.cfg.big_traders_symbols)) if self.bigtraders else []
         note = build_note(whales, board, derivs, now_ms(), start)
         self._note = (time.time(), note)
-        return web.json_response(note, dumps=dumps)
+        return note
 
     async def whales_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("data"):
@@ -1419,6 +1438,58 @@ class FlowRadar:
         out["locked"] = [s for s in syms if s not in ok]
         return web.json_response(out, dumps=dumps)
 
+    # ---------- Telegram: alerts while FlowRadar is closed ----------
+    async def _tg_feed(self, syms: list[str], since: int) -> dict:
+        liqs = {s: await self._real_liqs(s, since) for s in syms}
+        return build_feed(syms, since, now_ms(), self._alert_price, list(self.whales), lambda s, t: liqs.get(s, []))
+
+    async def _tg_note(self) -> tuple[dict, list[str]]:
+        """The daily summary: BTC and ETH over the last 24 hours, then the same note as on the Today page."""
+        prices = []
+        for sym in ("BTCUSDT", "ETHUSDT"):
+            try:
+                k = await self.feed.klines(sym, "1h", limit=25)
+                ch = (k[-1][4] / k[0][4] - 1) * 100
+                prices.append(f"{sym.removesuffix('USDT')} is {note_price(k[-1][4])}, {'up' if ch >= 0 else 'down'} {abs(ch):.2f}% in 24 hours.")
+            except Exception:
+                pass  # left out, never guessed
+        return await self._note_data(), prices
+
+    async def telegram_api(self, request: web.Request) -> web.Response:
+        user = await self._user(request)
+        if request.method == "GET":
+            return web.json_response(self.tg.view(user), headers={"Cache-Control": "no-store"})
+        if not self.tg.ready:
+            return web.json_response({"error": "Telegram is not set up on this server yet."}, status=503)
+        if not user:  # 403, not 401: a 401 would sign the owner out in the browser
+            return web.json_response({"error": "Sign in first, so your alerts have an account to live on.", "signin": True}, status=403)
+        action = request.match_info["action"]
+        if action not in ("link", "rules", "summary", "test", "unlink"):
+            return web.json_response({"error": "Unknown action."}, status=404)
+        return web.json_response(await self.tg.act(user, action, await _json(request)))
+
+    async def visits_api(self, request: web.Request) -> web.Response:
+        """Owner only: visitors, new accounts, trials and payments for each of the last 30 days (UTC)."""
+        if not self._is_owner(request):
+            return web.json_response({"error": "Owner login needed."}, status=403)
+        first = (int(time.time()) // 86400 - 29) * 86400
+        rows = {time.strftime("%Y-%m-%d", time.gmtime(first + i * 86400)): {"visitors": None, "signups": 0, "trials": 0, "payments": 0} for i in range(30)}
+        for day, n in self.visits.days.items():
+            if day in rows:
+                rows[day]["visitors"] = n
+        tg = None
+        if self.users.enabled:
+            for col, sql in (("signups", "SELECT created FROM users WHERE verified = 1 AND created >= ?"),
+                             ("trials", "SELECT created FROM user_licenses WHERE plan = 'trial' AND created >= ?")):
+                for (t,) in await self.users._q(sql, (first,), True):
+                    rows.get(time.strftime("%Y-%m-%d", time.gmtime(int(t))), {col: 0})[col] += 1
+            tg = len(self.tg.links) if self.tg.ready else None
+        for p in self.payments.paid_log:
+            d = rows.get(time.strftime("%Y-%m-%d", time.gmtime(int(p.get("time") or 0) / 1000)))
+            if d:
+                d["payments"] += 1
+        return web.json_response({"days": [{"day": k, **v} for k, v in reversed(rows.items())], "telegram": tg})
+
     # ---------- subscriptions ----------
     def _is_owner(self, request: web.Request) -> bool:
         return self.auth.required and self.auth.check(_token(request) or request.query.get("token"))
@@ -1431,6 +1502,8 @@ class FlowRadar:
         return web.json_response({"error": "This is part of the paid plans.", "locked": True, "feature": feature}, status=402)
 
     async def billing_api(self, request: web.Request) -> web.Response:
+        if not self._is_owner(request):  # every page asks this once; pages themselves can come from Cloudflare's copy
+            self.visits.add(client_ip(request), request.headers.get("User-Agent", ""))
         user = await self._user(request)
         trial = self.payments.trial_available(client_ip(request), request.headers.get("X-FR-License"), accounts=self.users.enabled)
         if user and user["trial_used"]:
@@ -1604,6 +1677,7 @@ class FlowRadar:
                 return await self._signed_in(request, token, user)
             if action == "delete":  # Google Play asks for this: delete the account from inside the app
                 await self.users.delete_account(user, pw)
+                await self.tg.disconnect(user["id"])
                 self.payments.forget_email(user["email"])
                 self.upi.forget_email(user["email"])
                 return web.json_response({"ok": True})
@@ -1643,6 +1717,37 @@ class FlowRadar:
         if not self.signals:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
         return web.json_response(self.signals.movers(), dumps=dumps)
+
+    async def practice_api(self, request: web.Request) -> web.Response:
+        """One round of "up or down next?": a random spot in a coin's real price history. Free coins without a plan."""
+        from .learn import practice_round
+        if self.feed is None:
+            return web.json_response({"error": "Practice is not available right now."}, status=503)
+        coins = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT"]
+        if not self._access(request).has("learn"):
+            coins = [c for c in coins if c in self.payments.free_coins] or ["BTCUSDT"]
+        cache = self.__dict__.setdefault("_practice_cache", {})
+        rng = random.Random()
+        for _ in range(3):
+            sym, tf = rng.choice(coins), rng.choice(("1h", "4h", "1d"))
+            hit = cache.get((sym, tf))
+            if hit is None or time.time() - hit[0] > 6 * 3600:
+                try:
+                    rows = await self.feed.klines(sym, tf, limit=1000)
+                except Exception:
+                    if hit is None:
+                        continue
+                    rows = hit[1]
+                now = int(time.time() * 1000)
+                hit = (time.time(), [r[:5] for r in rows if r[0] + STEP_MS[tf] <= now])
+                cache.pop((sym, tf), None)
+                cache[(sym, tf)] = hit
+                while len(cache) > 8:  # small server: a few histories are plenty of rounds
+                    cache.pop(next(iter(cache)))
+            r = practice_round(hit[1], rng)
+            if r:
+                return web.json_response({**r, "symbol": sym, "tf": tf}, dumps=dumps, headers={"Cache-Control": "no-store"})
+        return web.json_response({"error": "Price history is not reachable right now. Try again in a minute."}, status=503)
 
     async def learn_api(self, request: web.Request) -> web.Response:
         """Chart school: live candles with patterns, levels, zones, gaps and the liquidity estimate for one coin."""
@@ -2310,6 +2415,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/signals/test-rules", fr.signals_test_rules_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
     app.router.add_get("/api/learn/{symbol}", fr.learn_api)
+    app.router.add_get("/api/practice", fr.practice_api)
     app.router.add_get("/api/strats", fr.btc_api)
     app.router.add_get("/api/strats/board", fr.strats_board_api)
     app.router.add_get("/api/strats/coins", fr.strats_coins_api)
@@ -2319,6 +2425,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/mt5/start", fr.mt5_start_api)
     app.router.add_get("/api/liqmap/{symbol}", fr.liqmap_api)
     app.router.add_get("/api/alerts/feed", fr.alerts_feed_api)
+    app.router.add_get("/api/telegram", fr.telegram_api)
+    app.router.add_post("/api/telegram/{action}", fr.telegram_api)
+    app.router.add_get("/api/visits", fr.visits_api)
 
     dist = Path(cfg.web_dist)
     if (dist / "index.html").is_file():

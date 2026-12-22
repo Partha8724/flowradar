@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, ISeriesApi, SeriesMarker, Time } from "lightweight-charts";
 import { ApiError, apiGet } from "../api";
-import { Paywall } from "../components/Billing";
+import { Paywall, trialAdj, trialLength, useBilling } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import { tok, tokA } from "../theme";
 import { price as fmtPrice, usd } from "../format";
+import { LessonPath, LessonPlayer } from "../learn/Lessons";
+import Practice from "../learn/Practice";
 
 type Row = number[]; // [t ms, o, h, l, c, vol, quote vol]
 interface Pat { t: number; key: string; name: string; side: "bull" | "bear" | "neutral"; price: number }
@@ -31,17 +33,70 @@ const TFS: [string, string][] = [["5m", "5 min"], ["15m", "15 min"], ["1h", "1 h
 const COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "SUI"];
 type Layer = "patterns" | "levels" | "zones" | "gaps" | "liquidity" | "averages" | "rsi";
 const LAYERS: [Layer, string][] = [["patterns", "Candle patterns"], ["levels", "Support & resistance"], ["zones", "Demand & supply"], ["gaps", "Gaps"], ["liquidity", "Liquidity"], ["averages", "EMA & SMA"], ["rsi", "RSI"]];
+
 const TF_WORD: Record<string, string> = { "5m": "5-minute", "15m": "15-minute", "1h": "1-hour", "4h": "4-hour", "1d": "daily" };
 const price = (p: number) => fmtPrice(p);
 const pct = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(2)}%`;
 
-/** #/learn: a live chart that names and explains everything on it, for people learning to read charts. */
+type Tab = "lessons" | "practice" | "chart" | "words";
+/** #/learn = lessons, /practice, /words, /lesson/<id>, and /BTC/1h/<layer> = the live chart (old links keep working). */
+export function learnTab(parts: string[]): Tab {
+  const a = (parts[0] || "").toLowerCase();
+  return a === "" || a === "lesson" ? "lessons" : a === "practice" ? "practice" : a === "words" ? "words" : "chart";
+}
+
 export default function Learn({ parts }: { parts: string[] }) {
+  const tab = learnTab(parts);
+  const TABS: [Tab, string, string][] = [["lessons", "#/learn", "Lessons"], ["practice", "#/learn/practice", "Practice"],
+    ["chart", "#/learn/BTC/1h", "Live chart"], ["words", "#/learn/words", "Dictionary"]];
+  return (
+    <div className={`page learn ${parts[0] === "lesson" ? "learn-play" : ""}`}>
+      <div className="pagehead">
+        <div>
+          <h1>{"Chart school"}</h1>
+          <p>{"Learn to read a chart, one easy step at a time. Then practice on real charts."}</p>
+        </div>
+      </div>
+      <nav className="seg learntabs" aria-label={"Chart school"}>
+        {TABS.map(([k, href, label]) => <a key={k} href={href} className={k === tab ? "on" : ""} aria-current={k === tab ? "page" : undefined}>{label}</a>)}
+      </nav>
+      {tab === "lessons" && ((parts[0] || "").toLowerCase() === "lesson" ? <LessonPlayer id={parts[1] || ""} /> : <LessonPath />)}
+      {tab === "practice" && <Practice />}
+      {tab === "chart" && <ChartView parts={parts} />}
+      {tab === "words" && <Words />}
+      <p className="small muted disclaimer">{"For learning. A pattern or level is a hint, never a sure thing. Not financial advice."}</p>
+    </div>
+  );
+}
+
+/** Which layers to switch on: one named in the link (from a lesson), everything, or the two a beginner needs first. */
+export function startLayers(focus: string | undefined): Record<Layer, boolean> {
+  const all = focus === "all";
+  const on = (k: Layer) => all || (LAYERS.some(([x]) => x === focus) ? k === focus : k === "patterns" || k === "levels");
+  return Object.fromEntries(LAYERS.map(([k]) => [k, on(k)])) as Record<Layer, boolean>;
+}
+
+/** The pattern library and the glossary, with each pattern's real record on Bitcoin. */
+function Words() {
+  const [d, setD] = useState<Data | null>(null);
+  useEffect(() => {
+    let gone = false;
+    apiGet<Data>("/api/learn/BTCUSDT?tf=1h").then((x) => { if (!gone) setD(x); }).catch(() => undefined);
+    return () => { gone = true; };
+  }, []);
+  return <><Concepts />{d ? <Library d={d} coin="BTC" /> : <div className="skel" style={{ height: 300, marginTop: 28 }} />}</>;
+}
+
+/** A live chart that names and explains everything on it, for people learning to read charts. */
+function ChartView({ parts }: { parts: string[] }) {
+  const billing = useBilling();
+  const trial = billing?.trial_days ?? 0;
   const coin = (parts[0] || "BTC").toUpperCase().replace(/USDT$/, "");
   const tf = TFS.some(([k]) => k === parts[1]) ? parts[1] : "1h";
   const [d, setD] = useState<Data | null>(null);
   const [err, setErr] = useState<"" | "locked" | string>("");
-  const [layers, setLayers] = useState<Record<Layer, boolean>>({ patterns: true, levels: true, zones: true, gaps: true, liquidity: true, averages: true, rsi: true });
+  const [layers, setLayers] = useState<Record<Layer, boolean>>(() => startLayers(parts[2]));
+  useEffect(() => { if (parts[2]) setLayers(startLayers(parts[2])); }, [parts[2]]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [upsell, setUpsell] = useState(false);
@@ -65,14 +120,7 @@ export default function Learn({ parts }: { parts: string[] }) {
   const selPat = sel?.startsWith("p:") ? d?.patterns.find((p) => `p:${p.t}` === sel) : undefined;
 
   return (
-    <div className="page learn">
-      <div className="pagehead">
-        <div>
-          <h1>Chart school</h1>
-          <p>A live chart that names everything on it: candle patterns, support and resistance, demand and supply, gaps and where liquidity waits. Tap anything to learn what it means.</p>
-        </div>
-      </div>
-
+    <>
       <div className="toolbar learnbar">
         <div className="seg">
           {COINS.map((c) => <button key={c} className={c === coin ? "on" : ""} onClick={() => go(c, tf)}>{c}</button>)}
@@ -98,7 +146,7 @@ export default function Learn({ parts }: { parts: string[] }) {
       {limited && (upsell ? (
         <div style={{ maxWidth: 640, margin: "0 0 16px" }}><Paywall feature="learn" title="Demand & supply, gaps, liquidity finder, EMA, SMA and RSI" compact /></div>
       ) : (
-        <p className="small muted learnfree">Free: candle patterns and support / resistance on BTC and ETH. <button className="linkish" onClick={() => setUpsell(true)}>Unlock demand & supply, gaps, the liquidity finder, EMA, SMA, RSI and every coin</button> with the 3-day free trial or Lite.</p>
+        <p className="small muted learnfree">{<>Free: candle patterns and support / resistance on BTC and ETH. <button className="linkish" onClick={() => setUpsell(true)}>Unlock the rest and every coin</button> with {trial > 0 ? `the ${trialAdj(trial)} free trial or Lite` : "Lite"}.</>}</p>
       ))}
 
       {err === "locked" ? (
@@ -149,7 +197,7 @@ export default function Learn({ parts }: { parts: string[] }) {
               <section className="card learnlocked">
                 <h2 className="learnh"><Lock /> Liquidity finder</h2>
                 <p className="small muted">See where stop orders and liquidations probably wait, above and below the price, as a live heatmap. Plus demand & supply zones, gaps, EMA, SMA and RSI with live explanations.</p>
-                <button className="btn-white small" onClick={() => { setUpsell(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Try it free for 3 days</button>
+                <button className="btn-white small" onClick={() => { setUpsell(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{trial > 0 ? `Try it free for ${trialLength(trial)}` : "See plans"}</button>
               </section>
             )}
             {d && d.liquidity.top.length > 0 && (
@@ -169,10 +217,7 @@ export default function Learn({ parts }: { parts: string[] }) {
         </div>
       )}
 
-      {d && <Library d={d} coin={coin} />}
-      <Concepts />
-      <p className="small muted disclaimer">For learning. A pattern or level is a hint, never a sure thing: check the record of each pattern before trusting it. Not financial advice.</p>
-    </div>
+    </>
   );
 }
 
@@ -231,6 +276,7 @@ function recordText(r: Rec | undefined, side: string, coin: string, tf: string):
   const few = r.cases < 10 ? " Too few cases to judge." : "";
   return `${seen} on ${coin} ${tf}: 5 candles later the price was ${word} ${times(r.right)} (${Math.round((r.right / r.cases) * 100)}%).${few}`;
 }
+
 
 function PatternCard({ p, d, highlight = false }: { p: Pat; d: Data; highlight?: boolean }) {
   const info = d.info.patterns[p.key];
@@ -419,7 +465,7 @@ function LearnChart({ d, layers, sel, onPick }: { d: Data; layers: Record<Layer,
     }
     // markers: newest patterns named, older ones as small marks
     const pats = layers.patterns ? d.patterns.slice(-30) : [];
-    const named = new Set(pats.slice(-4).map((p) => p.t));
+    const named = new Set(pats.filter((p) => p.side !== "neutral").slice(-2).map((p) => p.t));
     const marks: SeriesMarker<Time>[] = pats.map((p) => ({
       time: (p.t / 1000) as Time,
       position: p.side === "bear" ? "aboveBar" : p.side === "bull" ? "belowBar" : "aboveBar",
@@ -497,11 +543,12 @@ function Mini({ k }: { k: string }) {
 }
 
 function Library({ d, coin }: { d: Data; coin: string }) {
+
   const keys = useMemo(() => Object.keys(d.info.patterns), [d.info.patterns]);
   return (
     <section className="learnlib">
-      <h2 className="sectionh">Candle pattern library</h2>
-      <p className="muted small" style={{ marginTop: -6 }}>Every pattern the chart looks for, with how it really did on {coin} {d.tf} candles before. Many are close to a coin flip on their own: they work best at a support, resistance or zone.</p>
+      <h2 className="sectionh">{"Candle patterns"}</h2>
+      <p className="muted small" style={{ marginTop: -6 }}>{`Every pattern the chart looks for, with how it really did on ${coin} ${d.tf} candles before. Many are close to a coin flip on their own.`}</p>
       <div className="libgrid">
         {keys.map((k) => {
           const p = d.info.patterns[k];
@@ -510,7 +557,7 @@ function Library({ d, coin }: { d: Data; coin: string }) {
             <article key={k} className="card libcard">
               <div className="row" style={{ gap: 12 }}>
                 <Mini k={k} />
-                <div><b>{p.name}</b><div className={`small ${p.side === "bull" ? "up" : p.side === "bear" ? "down" : "muted"}`}>{p.side === "bull" ? "Up hint" : p.side === "bear" ? "Down hint" : "Pause"}</div></div>
+                <div><b>{p.name}</b><div className={`small ${p.side === "bull" ? "up" : p.side === "bear" ? "down" : "muted"}`}>{p.side === "bull" ? ("Up hint") : p.side === "bear" ? ("Down hint") : ("Pause")}</div></div>
               </div>
               <p className="small">{p.meaning}</p>
               <p className="small muted librec">{recordText(r, p.side, coin, d.tf)}</p>
@@ -538,10 +585,12 @@ const CONCEPTS: [string, string, string][] = [
   ["Divergence", "tagi", "When price makes a new high but RSI makes a lower high (or a new low with a higher RSI low), the move is losing strength. A warning sign, not a signal on its own."],
 ];
 
+
 function Concepts() {
+
   return (
     <section className="learnlib">
-      <h2 className="sectionh">The words on the chart</h2>
+      <h2 className="sectionh">{"The words on the chart"}</h2>
       <div className="libgrid">
         {CONCEPTS.map(([name, cls, text]) => (
           <article key={name} className="card libcard"><span className={cls} style={{ alignSelf: "flex-start" }}>{name}</span><p className="small">{text}</p></article>

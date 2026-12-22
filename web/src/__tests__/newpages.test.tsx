@@ -41,7 +41,7 @@ afterEach(() => {
 describe("Alerts page", () => {
   it("adds one free alert on BTC, then asks to upgrade for a second", () => {
     render(<Alerts />);
-    expect(screen.getByText(/nothing checks your alerts yet/)).toBeTruthy();
+    expect(screen.getByText(/nothing checks your alerts/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Price (USDT)"), { target: { value: "150000" } });
     fireEvent.click(screen.getByRole("button", { name: "Add alert" }));
     expect(screen.getByText("BTC goes above 150,000.00")).toBeTruthy();

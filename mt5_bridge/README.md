@@ -46,7 +46,7 @@ The bridge can stream to several FlowRadar servers at once, for example your web
 1. On Render, open your service > **Environment** and add `MT5_BRIDGE_TOKEN` with the **same value** as
    `MT5_BRIDGE_TOKEN` in `flowradar\.env` on your PC. Save (Render restarts the site).
 2. In `mt5_bridge\.env` set
-   `SERVER_URL=wss://flowradar-sqiv.onrender.com/ingest/mt5,ws://127.0.0.1:8080/ingest/mt5`
+   `SERVER_URL=wss://flowradar.dpdns.org/ingest/mt5,ws://127.0.0.1:8080/ingest/mt5`
 3. Restart the bridge. It prints one `Connected to FlowRadar at ...` line per server.
 
 Only one server may send orders (`MT5_TRADE_FROM`, default 1 = the first in the list), so a trade is never doubled.
