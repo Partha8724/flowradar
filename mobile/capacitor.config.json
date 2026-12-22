@@ -3,7 +3,7 @@
   "appName": "FlowRadar",
   "webDir": "www",
   "server": {
-    "url": "https://flowradar-sqiv.onrender.com",
+    "url": "https://flowradar.dpdns.org",
     "androidScheme": "https",
     "errorPath": "offline.html"
   },
