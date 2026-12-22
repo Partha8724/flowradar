@@ -5,6 +5,7 @@ import type { FocusModel } from "../focusModel";
 import type { Market } from "../types";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
+import Replay from "./Replay";
 
 const INTERVALS: [string, number][] = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600], ["4h", 14400], ["1d", 86400]];
 
@@ -17,10 +18,11 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
   const [legend, setLegend] = useState<Candle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<string>("binance");
+  const [replay, setReplay] = useState(false);
 
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || replay) return;
     const secs = INTERVALS.find(([k]) => k === interval)![1];
     const chart: IChartApi = createChart(el, {
       autoSize: true,
@@ -124,7 +126,21 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
       window.clearInterval(live);
       chart.remove();
     };
-  }, [market, symbol, interval, model]);
+  }, [market, symbol, interval, model, replay]);
+
+  if (replay) {
+    return (
+      <section className="card candlecard">
+        <div className="row between">
+          <div>
+            <h3 style={{ marginBottom: 2 }}>Bar replay</h3>
+            <div className="muted small">Play past candles one at a time and practise trading without seeing what comes next.</div>
+          </div>
+        </div>
+        <Replay market={market} symbol={symbol} interval={interval} onExit={() => setReplay(false)} />
+      </section>
+    );
+  }
 
   const sold = legend ? legend.v - legend.b : 0;
   const buyPct = legend && legend.v ? (legend.b / legend.v) * 100 : 50;
@@ -137,10 +153,13 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
             ? `History from ${{ okx: "OKX", gate: "Gate.io", coinbase: "Coinbase (USD)" }[source]} (Binance is not reachable from this server right now): grey bars = volume, bought/sold split not available`
             : `Volume bars: green = bought, red = sold${source === "live" ? ", built live since the server started" : ""}`}</div>
         </div>
-        <div className="seg small">
-          {INTERVALS.map(([k]) => (
-            <button key={k} className={interval === k ? "on" : ""} onClick={() => setIntervalKey(k)}>{k}</button>
-          ))}
+        <div className="row gap">
+          <div className="seg small">
+            {INTERVALS.map(([k]) => (
+              <button key={k} className={interval === k ? "on" : ""} onClick={() => setIntervalKey(k)}>{k}</button>
+            ))}
+          </div>
+          <button className="small replaybtn" onClick={() => setReplay(true)} title="Bar replay: play past candles one by one and practise">⏪ Replay</button>
         </div>
       </div>
       <div className="clegend small">

@@ -95,12 +95,17 @@ class KlineCache:
         self.ttl = ttl
         self._c: dict[tuple, tuple[float, list]] = {}
 
-    async def get(self, market: str, sym: str, interval: str, limit: int) -> list[list]:
-        key = (market, sym, interval, limit)
+    async def get(self, market: str, sym: str, interval: str, limit: int, end: int = 0) -> list[list]:
+        """The newest `limit` candles, or with `end` (unix seconds) the `limit` candles up to that time (bar replay)."""
+        key = (market, sym, interval, limit, end)
         hit = self._c.get(key)
-        if hit and time.time() - hit[0] < self.ttl:
+        # past candles don't change: a replay's pages are kept a minute
+        if hit and time.time() - hit[0] < (60.0 if end else self.ttl):
             return hit[1]
-        ks = await self.rest[market].get(KLINE_PATH[market], {"symbol": sym, "interval": interval, "limit": limit}, retries=2)
+        params: dict = {"symbol": sym, "interval": interval, "limit": limit}
+        if end:
+            params["endTime"] = end * 1000
+        ks = await self.rest[market].get(KLINE_PATH[market], params, retries=2)
         out = []
         for k in ks:
             p = parse_kline(k)

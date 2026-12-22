@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22: bar replay
+
+- **Bar replay** on the coin page's Candles chart and on every Charts pane (`⏪ Replay`, `web/src/components/Replay.tsx`,
+  `web/src/replay.ts`), like TradingView's: click a candle, pick a date and time, or take a random start; then play the
+  candles after it one at a time (play, pause, next candle, 0.5x to 10x) without seeing what comes next. Timeframe can be
+  changed mid-replay (stays at the same moment). Only finished candles are played; it stops at the newest one.
+- **Practice trading** during a replay: buy, sell and close with a pretend $10,000 account, filled at the close of the
+  last candle shown, 0.05% fee each way, up to 10x the account. Shows the open position's profit or loss, the account,
+  closed trades, win rate and net result, with buy/sell arrows on the candles. Nothing reaches an exchange.
+  Keys: space plays or pauses, right arrow shows the next candle, B buys, S sells, C closes.
+- **`GET /api/klines/...&end=<unix seconds>`**: the candles up to a past time (Binance `endTime`), so a replay can start
+  far back. Backup sources only have recent candles; for an older `end` the server says so (502).
+
 ## 2026-12-22: test your own strategy
 
 - **Test your own strategy** (`#/strategies/test`, `POST /api/strats/test`, `backend/flowradar/strat_test.py`): a visitor picks a

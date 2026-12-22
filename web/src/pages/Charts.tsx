@@ -3,6 +3,7 @@ import { ColorType, createChart, type IChartApi, type ISeriesApi, type UTCTimest
 import { apiGet, ApiError } from "../api";
 import { normSymbol } from "../alertRules";
 import { TrialOrPro, useAccess, useBilling } from "../components/Billing";
+import Replay from "../components/Replay";
 import { price } from "../format";
 import type { Market } from "../types";
 import { tok, tokA } from "../theme";
@@ -97,6 +98,7 @@ export default function Charts() {
 
 function ChartPane({ pane, onChange, allowed, tall }: { pane: Pane; onChange: (p: Partial<Pane>) => void; allowed: (sym: string) => boolean; tall: boolean }) {
   const [text, setText] = useState(pane.coin);
+  const [replay, setReplay] = useState(false);
   useEffect(() => setText(pane.coin), [pane.coin]);
   const sym = normSymbol(pane.coin);
   const ok = !!sym && allowed(sym);
@@ -113,13 +115,17 @@ function ChartPane({ pane, onChange, allowed, tall }: { pane: Pane; onChange: (p
           <option value="futures">Futures</option>
           <option value="spot">Spot</option>
         </select>
-        <div className="seg small">
-          {INTERVALS.map((k) => <button key={k} className={pane.interval === k ? "on" : ""} onClick={() => onChange({ interval: k })}>{k}</button>)}
-        </div>
+        {!replay && (
+          <div className="seg small">
+            {INTERVALS.map((k) => <button key={k} className={pane.interval === k ? "on" : ""} onClick={() => onChange({ interval: k })}>{k}</button>)}
+          </div>
+        )}
         {sym && <a className="small" href={`#/coin/${pane.market}/${sym}`}>Open</a>}
+        {ok && !replay && <button className="small replaybtn" onClick={() => setReplay(true)} title="Bar replay: play past candles one by one and practise">⏪ Replay</button>}
       </div>
       {!sym ? <p className="muted pad">Type a coin, for example BTC.</p>
         : !ok ? <div className="panelock"><p className="muted">{sym.replace(/USDT$/, "")} charts are in Lite and Pro.</p><TrialOrPro small /></div>
+        : replay ? <Replay market={pane.market} symbol={sym} interval={pane.interval} onExit={() => setReplay(false)} compact={!tall} />
         : <MiniChart market={pane.market} symbol={sym} interval={pane.interval} tall={tall} />}
     </section>
   );

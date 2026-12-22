@@ -1951,3 +1951,25 @@ table.grid.mini td, table.grid.mini th { padding-top: 7px; padding-bottom: 7px; 
 .sttried button { width: 100%; display: flex; justify-content: space-between; gap: 16px; text-align: left; white-space: normal; padding: 12px 14px; font-weight: 500; line-height: 1.45; }
 .sttried .num { flex: none; text-align: right; } .sttried .num small, .sttried .num b { display: block; }
 .sthow { margin-top: 18px; padding: 16px 20px; } .sthow summary { cursor: pointer; font-weight: 600; } .sthow li { margin: 8px 0; line-height: 1.5; }
+
+/* ---------- Bar replay (components/Replay.tsx) ---------- */
+.replay { outline: none; }
+.replaybar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; }
+.replaybar select { width: auto; }
+.replaytag { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: 999px; padding: 3px 9px; }
+.replaypick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 8px; color: var(--text-2); }
+.replaypick input { width: auto; }
+.replaychart { width: 100%; }
+.replaytrade { display: grid; gap: 8px; margin-top: 10px; }
+.replaytrade .wrap { flex-wrap: wrap; }
+.replayamt { width: 96px; }
+button.replaybuy { background: var(--up-soft); color: var(--up); border-color: transparent; min-width: 72px; }
+button.replaysell { background: var(--down-soft); color: var(--down); border-color: transparent; min-width: 72px; }
+button.replaybuy:hover:not(:disabled) { background: color-mix(in srgb, var(--up) 22%, transparent); }
+button.replaysell:hover:not(:disabled) { background: color-mix(in srgb, var(--down) 22%, transparent); }
+.replaystats { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--text-2); }
+.replaystats b { color: var(--text); }
+.replaystats b.up { color: var(--up); }
+.replaystats b.down { color: var(--down); }
+.replayhelp { margin: 2px 0 0; }
+.replay.compact .replaytrade { margin-top: 6px; }
