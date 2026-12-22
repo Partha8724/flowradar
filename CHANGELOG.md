@@ -13,6 +13,15 @@
 - **`GET /api/klines/...&end=<unix seconds>`**: the candles up to a past time (Binance `endTime`), so a replay can start
   far back. Backup sources only have recent candles; for an older `end` the server says so (502).
 
+## 2026-12-22: Truth Check
+
+- **Truth Check** (`#/truth`, `POST /api/truth`, `backend/flowradar/truth.py`): paste a trading tip from a chat. It reads the coin,
+  side, entry, targets, stop and leverage (the visitor can correct them) and shows: what really happened to an old tip, the
+  **luck score** (how often random trades with the same target and stop won in the newest 2,000 candles), how often it won in
+  moments like now, the move that loses everything at that leverage, and big buyers and sellers in the last hour. A share picture is
+  drawn in the browser. It judges numbers, never a person or channel, and the pasted text is not saved. Free: 3 checks a day;
+  unlimited with the trial, Lite and Pro.
+
 ## 2026-12-22: test your own strategy
 
 - **Test your own strategy** (`#/strategies/test`, `POST /api/strats/test`, `backend/flowradar/strat_test.py`): a visitor picks a

@@ -1973,3 +1973,23 @@ button.replaysell:hover:not(:disabled) { background: color-mix(in srgb, var(--do
 .replaystats b.down { color: var(--down); }
 .replayhelp { margin: 2px 0 0; }
 .replay.compact .replaytrade { margin-top: 6px; }
+
+/* ---------- Truth Check ---------- */
+.truth { max-width: 980px; }
+.tcform { display: grid; gap: 16px; padding: clamp(16px, 2.6vw, 26px); margin-bottom: 14px; }
+.tcform textarea { width: 100%; font: inherit; font-size: 17px; line-height: 1.5; padding: 14px 16px; border-radius: 14px; resize: vertical; min-height: 140px; }
+.tcwhen { display: flex; align-items: center; gap: 10px; } .tcwhen input { font-size: 16px; padding: 8px 12px; }
+.tcgo { width: auto; min-width: 180px; min-height: 48px; font-size: 16px; }
+.tcneed input, .tcneed .seg { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); } .tcneed > span:first-child { color: var(--warn); }
+.tcout { scroll-margin-top: 70px; }
+.tchead { padding: clamp(18px, 3vw, 28px); margin-bottom: 14px; }
+.tchead > small { color: var(--text-2); font-size: 14px; } .tchead h2 { margin: 8px 0; font-size: clamp(22px, 3.4vw, 32px); line-height: 1.22; letter-spacing: -0.02em; } .tchead p { margin: 6px 0 0; line-height: 1.55; }
+.tcscale { margin-top: 18px; display: grid; gap: 8px; } .tcscale > div:first-child { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; }
+.tcbar, .tcwh { display: flex; gap: 3px; height: 14px; } .tcbar i, .tcwh i { flex: 0 1 0; min-width: 4px; border-radius: 4px; }
+.tcbar i:first-child, .tcwh i:last-child { background: var(--down); } .tcbar i:last-child, .tcwh i:first-child { background: var(--up); }
+.tcwh { height: 10px; margin: 10px 0; }
+.tcform .stgrid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.tcgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; }
+.tcgrid .card { padding: 20px; } .tcgrid h3 { margin: 0 0 8px; } .tcgrid p { margin: 6px 0 0; line-height: 1.5; }
+.tcnum { font-size: 46px; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+@media (min-width: 761px) and (max-width: 1340px) { .topbar nav a { padding: 0 6px; font-size: 12.5px; } .topbar .right .bell .small, .topbar .right .linkbtn { font-size: 12.5px; } }

@@ -34,6 +34,7 @@ from .hltraders import HLClient, HLError, TraderDesk, valid_addr
 from .accounts import AccountStore
 from .users import UserError, Users
 from .tgalerts import TelegramAlerts
+from . import truth
 from .visits import Visits
 from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
@@ -121,7 +122,7 @@ FREE_PREVIEW_WHALES = 5
 # Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
 RATE_PER_MIN = 300
 STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
-          "/api/login": 20, "/api/clientlog": 30, "/api/telegram/test": 5, "/api/strats/test": 40, "/api/telegram/link": 20, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
+          "/api/login": 20, "/api/clientlog": 30, "/api/telegram/test": 5, "/api/strats/test": 40, "/api/truth": 20, "/api/telegram/link": 20, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
 _hits: dict[str, list[float]] = {}
 
 
@@ -1724,6 +1725,105 @@ class FlowRadar:
             return web.json_response({"error": "Spot market is off on this server."}, status=503)
         return web.json_response(self.signals.movers(), dumps=dumps)
 
+    TRUTH_FREE = 3  # checks a day without a plan
+
+    async def truth_api(self, request: web.Request) -> web.Response:
+        """Truth Check: {"text": pasted tip} reads it; {"tip": {...}, "posted": ms?} checks it. The text is not stored."""
+        b = await _json(request)
+        full = self._access(request).has("data")
+        user = await self._user(request)
+        who = user["id"] if user else hashlib.sha256(f"{client_ip(request)}|{request.headers.get('User-Agent', '')}".encode()).hexdigest()[:16]
+        day = int(time.time() // 86400)
+        used = self.__dict__.setdefault("_truth_used", {})
+        for k in [k for k in used if k[0] != day]:
+            del used[k]
+        left = None if full else max(0, self.TRUTH_FREE - used.get((day, who), 0))
+        if "tip" not in b:
+            bases = [c["base"] for c in self.btc.coin_list()] if self.btc else []
+            tip = truth.parse_tip(str(b.get("text") or ""), bases)
+            return web.json_response({"tip": tip, "missing": truth.missing(tip), "left": left}, dumps=dumps)
+        if left == 0:
+            return web.json_response({"error": f"You used your {self.TRUTH_FREE} free checks for today. New ones come tomorrow, or get unlimited checks.",
+                                      "locked": True, "feature": "data"}, status=402)
+        now = now_ms()
+        try:
+            tip = truth.clean_tip(b["tip"] if isinstance(b["tip"], dict) else {})
+            need = truth.missing(tip)
+            if need:
+                return web.json_response({"tip": tip, "missing": need, "left": left}, dumps=dumps)
+            posted = int(b.get("posted") or 0)
+            if posted and not now - 366 * 86_400_000 < posted < now - 60_000:
+                raise ValueError("The posting time must be in the past, and not older than one year.")
+        except (ValueError, TypeError) as e:
+            return web.json_response({"error": str(e) if isinstance(e, ValueError) else "Check the numbers."}, status=400)
+        sym = tip["symbol"]
+        if self.btc and not self.btc.valid(sym):
+            return web.json_response({"error": f"{sym.removesuffix('USDT')} was not found. Truth Check works for crypto coins on Binance, not yet for forex or gold."}, status=404)
+        slots = self.__dict__.setdefault("_truth_slots", asyncio.Semaphore(2))
+        try:
+            async with slots:
+                out = await self._truth(tip, posted, now)
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        except Exception as e:
+            log.warning("truth check %s: %s", sym, e)
+            return web.json_response({"error": "The price history is not reachable right now. Try again in a minute."}, status=503)
+        if left is not None:
+            used[(day, who)] = used.get((day, who), 0) + 1
+            left -= 1
+        if full or sym in self.payments.free_coins:
+            seen = [w for w in self.whales if w.get("symbol") == sym and now - int(w.get("time") or 0) <= 3_600_000]
+            out["whales"] = {"buy": round(sum(float(w["usd"]) for w in seen if w["side"] == "BUY")), "sell": round(sum(float(w["usd"]) for w in seen if w["side"] == "SELL")),
+                             "trades": len(seen), "minutes": min(60, max(1, int((now / 1000 - self.started) / 60)))}
+        return web.json_response({**out, "missing": [], "left": left}, dumps=dumps)
+
+    async def _truth_rows(self, sym: str, tf: str) -> list[list[float]]:
+        """The newest 2,000 closed candles, kept for half an hour (at most 10 coins and sizes)."""
+        cache = self.__dict__.setdefault("_truth_cache", {})
+        hit = cache.get((sym, tf))
+        if hit and time.time() - hit[0] < 1800:
+            return hit[1]
+        rows = await self.feed.klines(sym, tf, start_ms=now_ms() - 2000 * STEP_MS[tf])
+        rows = [r[:5] for r in rows if r[0] + STEP_MS[tf] <= now_ms()][-2000:]
+        cache.pop((sym, tf), None)
+        cache[(sym, tf)] = (time.time(), rows)
+        while len(cache) > 10:
+            cache.pop(next(iter(cache)))
+        return rows
+
+    async def _truth(self, tip: dict, posted: int, now: int) -> dict:
+        sym, up = tip["symbol"], tip["side"] == "long"
+        after: list[list[float]] = []
+        ptf = ""
+        if posted:
+            age = (now - posted) / 86_400_000
+            ptf = "1m" if age <= 1.3 else "5m" if age <= 7 else "15m" if age <= 25 else "1h" if age <= 100 else "4h"
+            after = [r[:5] for r in await self.feed.klines(sym, ptf, start_ms=posted) if r[0] >= posted and r[0] + STEP_MS[ptf] <= now]
+            if not after:
+                raise ValueError("This tip is too new to judge as an old tip. Leave the time empty.")
+        hours = await self._truth_rows(sym, "1h")
+        if len(hours) < 300:
+            raise ValueError("This coin is too new: there is not enough price history to check it.")
+        price = self._alert_price(sym)["price"] or hours[-1][4]
+        guessed = tip["entry"] is None
+        if guessed:  # no price in the tip: the price at that moment
+            tip["entry"] = after[0][1] if after else price
+        entry = tip["entry"]
+        truth.fits(tip, entry)
+        tp, sl = abs(tip["targets"][0] / entry - 1), abs(tip["stop"] / entry - 1)
+        tf = truth.pick_tf(truth.median_range(hours), tp, sl)
+        rows = hours if tf == "1h" else await self._truth_rows(sym, tf)
+        if len(rows) < 300:
+            rows, tf = hours, "1h"
+        lk = await asyncio.to_thread(truth.luck, rows, up, tp, sl)
+        if posted:
+            lk["similar"] = None  # "moments like now" says nothing about an old tip
+        liq = truth.liquidation(entry, up, tip["leverage"])
+        first = liq is not None and (liq >= tip["stop"] if up else liq <= tip["stop"])
+        return {"tip": tip, "guessed": guessed, "price": price, "tp": round(tp, 5), "sl": round(sl, 5), "luck": {**lk, "tf": tf},
+                "leverage": None if liq is None else {"price": liq, "away": round(abs(liq / entry - 1), 5), "before_stop": first},
+                "past": {**truth.past(after, tip, liq), "tf": ptf} if posted else None, "whales": None, "headline": truth.headline(tip, lk, first)}
+
     async def practice_api(self, request: web.Request) -> web.Response:
         """One round of "up or down next?": a random spot in a coin's real price history. Free coins without a plan."""
         from .learn import practice_round
@@ -2449,6 +2549,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/signals/test-rules", fr.signals_test_rules_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
     app.router.add_get("/api/learn/{symbol}", fr.learn_api)
+    app.router.add_post("/api/truth", fr.truth_api)
     app.router.add_get("/api/practice", fr.practice_api)
     app.router.add_get("/api/strats", fr.btc_api)
     app.router.add_get("/api/strats/board", fr.strats_board_api)
