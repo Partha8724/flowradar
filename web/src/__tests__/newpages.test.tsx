@@ -16,7 +16,7 @@ vi.mock("lightweight-charts", () => {
   const update = (b: { time: number }) => { if (b.time < last) throw new Error("Cannot update oldest data"); last = b.time; updates.push(b.time); };
   const setData = (rows: { time: number }[]) => { last = rows.length ? rows[rows.length - 1].time : 0; };
   const series = { setData, update, applyOptions: vi.fn() };
-  const chart = { addCandlestickSeries: () => series, addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
+  const chart = { addCandlestickSeries: () => Object.assign(series, { attachPrimitive: () => undefined }), addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
   return { createChart: () => chart, ColorType: { Solid: "solid" } };
 });
 
@@ -92,6 +92,7 @@ describe("Charts page", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let call = 0;
     mockFetch(() => [200, { candles: (call++ === 0 ? [100, 200, 300] : [200, 300, 400]).map((t) => [t, 1, 2, 0.5, 1.5, 10, 5]) }]);
+    localStorage.setItem("fr.chartZones", "off"); // only the candle requests are counted here
     localStorage.setItem("fr.charts.v1", JSON.stringify({ n: 1, panes: [{ coin: "BTC", market: "futures", interval: "15m" }] }));
     render(<Charts />);
     await waitFor(() => expect(call).toBe(1));

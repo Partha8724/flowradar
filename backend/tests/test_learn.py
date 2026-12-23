@@ -142,3 +142,25 @@ class _Fixed:
 
     def randrange(self, *_):
         return self.i
+
+
+def test_order_block_is_the_last_opposite_candle_before_the_break():
+    from flowradar.learn import nearest, order_blocks
+    # quiet market at 100, one red candle, then a strong rise above everything before it
+    rows = [(100, 101, 99, 100.2 if i % 2 else 99.8) for i in range(30)] + [(100, 100.5, 98.5, 99), (99, 104, 99, 103.8), (103.8, 107, 103.5, 106.5)]
+    rows += [(106, 107, 105, 106.2)] * 5
+    o, h, l, c = ([r[k] for r in rows] for k in range(4))
+    a = [2.0] * len(rows)
+    b = [s for s in order_blocks(o, h, l, c, a) if s.kind == "BOB"]
+    assert len(b) == 1 and b[0].at == 30 and (b[0].lo, b[0].hi) == (98.5, 100.5) and b[0].dead == len(rows)
+    rows.append((106, 106, 97, 98))  # a close below the block ends it
+    o, h, l, c = ([r[k] for r in rows] for k in range(4))
+    b = [s for s in order_blocks(o, h, l, c, [2.0] * len(rows)) if s.kind == "BOB"]
+    assert b[0].dead == len(rows) - 1
+    # upside down: the same rule for selling
+    r2 = [(200 - x[0], 200 - x[2], 200 - x[1], 200 - x[3]) for x in rows[:-1]]
+    o, h, l, c = ([r[k] for r in r2] for k in range(4))
+    s = [x for x in order_blocks(o, h, l, c, [2.0] * len(r2)) if x.kind == "SOB"]
+    assert len(s) == 1 and s[0].at == 30 and (s[0].lo, s[0].hi) == (99.5, 101.5)
+    z = [{"lo": p, "hi": p + 1} for p in (90, 95, 97, 101, 105, 120)]
+    assert [x["lo"] for x in nearest(z, 100, 2)] == [101, 105, 97, 95]

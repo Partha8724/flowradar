@@ -35,6 +35,7 @@ const ROW_ICONS: Record<string, JSX.Element> = {
   strategies: svg(<path d="m3 17 6-6 4 4 8-8M15 7h6v6" />),
   charts: svg(<><rect x="3.5" y="4" width="7.5" height="7" rx="1.5" /><rect x="13" y="4" width="7.5" height="7" rx="1.5" /><rect x="3.5" y="13" width="7.5" height="7" rx="1.5" /><rect x="13" y="13" width="7.5" height="7" rx="1.5" /></>),
   liquidations: svg(<><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11Z" /><path d="M9.5 15.5h5" /></>),
+  zones: svg(<><rect x="4" y="5" width="16" height="4.5" rx="1" /><rect x="4" y="14.5" width="16" height="4.5" rx="1" /><path d="m4 12.5 5-1.5 4 2 7-2.5" /></>),
   truth: svg(<><circle cx="11" cy="11" r="7" /><path d="m16.2 16.2 4.3 4.3M8 11.2l2.2 2.2L14.2 9" /></>),
   alerts: svg(<><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></>),
   trade: svg(<path d="M7 7h12l-3-3M17 17H5l3 3" />),
@@ -49,7 +50,7 @@ const ROW_ICONS: Record<string, JSX.Element> = {
 interface Row { key: string; href: string; label: string; note?: string }
 
 /** The pages that live under "More": the tab lights up while you are on one of them. */
-export const MORE_ROUTES = ["truth", "whales", "charts", "liquidations", "alerts", "metals", "forex", "bot", "strategies", "account", "pricing", "help", "support", "app", "terms", "privacy", "refunds", "me", "signin", "signup", "forgot"];
+export const MORE_ROUTES = ["zones", "truth", "whales", "charts", "liquidations", "alerts", "metals", "forex", "bot", "strategies", "account", "pricing", "help", "support", "app", "terms", "privacy", "refunds", "me", "signin", "signup", "forgot"];
 
 /** Which tab is lit for a route (the first part of the hash, e.g. "whales"). Coin pages light none. */
 export function tabFor(route: string): Tab | null {
@@ -117,6 +118,7 @@ function MoreSheet({ onClose, route, accounts, user, pricing }: { onClose: () =>
 
   const groups: [string, Row[]][] = [
     ["Markets", [
+      { key: "zones", href: "#/zones", label: "Live Zones", note: "Live buys and sells in every zone and order block" },
       { key: "truth", href: "#/truth", label: "Truth Check", note: "Paste a trading tip, see if it is a trick" },
       { key: "whales", href: "#/whales", label: "Whales & big orders", note: "Big trades and big orders, live" },
       { key: "forex", href: "#/forex", label: "Forex & gold", note: "Gold, silver and currency pairs" },

@@ -33,11 +33,12 @@ class Bucket:
     open: float = 0.0  # first / highest / lowest trade price in this second
     high: float = 0.0
     low: float = 0.0
+    buys: int = 0  # how many of the trades were buys; -1 = not known (minutes filled in from Binance candles)
 
 
 _ALL = ("sec", "buy_q", "sell_q", "buy_b", "sell_b", "trades", "whale_buys", "whale_sells", "whale_buy_q", "whale_sell_q",
-        "close", "cvd", "open", "high", "low")
-_INTS = {"sec", "trades", "whale_buys", "whale_sells"}
+        "close", "cvd", "open", "high", "low", "buys")
+_INTS = {"sec", "trades", "buys", "whale_buys", "whale_sells"}
 
 
 class FrozenBucket(array):
@@ -120,7 +121,7 @@ class SymbolFlow:
         added = 0
         for m in reversed(rows):  # newest first, each pushed to the front so the buckets stay in time order
             b = FrozenBucket(Bucket(sec=int(m["sec"]), buy_q=m["buy_q"], sell_q=m["sell_q"], buy_b=m["buy_b"], sell_b=m["sell_b"],
-                                    trades=int(m["trades"]), close=m["c"], open=m["o"], high=m["h"], low=m["l"]))
+                                    trades=int(m["trades"]), close=m["c"], open=m["o"], high=m["h"], low=m["l"], buys=-1))
             for w in self.windows.values():
                 if b.sec > now - w.seconds:
                     w.buckets.appendleft(b)
@@ -218,6 +219,7 @@ class SymbolFlow:
         tot_updates: list[tuple[str, float]] = [("trades", 1)]
         b.trades += 1
         if is_buy:
+            b.buys += 1
             b.buy_q += usd
             b.buy_b += qty
             self.cvd += usd

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-ROUTES = ["truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001"]
+ROUTES = ["zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001"]
 BASE = "http://127.0.0.1:8090"
 
 

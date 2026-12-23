@@ -1,12 +1,28 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { spread, zoneWords } from "../zoneLayer";
 import { tune } from "../alerts";
 import { zoneSays } from "../components/ZoneLive";
-import { zoneQuery, zonesOf, type ZoneFlow } from "../zones";
+import { picked, zoneQuery, zonesOf, type ZoneFlow } from "../zones";
 
 const d = { support: [44000], resistance: [46000], zones: [{ kind: "DZ", lo: 43000, hi: 43200 }], gaps: [], atr: 400 };
 
 describe("live zones", () => {
+  it("only the kind of zone the trader picked", () => {
+    const all = { ...d, blocks: [{ kind: "BOB", lo: 42000, hi: 42500 }, { kind: "SOB", lo: 47000, hi: 47400 }] };
+    expect(zonesOf(all, 44100, picked("blocks")).map((z) => z.label)).toEqual(["Order block (buy)", "Order block (sell)"]);
+    expect(zonesOf(all, 44100, picked("all"))).toHaveLength(5);
+  });
+  it("labels never cover each other, and buys are not invented", () => {
+    const y = spread([100, 102, 300, 101], 40, 20, 400);
+    const s = [...y].sort((a, b) => a - b);
+    for (let i = 1; i < s.length; i++) expect(s[i] - s[i - 1]).toBeGreaterThanOrEqual(40);
+    expect(Math.min(...spread([395, 396, 397], 40, 20, 400))).toBeGreaterThanOrEqual(20);
+    const f = (buys: number | null) => ({ win: { "5m": { trades: 9, buys, sells: buys === null ? null : 9 - buys, buy: 1000, sell: 500 } } }) as unknown as ZoneFlow;
+    expect(zoneWords(f(6), "5m").buys).toContain("6 buys");
+    expect(zoneWords(f(null), "5m").buys).toContain("bought");
+    expect(zoneWords(undefined, "5m").none).toBe(true);
+  });
   it("nearest first, a thin band around a level, only the layers shown", () => {
     const z = zonesOf(d, 44100, { levels: true, zones: true, gaps: true });
     expect(z.map((x) => x.label)).toEqual(["Support", "Demand zone", "Resistance"]);

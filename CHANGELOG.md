@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22: the big Live Zones chart and order blocks
+
+- **Live Zones** (`#/zones/BTC/15m`): one big chart with the real buys and sells inside each zone written on it, updated every second.
+  Filters for one kind of zone (support and resistance, demand and supply, order blocks, gaps), last minute / 5 minutes / 1 hour, and
+  a headline for the zone the price is in now.
+- **Order blocks** (`learn.order_blocks`): the last candle of the other colour before a strong move that closes beyond the high or low of
+  the 20 candles before it; gone when a candle closes through it. On every chart, in the dictionary, and in a new lesson (paid).
+- **Live zones on every chart**: a menu on the coin page's candles and on each Charts pane (`GET /api/zones/{symbol}?tf=`).
+- Buys and sells are counted separately from the live trades. For minutes filled in from candles after a restart the split is not known, so
+  only the money is shown.
+- Free: support and resistance on BTC and ETH. The rest with the trial, Lite and Pro (the same rule as Chart school).
+
 ## 2026-12-22: live zones, volume, louder alerts
 
 - **Live zones** (`GET /api/zoneflow/{symbol}?z=low-high,...`, `backend/flowradar/zoneflow.py`): for every support, resistance, demand

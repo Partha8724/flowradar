@@ -18,7 +18,7 @@ interface Top { lo: number; hi: number; score: number; where: "above" | "below";
 interface Rec { cases: number; right: number; avg_move: number }
 interface Data {
   symbol: string; tf: string; candles: Row[]; live: Row | null; patterns: Pat[]; record: Record<string, Rec>;
-  support: number[]; resistance: number[]; zones: Zone[]; gaps: Zone[]; atr: number;
+  support: number[]; resistance: number[]; zones: Zone[]; gaps: Zone[]; blocks: Zone[]; atr: number;
   liquidity: { bands: Band[]; top: Top[]; price?: number };
   info: { patterns: Record<string, { name: string; side: string; meaning: string }>; structs: Record<string, { name: string; meaning: string }> };
   limited?: boolean; // no plan: candle patterns and support / resistance only
@@ -29,12 +29,12 @@ interface Ind {
   ema20: (number | null)[]; ema50: (number | null)[]; sma200: (number | null)[]; rsi: (number | null)[];
   now: { rsi: number | null; price: number; ema20: number | null; ema50: number | null; sma200: number | null; ema_cross: Cross | null; big_cross: Cross | null };
 }
-const PAID: Layer[] = ["zones", "gaps", "liquidity", "averages", "rsi"];
+const PAID: Layer[] = ["zones", "blocks", "gaps", "liquidity", "averages", "rsi"];
 
 const TFS: [string, string][] = [["5m", "5 min"], ["15m", "15 min"], ["1h", "1 hour"], ["4h", "4 hours"], ["1d", "1 day"]];
 const COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "SUI"];
-type Layer = "patterns" | "levels" | "volume" | "zones" | "gaps" | "liquidity" | "averages" | "rsi";
-const LAYERS: [Layer, string][] = [["patterns", "Candle patterns"], ["levels", "Support & resistance"], ["volume", "Volume"], ["zones", "Demand & supply"], ["gaps", "Gaps"], ["liquidity", "Liquidity"], ["averages", "EMA & SMA"], ["rsi", "RSI"]];
+type Layer = "patterns" | "levels" | "volume" | "zones" | "blocks" | "gaps" | "liquidity" | "averages" | "rsi";
+const LAYERS: [Layer, string][] = [["patterns", "Candle patterns"], ["levels", "Support & resistance"], ["volume", "Volume"], ["zones", "Demand & supply"], ["blocks", "Order blocks"], ["gaps", "Gaps"], ["liquidity", "Liquidity"], ["averages", "EMA & SMA"], ["rsi", "RSI"]];
 
 const TF_WORD: Record<string, string> = { "5m": "5-minute", "15m": "15-minute", "1h": "1-hour", "4h": "4-hour", "1d": "daily" };
 const price = (p: number) => fmtPrice(p);
@@ -118,7 +118,7 @@ function ChartView({ parts }: { parts: string[] }) {
 
   const last = d ? (d.live ?? d.candles[d.candles.length - 1]) : null;
   const px = last ? last[4] : 0;
-  const zdefs = useMemo(() => (d && px ? zonesOf(d, px, layers) : []), [d?.support.join(), d?.resistance.join(), d?.zones.length, d?.gaps.length, d?.symbol, d?.tf, layers.levels, layers.zones, layers.gaps]); // eslint-disable-line react-hooks/exhaustive-deps
+  const zdefs = useMemo(() => (d && px ? zonesOf(d, px, layers) : []), [d?.support.join(), d?.resistance.join(), d?.zones.length, d?.gaps.length, d?.blocks?.map((b) => b.lo).join(), d?.symbol, d?.tf, layers.levels, layers.zones, layers.gaps, layers.blocks]); // eslint-disable-line react-hooks/exhaustive-deps
   const flow = useZoneFlow(`${coin}USDT`, zdefs);
   const latest = d?.patterns.slice(-6).reverse() ?? [];
   const selPat = sel?.startsWith("p:") ? d?.patterns.find((p) => `p:${p.t}` === sel) : undefined;
@@ -173,6 +173,7 @@ function ChartView({ parts }: { parts: string[] }) {
           </section>
 
           <aside className="learnside">
+            <a className="card stcta" href={`#/zones/${coin}/${tf}`}><span><b>Open the big live chart</b><small className="muted">Buys and sells inside each zone, large and clear.</small></span></a>
             <ZoneLive d={flow.d} zones={flow.zones} />
             {selPat && d && <PatternCard p={selPat} d={d} highlight />}
             <section className="card">
@@ -396,6 +397,7 @@ function LearnChart({ d, layers, sel, onPick, flow }: { d: Data; layers: Record<
       label(text, Math.max(6, Math.min(x1 + 6, plotW - g.measureText(text).width - 16)), y1 + 13, edge);
     };
     if (layers.zones) for (const z of d.zones) box2(z, tokA(z.kind === "DZ" ? "up" : "down", 0.1), tokA(z.kind === "DZ" ? "up" : "down", 0.7), (z.kind === "DZ" ? "Demand zone" : "Supply zone") + live(`z${z.lo}`), sel === `z:${z.t}`);
+    if (layers.blocks) for (const z of d.blocks ?? []) box2(z, tokA(z.kind === "BOB" ? "up" : "down", 0.16), tokA(z.kind === "BOB" ? "up" : "down", 0.95), (z.kind === "BOB" ? "Order block (buy)" : "Order block (sell)") + live(`b${z.lo}`), false);
     if (layers.gaps) for (const z of d.gaps) box2(z, tokA("warn", 0.1), tokA("warn", 0.75), (z.kind === "BFVG" ? "Gap (up move)" : "Gap (down move)") + live(`g${z.lo}`), sel === `g:${z.t}`);
     g.restore();
   };
@@ -595,6 +597,7 @@ const CONCEPTS: [string, string, string][] = [
   ["Resistance", "tagr", "A price where sellers stepped in before and the coin turned down. A clean close above it often starts a new move up."],
   ["Demand zone", "tags", "A quiet area just before a strong move up. Big buyers may have left orders there that were not filled yet, so the price often reacts when it comes back."],
   ["Supply zone", "tagr", "A quiet area just before a strong move down, where big sellers may still have orders waiting."],
+  ["Order block", "tags", "The last candle of the other colour before a strong move that breaks the old high or low. Big players may have placed orders there, so many traders watch it when the price comes back."],
   ["Fair value gap", "tagg", "A fast move leaves a range of prices where almost nothing traded. Markets often come back to fill these gaps before going on."],
   ["Liquidity", "tagl", "Places where many orders wait: stop losses beyond obvious highs and lows, and the prices where leveraged traders get liquidated. Big players need these orders to fill big trades, so price is often pulled toward them."],
   ["Volume", "tagp", "How much money was traded. A move with high volume has a lot of money behind it. A move with low volume is often weaker."],

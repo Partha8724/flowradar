@@ -5,7 +5,9 @@ import type { FocusModel } from "../focusModel";
 import type { Market } from "../types";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
+import { ZoneLayer } from "../zoneLayer";
 import Replay from "./Replay";
+import ZonePick from "./ZonePick";
 
 const INTERVALS: [string, number][] = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600], ["4h", 14400], ["1d", 86400]];
 
@@ -19,6 +21,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<string>("binance");
   const [replay, setReplay] = useState(false);
+  const [layer] = useState(() => new ZoneLayer());
 
   useEffect(() => {
     const el = box.current;
@@ -37,6 +40,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
     const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({
       upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down"),
     });
+    candles.attachPrimitive(layer as unknown as Parameters<typeof candles.attachPrimitive>[0]);
     const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("down", 0.42), lastValueVisible: false, priceLineVisible: false });
     const bought = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("up", 0.65), lastValueVisible: false, priceLineVisible: false });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.75, bottom: 0 } });
@@ -126,7 +130,7 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
       window.clearInterval(live);
       chart.remove();
     };
-  }, [market, symbol, interval, model, replay]);
+  }, [market, symbol, interval, model, replay, layer]);
 
   if (replay) {
     return (
@@ -148,12 +152,13 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
     <section className="card candlecard">
       <div className="row between">
         <div>
-          <h3 style={{ marginBottom: 2 }}>Candles</h3>
+          <h3 style={{ marginBottom: 2, whiteSpace: "nowrap" }}>Candles</h3>
           <div className="muted small">{source === "okx" || source === "gate" || source === "coinbase"
             ? `History from ${{ okx: "OKX", gate: "Gate.io", coinbase: "Coinbase (USD)" }[source]} (Binance is not reachable from this server right now): grey bars = volume, bought/sold split not available`
             : `Volume bars: green = bought, red = sold${source === "live" ? ", built live since the server started" : ""}`}</div>
         </div>
-        <div className="row gap">
+        <div className="row gap wrap">
+          <ZonePick layer={layer} symbol={symbol} tf={interval} />
           <div className="seg small">
             {INTERVALS.map(([k]) => (
               <button key={k} className={interval === k ? "on" : ""} onClick={() => setIntervalKey(k)}>{k}</button>

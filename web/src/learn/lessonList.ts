@@ -16,6 +16,7 @@ const sideways = path([50, 57, 52, 44, 49, 58, 53, 45, 50, 57, 51, 46]);
 const bounce = path([62, 54, 45, 38, 47, 56, 50, 41, 38, 48, 58, 52, 42, 39, 49, 60]);
 const reject = path([40, 49, 58, 64, 55, 46, 52, 61, 64, 54, 45, 51, 60, 63, 53, 43]);
 const breakout = path([40, 49, 58, 63, 54, 47, 55, 63, 56, 60, 70, 78, 74, 68, 76, 86]);
+const obUp: Bar[] = [...path([46, 50, 47, 51, 48, 52, 49, 48]), [48, 49, 42, 43], [43, 57, 42.5, 56], [56, 68, 55, 67], [67, 73, 65, 71], [71, 72, 63, 64], [64, 65, 54, 55], [55, 56, 46, 47.5], [47.5, 58, 45, 57], [57, 68, 56, 66], [66, 76, 65, 74]];
 const fakeOut = path([44, 52, 47, 58, 54, 60, 57, 66, 69, 60, 52, 45]);
 const fall: Bar[] = path([78, 71, 65, 60, 53, 47]);
 const rise: Bar[] = path([28, 35, 41, 46, 53, 59]);
@@ -130,6 +131,20 @@ export const LESSONS: Lesson[] = [
     ],
     quiz: [
       { q: "What is this zone?", d: { bars: demand.slice(0, 8), zones: [{ lo: 43, hi: 49.5, from: 0, label: "?", kind: "info" }] }, opts: ["Demand", "Supply"], a: 0, why: "The price rose strongly from it." },
+    ],
+  },
+  {
+    id: "blocks", free: false, chart: "blocks",
+    title: "Order blocks",
+    goal: "Find the last candle before a big move",
+    steps: [
+      { t: "An order block is the last red candle before a strong rise that breaks the old high. Big players may have bought there.", d: { bars: obUp.slice(0, 11), zones: [{ lo: 42, hi: 49, from: 7, label: "Order block", kind: "up" }], focus: [7, 8, 9, 10] } },
+      { t: "When the price comes back to the block, many traders watch it. Some buy there, with a stop-loss just below the block.", d: { bars: obUp, zones: [{ lo: 42, hi: 49, from: 7, label: "Order block", kind: "up" }], lines: [{ p: 39.5, label: "Stop-loss", kind: "down" }], focus: [13, 14, 15] } },
+      { t: "Open Live Zones and pick Order blocks. You see the real buys and sells inside the block while the price is there.", d: { bars: obUp, zones: [{ lo: 42, hi: 49, from: 7, label: "Live here", kind: "up" }] } },
+    ],
+    quiz: [
+      { q: "Which candle makes a buy order block?", opts: ["The last red candle before a strong rise", "The tallest green candle"], a: 0, why: "It is the last selling before buyers took over." },
+      { q: "The price closes below the block. What now?", opts: ["Buy more", "The block is broken, the idea was wrong"], a: 1, why: "That is why the stop-loss sits just below it." },
     ],
   },
   {

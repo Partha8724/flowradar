@@ -1735,7 +1735,7 @@ class FlowRadar:
         raw = request.query.get("z", "")
         cache = self.__dict__.setdefault("_zone_cache", {})
         hit = cache.get((sym, raw))
-        if hit is None or time.time() - hit[0] > 1.5:  # everybody looking at the same chart shares one answer
+        if hit is None or time.time() - hit[0] > 0.9:  # everybody looking at the same chart shares one answer
             try:
                 zones = zoneflow.parse_zones(raw)
             except ValueError as e:
@@ -1878,18 +1878,9 @@ class FlowRadar:
                 return web.json_response({**r, "symbol": sym, "tf": tf}, dumps=dumps, headers={"Cache-Control": "no-store"})
         return web.json_response({"error": "Price history is not reachable right now. Try again in a minute."}, status=503)
 
-    async def learn_api(self, request: web.Request) -> web.Response:
-        """Chart school: live candles with patterns, levels, zones, gaps and the liquidity estimate for one coin."""
-        from .learn import PATTERNS, STRUCT_INFO, analyze
-        sym = request.match_info["symbol"].upper()
-        if not sym.endswith("USDT"):
-            sym += "USDT"
-        tf = str(request.query.get("tf") or "1h")
-        if tf not in ("5m", "15m", "1h", "4h", "1d") or self.feed is None:
-            return web.json_response({"error": "Unknown time frame."}, status=400)
-        full = self._access(request).has("learn")  # trial, Lite and Pro: everything; free: candle patterns and support / resistance
-        if not full and sym not in self.payments.free_coins:
-            return self._locked("learn")
+    async def _learn_data(self, sym: str, tf: str) -> dict:
+        """Patterns, levels, zones and order blocks of one coin and time frame, shared by every page that draws them."""
+        from .learn import analyze
         step = STEP_MS[tf]
         now_ms = int(time.time() * 1000)
         cache = self.__dict__.setdefault("_learn_cache", {})
@@ -1899,17 +1890,53 @@ class FlowRadar:
                 closed = await self.feed.klines(sym, tf, limit=1000)
             except Exception as e:
                 if hit is None:
-                    return web.json_response({"error": f"Price history is not reachable right now ({str(e)[:80]})."}, status=503)
+                    raise LookupError(f"Price history is not reachable right now ({str(e)[:80]}).") from None
                 closed = None
             if closed is not None:
                 closed = [r for r in closed if r[0] + step <= now_ms]  # finished candles only
                 if not closed:
-                    return web.json_response({"error": "No price history for this coin."}, status=404)
+                    raise LookupError("No price history for this coin.")
                 hit = (now_ms, analyze(closed))
                 cache[(sym, tf)] = hit
                 while len(cache) > 40:  # a few coins and time frames are enough to keep
                     cache.pop(next(iter(cache)))
-        d = dict(hit[1])
+        return hit[1]
+
+    async def zones_api(self, request: web.Request) -> web.Response:
+        """Only the zones of a chart (?tf=5m..1d), to draw on any chart. The same plan rule as Chart school."""
+        sym = request.match_info["symbol"].upper()
+        if not sym.endswith("USDT"):
+            sym += "USDT"
+        tf = {"1m": "5m", "3m": "5m", "30m": "1h"}.get(str(request.query.get("tf")), str(request.query.get("tf") or "1h"))
+        if tf not in ("5m", "15m", "1h", "4h", "1d") or self.feed is None:
+            return web.json_response({"error": "Unknown time frame."}, status=400)
+        full = self._access(request).has("learn")
+        if not full and sym not in self.payments.free_coins:
+            return self._locked("learn")
+        try:
+            d = await self._learn_data(sym, tf)
+        except LookupError as e:
+            return web.json_response({"error": str(e)}, status=503)
+        out = {k: d.get(k, []) if full or k in ("support", "resistance") else [] for k in ("support", "resistance", "zones", "gaps", "blocks")}
+        return web.json_response({**out, "atr": d.get("atr", 0), "price": d["candles"][-1][4], "tf": tf, "symbol": sym, "limited": not full}, dumps=dumps)
+
+    async def learn_api(self, request: web.Request) -> web.Response:
+        """Chart school: live candles with patterns, levels, zones, gaps and the liquidity estimate for one coin."""
+        from .learn import PATTERNS, STRUCT_INFO
+        sym = request.match_info["symbol"].upper()
+        if not sym.endswith("USDT"):
+            sym += "USDT"
+        tf = str(request.query.get("tf") or "1h")
+        if tf not in ("5m", "15m", "1h", "4h", "1d") or self.feed is None:
+            return web.json_response({"error": "Unknown time frame."}, status=400)
+        full = self._access(request).has("learn")  # trial, Lite and Pro: everything; free: candle patterns and support / resistance
+        if not full and sym not in self.payments.free_coins:
+            return self._locked("learn")
+        try:
+            d, now_ms = dict(await self._learn_data(sym, tf)), int(time.time() * 1000)
+        except LookupError as e:
+            return web.json_response({"error": str(e)}, status=404 if "No price" in str(e) else 503)
+        step = STEP_MS[tf]
         # the candle that is still forming, from the live trade feed (or the last price)
         col = self.collectors.get("spot")
         f = col.flows.get(sym) if col else None
@@ -1937,7 +1964,7 @@ class FlowRadar:
             pass  # Binance busy or not reachable: keep the candle built from the live feed
         d["live"] = live if (last is None or start > last[0]) else None
         if not full:
-            d.update(zones=[], gaps=[], liquidity={"bands": [], "top": []}, ind=None, limited=True)
+            d.update(zones=[], gaps=[], blocks=[], liquidity={"bands": [], "top": []}, ind=None, limited=True)
         d.update(symbol=sym, tf=tf, info={"patterns": {k: {"name": v[0], "side": v[1], "meaning": v[2]} for k, v in PATTERNS.items()},
                                           "structs": {k: {"name": v[0], "meaning": v[1]} for k, v in STRUCT_INFO.items()}})
         return web.json_response(d, dumps=dumps, headers={"Cache-Control": "no-store"})
@@ -2572,6 +2599,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/signals/test-rules", fr.signals_test_rules_api)
     app.router.add_get("/api/signals/coin/{symbol}", fr.signals_coin_api)
     app.router.add_get("/api/learn/{symbol}", fr.learn_api)
+    app.router.add_get("/api/zones/{symbol}", fr.zones_api)
     app.router.add_get("/api/zoneflow/{symbol}", fr.zoneflow_api)
     app.router.add_post("/api/truth", fr.truth_api)
     app.router.add_get("/api/practice", fr.practice_api)

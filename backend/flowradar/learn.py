@@ -301,6 +301,35 @@ def indicators(closed: list[list[float]], first: int) -> dict:
             "rsi": [None if v is None else round(v, 1) for v in r[first:]], "now": now}
 
 
+def order_blocks(o: list[float], h: list[float], l: list[float], c: list[float], a: list[float], back: int = 20) -> list[Struct]:
+    """Order blocks: the last candle of the other colour before a strong move that closes beyond the high (or low) of the
+    `back` candles before it. The block is that whole candle. It is gone once a candle closes through it."""
+    n = len(c)
+    out: list[Struct] = []
+    seen: set[int] = set()
+    for i in range(back + 1, n):
+        top, bot = max(h[i - back:i]), min(l[i - back:i])
+        up, down = c[i] > top, c[i] < bot
+        if not up and not down:
+            continue
+        j = next((k for k in range(i - 1, i - 7, -1) if ((c[k] < o[k]) if up else (c[k] > o[k]))), None)
+        if j is None or j in seen or ((c[i] - l[j]) if up else (h[j] - c[i])) < 1.8 * a[j]:
+            continue
+        seen.add(j)
+        s = Struct("BOB" if up else "SOB", l[j], h[j], i, n)
+        s.at = j  # type: ignore[attr-defined]
+        s.dead = next((t for t in range(i + 1, n) if ((c[t] < s.lo) if up else (c[t] > s.hi))), n)
+        out.append(s)
+    return out
+
+
+def nearest(zones: list[dict], px: float, each: int) -> list[dict]:
+    """The closest zones above and below the price (a zone the price is inside counts as the closest of its side)."""
+    mid = lambda z: (z["lo"] + z["hi"]) / 2  # noqa: E731
+    above, below = [z for z in zones if mid(z) >= px], [z for z in zones if mid(z) < px]
+    return sorted(above, key=lambda z: mid(z) - px)[:each] + sorted(below, key=lambda z: px - mid(z))[:each]
+
+
 def analyze(closed: list[list[float]], show: int = 200) -> dict:
     """Everything the chart school page draws, from closed candles (oldest first). The live forming candle is added by the caller."""
     o = [x[1] for x in closed]
@@ -309,7 +338,7 @@ def analyze(closed: list[list[float]], show: int = 200) -> dict:
     c = [x[4] for x in closed]
     n = len(closed)
     if n < 30:
-        return {"candles": closed, "patterns": [], "record": {}, "support": [], "resistance": [], "zones": [], "gaps": [], "liquidity": {"bands": [], "top": []}, "ind": None}
+        return {"candles": closed, "patterns": [], "record": {}, "support": [], "resistance": [], "zones": [], "gaps": [], "blocks": [], "liquidity": {"bands": [], "top": []}, "ind": None}
     a = atr_list(h, l, c)
     st = structures(h, l, o, c, a)
     found = detect_patterns(closed, a)
@@ -321,6 +350,9 @@ def analyze(closed: list[list[float]], show: int = 200) -> dict:
              for s in st if s.kind in ("DZ", "SZ") and s.dead >= n and s.born >= first]
     gaps = [{"kind": s.kind, "lo": s.lo, "hi": s.hi, "t": int(closed[max(0, s.born - 2)][0])}
             for s in st if s.kind in ("BFVG", "SFVG") and s.dead >= n and s.born >= first]
+    blocks = [{"kind": s.kind, "lo": s.lo, "hi": s.hi, "t": int(closed[s.at][0])} for s in order_blocks(o, h, l, c, a)  # type: ignore[attr-defined]
+              if s.dead >= n and s.at >= first]
+    blocks = nearest(blocks, px, 2)
     # nearest few of each, so the chart stays readable
     zones = sorted(zones, key=lambda z: abs((z["lo"] + z["hi"]) / 2 - px))[:3]
     gaps = sorted(gaps, key=lambda z: abs((z["lo"] + z["hi"]) / 2 - px))[:2]
@@ -330,7 +362,7 @@ def analyze(closed: list[list[float]], show: int = 200) -> dict:
         "candles": closed[first:],
         "patterns": [p for p in found if p["i"] >= first],
         "record": record,
-        "support": sup, "resistance": res, "zones": zones, "gaps": gaps,
+        "support": sup, "resistance": res, "zones": zones, "gaps": gaps, "blocks": blocks,
         "atr": a[-1],
         "liquidity": liquidity(closed, st, a),
         "ind": indicators(closed, first),

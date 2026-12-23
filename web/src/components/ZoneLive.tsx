@@ -61,10 +61,10 @@ export default function ZoneLive({ d, zones, title = "Live zones" }: { d: ZoneAn
                 {f.inside ? <b className="zin">Price is here</b> : <span className="zaway"><small className="muted num">{away > 0 ? "+" : ""}{(away * 100).toFixed(2)}%</small><button className="small" onClick={() => bell(z)} aria-label={`Alert me at ${z.label} ${price(z.lo)}`} title="Alert me when the price gets here">Alert me</button></span>}
               </div>
               {s.trades > 0 && <div className="znums">
-                <span><b className="num">{count(s.trades)}</b><small>trades</small></span>
+                <span><b className="num">{count(s.trades)}</b><small>trades in total</small></span>
                 <span><b className="num">{usd(all)}</b><small>total volume</small></span>
-                <span><b className="num up">{usd(s.buy)}</b><small>bought</small></span>
-                <span><b className="num down">{usd(s.sell)}</b><small>sold</small></span>
+                <span><b className="num up">{usd(s.buy)}</b><small>{s.buys === null ? "bought" : `${count(s.buys)} buys`}</small></span>
+                <span><b className="num down">{usd(s.sell)}</b><small>{s.sells === null ? "sold" : `${count(s.sells)} sells`}</small></span>
               </div>}
               {all > 0 && <div className="zbar" aria-hidden="true"><i style={{ flexGrow: s.buy / all * 100 }} /><i style={{ flexGrow: s.sell / all * 100 }} /></div>}
               <div className="row between small" style={{ gap: 12, alignItems: "flex-end" }}>

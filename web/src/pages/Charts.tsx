@@ -5,6 +5,8 @@ import { normSymbol } from "../alertRules";
 import { TrialOrPro, useAccess, useBilling } from "../components/Billing";
 import Replay from "../components/Replay";
 import { price } from "../format";
+import ZonePick from "../components/ZonePick";
+import { ZoneLayer } from "../zoneLayer";
 import type { Market } from "../types";
 import { tok, tokA } from "../theme";
 
@@ -135,6 +137,7 @@ type Row = number[]; // [t, o, h, l, c, v, b]
 
 function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol: string; interval: string; tall: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const [layer] = useState(() => new ZoneLayer());
   const [err, setErr] = useState<string | null>(null);
   const [last, setLast] = useState<number | null>(null);
   const [chg, setChg] = useState<number | null>(null);
@@ -151,6 +154,7 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
       timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 3 },
     });
     const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+    candles.attachPrimitive(layer as unknown as Parameters<typeof candles.attachPrimitive>[0]);
     const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("text", 0.18), lastValueVisible: false, priceLineVisible: false });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     let stop = false;
@@ -192,14 +196,16 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
       window.clearInterval(iv);
       chart.remove();
     };
-  }, [market, symbol, interval]);
+  }, [market, symbol, interval, layer]);
 
   return (
     <div className="minichart">
-      <div className="paneprice small">
+      <div className="paneprice small row wrap" style={{ gap: 8 }}>
         <b>{symbol.replace(/USDT$/, "")}</b> {price(last)}
         {chg !== null && <span className={chg >= 0 ? "up" : "down"}> {chg >= 0 ? "+" : ""}{chg.toFixed(2)}% in view</span>}
         {err && <span className="warnline"> {err}</span>}
+        <span className="grow" />
+        <ZonePick layer={layer} symbol={symbol} tf={interval} />
       </div>
       <div ref={box} style={{ height: tall ? 520 : 300, width: "100%" }} />
     </div>
