@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import time
 from datetime import datetime, timezone
 from decimal import ROUND_DOWN, Decimal
@@ -216,19 +217,32 @@ class Trader:
             raise TradeError("Side must be BUY or SELL.")
         if otype not in ("MARKET", "LIMIT"):
             raise TradeError("Order type must be MARKET or LIMIT.")
+        def _num_val(raw: Any) -> float:
+            if raw is None or raw == "":
+                return 0.0
+            try:
+                v = float(raw)
+            except (TypeError, ValueError):
+                raise TradeError("Enter a valid number.") from None
+            if not math.isfinite(v):
+                raise TradeError("Enter a valid number.")
+            return v
+
         info = self._info(market, symbol)
         last = float(self.price_fn(market, symbol) or 0)
-        limit_price = float(req.get("price") or 0)
+        limit_price = _num_val(req.get("price"))
         if otype == "LIMIT" and limit_price <= 0:
             raise TradeError("Enter a limit price.")
         ref_price = limit_price if otype == "LIMIT" else last
         if ref_price <= 0:
             raise TradeError("No live price yet for this coin - wait a few seconds.")
-        usd = float(req.get("usd") or 0)
-        qty_in = float(req.get("qty") or 0)
+        usd = _num_val(req.get("usd"))
+        qty_in = _num_val(req.get("qty"))
         if usd <= 0 and qty_in <= 0:
             raise TradeError("Enter an amount.")
         notional = usd if usd > 0 else qty_in * ref_price
+        if not math.isfinite(notional):
+            raise TradeError("Enter a valid number.")
         reduce_only = bool(req.get("reduce_only")) and market == "futures"
         if notional > self.cfg.max_order_usd + 1e-9 and not reduce_only:
             raise TradeError(f"Order value ${notional:,.2f} is above your limit of ${self.cfg.max_order_usd:,.2f} (MAX_ORDER_USD).")

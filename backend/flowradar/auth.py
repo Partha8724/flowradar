@@ -51,12 +51,12 @@ class Auth:
             except Exception:
                 log.error("OWNER_TOTP_SECRET is not a valid authenticator key - 2-step login is OFF")
                 self.totp_secret = ""
-        if password and len(password) < 12:
-            log.warning("APP_PASSWORD is short (%d characters). Use 12+ characters for the owner password.", len(password))
+        if self.password and len(self.password) < 12:
+            log.warning("APP_PASSWORD is short (%d characters). Use 12+ characters for the owner password.", len(self.password))
         self._all_fails: deque = deque(maxlen=GLOBAL_FAILS)
         self.session_sec = session_hours * 3600
         # tokens survive restarts as long as the password stays the same
-        self._key = hashlib.sha256(b"flowradar-session:" + password.encode()).digest() if password else secrets.token_bytes(32)
+        self._key = hashlib.sha256(b"flowradar-session:" + self.password.encode()).digest() if self.password else secrets.token_bytes(32)
         self._fails: dict[str, deque] = defaultdict(lambda: deque(maxlen=20))
 
     @property
@@ -70,12 +70,15 @@ class Auth:
     def blocked(self, ip: str) -> bool:
         """5 wrong tries per address = locked 15 minutes; 30 wrong tries in total per hour = login closed for everyone."""
         now = time.time()
-        q = self._fails[ip]
-        while q and now - q[0] > LOCK_SEC:
-            q.popleft()
+        q = self._fails.get(ip)
+        if q is not None:
+            while q and now - q[0] > LOCK_SEC:
+                q.popleft()
+            if not q:
+                self._fails.pop(ip, None)
         while self._all_fails and now - self._all_fails[0] > GLOBAL_SEC:
             self._all_fails.popleft()
-        return len(q) >= LOCK_FAILS or len(self._all_fails) >= GLOBAL_FAILS
+        return (q is not None and len(q) >= LOCK_FAILS) or len(self._all_fails) >= GLOBAL_FAILS
 
     def login(self, password: str, ip: str, code: str = "") -> str | None:
         if not self.required:
@@ -90,6 +93,8 @@ class Auth:
             self._fails.pop(ip, None)
             return self._issue()
         now = time.time()
+        if len(self._fails) > 10_000:
+            self._fails.clear()
         self._fails[ip].append(now)
         self._all_fails.append(now)
         log.warning("wrong owner login from %s (%d in the last hour)", ip, len(self._all_fails))

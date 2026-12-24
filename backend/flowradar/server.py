@@ -122,7 +122,10 @@ FREE_PREVIEW_WHALES = 5
 # Requests per minute per visitor (public API). Polling every 2 s + the arena + charts stays far below this.
 RATE_PER_MIN = 300
 STRICT = {"/api/billing/trial": 10, "/api/billing/invoice": 20, "/api/billing/check": 60, "/api/accounts": 10,
-          "/api/login": 20, "/api/clientlog": 30, "/api/telegram/test": 5, "/api/strats/test": 40, "/api/truth": 20, "/api/telegram/link": 20, "/api/billing/upi/request": 10, "/api/billing/upi/status": 60}
+          "/api/login": 20, "/api/user/signin": 20, "/api/user/signup": 10, "/api/user/forgot": 10,
+          "/api/user/reset": 10, "/api/user/verify": 20, "/api/clientlog": 30, "/api/telegram/test": 5,
+          "/api/strats/test": 40, "/api/truth": 20, "/api/telegram/link": 20, "/api/billing/upi/request": 10,
+          "/api/billing/upi/status": 60}
 _hits: dict[str, list[float]] = {}
 
 
@@ -2175,6 +2178,8 @@ class FlowRadar:
         if not self.cfg.allow_web_keys:
             return web.json_response({"ok": False, "error": "Adding keys from the website is turned off on this server."}, status=403)
         ip = client_ip(request)
+        if len(self._key_attempts) > 10_000:
+            self._key_attempts.clear()
         hits = [t for t in self._key_attempts.get(ip, []) if time.time() - t < 600]
         if len(hits) >= 8:
             return web.json_response({"ok": False, "error": "Too many tries - wait 10 minutes."}, status=429)
@@ -2405,7 +2410,7 @@ async def cors(request: web.Request, handler):  # type: ignore[no-untyped-def]
             resp.headers["Access-Control-Allow-Origin"] = origin
             resp.headers["Vary"] = "Origin"
         resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-FR-Account, X-FR-License, X-FR-User"
-        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
         if isinstance(resp, web.Response) and resp.body is not None and len(resp.body) > 1024:
             resp.enable_compression()
     elif request.path.startswith("/assets/"):

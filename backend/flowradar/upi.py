@@ -165,6 +165,8 @@ class UpiPay:
             if r["utr"] == utr and r["status"] in ("pending", "approved"):
                 raise UpiError("This UTR was already sent. If it was yours, check its status below or contact support.")
         now = time.time()
+        if len(self._ip_hits) > 10_000:
+            self._ip_hits.clear()
         hits = [t for t in self._ip_hits.get(ip, []) if now - t < 86400]
         if len(hits) >= PER_IP_PER_DAY:
             raise UpiError("Too many UPI payments from this network today. Contact support if you need help.")

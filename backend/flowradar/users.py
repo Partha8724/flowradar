@@ -141,8 +141,14 @@ class Users:
     # ---------- limits ----------
     def _recent(self, book: dict[str, list[float]], key: str, window: float) -> list[float]:
         now = time.time()
-        book[key] = [t for t in book.get(key, []) if now - t < window]
-        return book[key]
+        if len(book) > 10_000:
+            book.clear()
+        recent = [t for t in book.get(key, []) if now - t < window]
+        if recent:
+            book[key] = recent
+        else:
+            book.pop(key, None)
+        return recent
 
     def _check_fails(self, key: str) -> None:
         if len(self._recent(self._fails, key, 900)) >= LOGIN_FAILS:
@@ -276,7 +282,7 @@ class Users:
         async with _hash_slots:
             ok = await asyncio.to_thread(_check_pw, pw, u["pw"] if u else _DUMMY)
         if not u or not ok:
-            self._fails[key].append(time.time())
+            self._fails.setdefault(key, []).append(time.time())
             await asyncio.sleep(1.0)
             raise UserError("Wrong email or password.")
         self._fails.pop(key, None)
@@ -326,7 +332,7 @@ class Users:
         async with _hash_slots:
             ok = await asyncio.to_thread(_check_pw, pw, user["pw"])
         if not ok:
-            self._fails[key].append(time.time())
+            self._fails.setdefault(key, []).append(time.time())
             await asyncio.sleep(1.0)
             raise UserError("Your password is not right.")
         self._fails.pop(key, None)

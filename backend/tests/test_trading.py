@@ -466,3 +466,45 @@ async def test_post_only_limit_orders():
             assert spot["type"] == "LIMIT_MAKER" and "timeInForce" not in spot
     finally:
         await runner_x.cleanup()
+
+
+async def test_order_rejects_invalid_and_non_finite_numbers():
+    runner_x, base, log, state = await fake_exchange()
+    try:
+        async with aiohttp.ClientSession() as s:
+            t = trader(s, make_cfg(base))
+            for bad in ("abc", "nan", "inf", "-inf"):
+                with pytest.raises(TradeError, match="valid number"):
+                    await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": bad})
+                with pytest.raises(TradeError, match="valid number"):
+                    await t.place({"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "type": "LIMIT", "price": bad, "usd": 20})
+    finally:
+        await runner_x.cleanup()
+
+
+async def test_cors_allows_delete_preflight(tmp_path):
+    cfg = Settings()
+    cfg.enable_spot = cfg.enable_futures = False
+    cfg.web_dist = str(tmp_path)
+    app = build_app(cfg)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    api = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as s:
+            r = await s.options(api + "/api/accounts/me", headers={"Origin": "https://flowradar.dpdns.org"})
+            assert r.status == 204
+            assert "DELETE" in r.headers.get("Access-Control-Allow-Methods", "")
+    finally:
+        await runner.cleanup()
+
+
+def test_auth_cleans_quoted_password_and_session_key():
+    from flowradar.auth import Auth
+    a_quoted = Auth('"my-secret-password-123"')
+    a_plain = Auth("my-secret-password-123")
+    assert a_quoted._key == a_plain._key
+    assert not Auth('""').required
+

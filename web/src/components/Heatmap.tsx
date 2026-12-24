@@ -613,12 +613,13 @@ export default function Heatmap({ model, base = "", rangePct, whaleUsd, realOnly
           const r = Math.min(rows - 1, Math.max(0, Math.floor(((plotH - h.y) / plotH) * rows)));
           const bv = bid[c * rows + r], av = ask[c * rows + r];
           const t = new Date((firstSec + c) * 1000).toLocaleTimeString();
-          const coins = (v: number) => `${fmtQty(v / p)} ${opts.current.base}`;
+          const base = String(opts.current.base || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] || ch));
+          const coins = (v: number) => `${p > 0 ? fmtQty(v / p) : "0"} ${base}`;
           const side = bv >= av
             ? (bv > 0 ? `<span style="color:${tok("up")}">Buy orders waiting: <b>${usd(bv)}</b> (${coins(bv)})</span>` : `<span style="color:${tok("text-3")}">No orders waiting here</span>`)
             : `<span style="color:${tok("down")}">Sell orders waiting: <b>${usd(av)}</b> (${coins(av)})</span>`;
-          const dist = ((p - last) / last) * 100;
-          tipEl.innerHTML = `<b>${fmtPrice(p)}</b> <span style="color:${tok("text-3")}">${dist >= 0 ? "+" : ""}${dist.toFixed(2)}% from price</span><br>${side}<br><span style="color:${tok("text-3")}">${t}</span>`;
+          const distText = last > 0 ? `${((p - last) / last) * 100 >= 0 ? "+" : ""}${(((p - last) / last) * 100).toFixed(2)}% from price` : "";
+          tipEl.innerHTML = `<b>${fmtPrice(p)}</b>${distText ? ` <span style="color:${tok("text-3")}">${distText}</span>` : ""}<br>${side}<br><span style="color:${tok("text-3")}">${t}</span>`;
           const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
           const tx = h.x + 16 + tw > plotW ? h.x - tw - 16 : h.x + 16;
           const ty = Math.min(plotH - th - 6, Math.max(6, h.y - th / 2));
