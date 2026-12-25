@@ -8,8 +8,22 @@ export type Pick = "all" | "levels" | "zones" | "blocks" | "gaps";
 export const PICKS: [Pick, string][] = [["all", "All zones"], ["levels", "Support & resistance"], ["zones", "Demand & supply"], ["blocks", "Order blocks"], ["gaps", "Gaps"]];
 export const picked = (p: Pick) => ({ levels: p === "all" || p === "levels", zones: p === "all" || p === "zones", blocks: p === "all" || p === "blocks", gaps: p === "all" || p === "gaps" });
 interface Sum { trades: number; buys: number | null; sells: number | null; buy: number; sell: number }
-export interface ZoneFlow { lo: number; hi: number; inside: boolean; win: Record<Win, Sum>; bars: [number, number][]; whales: number; visits: number; last: number | null; markets: Record<string, number>; wait: [number, number] | null }
-export interface ZoneAnswer { symbol: string; price: number; minutes: number; now: number; zones: ZoneFlow[] }
+/** Estimated futures positions opened and closed in a zone, in dollars. */
+export interface Pos { new_long: number; new_short: number; long_close: number; short_close: number }
+export type Signal = { text: string; kind: "up" | "down" | "warn" | "plain" };
+
+/** What is happening in a zone right now. It describes the past minutes only; it never says what the price will do. */
+export function zoneSignal(p: Pos | null | undefined): Signal | null {
+  if (!p) return null;
+  const closing = p.long_close + p.short_close, all = p.new_long + p.new_short + closing;
+  if (all < 10_000) return null; // too little to mean anything
+  if (closing >= all * 0.6) return { text: "Positions are closing", kind: "warn" };
+  if (p.new_long >= all * 0.5 && p.new_long >= p.new_short * 1.5) return { text: "Longs are entering", kind: "up" };
+  if (p.new_short >= all * 0.5 && p.new_short >= p.new_long * 1.5) return { text: "Shorts are entering", kind: "down" };
+  return { text: "No clear side", kind: "plain" };
+}
+export interface ZoneFlow { lo: number; hi: number; inside: boolean; win: Record<Win, Sum>; bars: [number, number][]; whales: number; visits: number; last: number | null; markets: Record<string, number>; wait: [number, number] | null; pos?: Record<Win, Pos> | null }
+export interface ZoneAnswer { symbol: string; price: number; minutes: number; now: number; zones: ZoneFlow[]; positions?: "ok" | "none" | "locked" }
 
 const num = (x: number) => (x >= 1 ? x.toFixed(4) : x.toFixed(12)).replace(/\.?0+$/, "");
 export const zoneQuery = (zs: ZoneDef[]) => zs.map((z) => `${num(z.lo)}-${num(z.hi)}`).join(",");

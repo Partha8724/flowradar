@@ -82,7 +82,7 @@ describe("Charts page", () => {
   it("free: 2 charts, 4 is locked, a paid coin shows the upgrade", async () => {
     mockFetch(() => [200, { candles: [[1, 1, 2, 0.5, 1.5, 10, 5]] }]);
     localStorage.setItem("fr.charts.v1", JSON.stringify({ n: 4, panes: [{ coin: "BTC", market: "futures", interval: "15m" }, { coin: "XRP", market: "spot", interval: "1h" }] }));
-    render(<Charts />);
+    render(<Charts parts={["multi"]} />);
     expect((screen.getByRole("button", { name: "4 charts" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByLabelText("Coin")).toHaveLength(2);
     expect(screen.getByText("XRP charts are in Lite and Pro.")).toBeTruthy();
@@ -94,7 +94,7 @@ describe("Charts page", () => {
     mockFetch(() => [200, { candles: (call++ === 0 ? [100, 200, 300] : [200, 300, 400]).map((t) => [t, 1, 2, 0.5, 1.5, 10, 5]) }]);
     localStorage.setItem("fr.chartZones", "off"); // only the candle requests are counted here
     localStorage.setItem("fr.charts.v1", JSON.stringify({ n: 1, panes: [{ coin: "BTC", market: "futures", interval: "15m" }] }));
-    render(<Charts />);
+    render(<Charts parts={["multi"]} />);
     await waitFor(() => expect(call).toBe(1));
     await vi.advanceTimersByTimeAsync(15_000);
     await waitFor(() => expect(updates).toContain(400));

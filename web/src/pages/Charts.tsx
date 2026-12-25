@@ -7,6 +7,7 @@ import Replay from "../components/Replay";
 import { price } from "../format";
 import ZonePick from "../components/ZonePick";
 import { ZoneLayer } from "../zoneLayer";
+import Zones from "./Zones";
 import type { Market } from "../types";
 import { tok, tokA } from "../theme";
 
@@ -50,7 +51,23 @@ function saveLayout(n: number, panes: Pane[]) {
   }
 }
 
-export default function Charts() {
+const VIEW = "fr.chartsView";
+
+/** #/charts is the big live chart with every zone; #/charts/multi is several small charts side by side. */
+export default function Charts({ parts = [] }: { parts?: string[] }) {
+  const multi = parts[0] === "multi" || (!parts[0] && (() => { try { return localStorage.getItem(VIEW) === "multi"; } catch { return false; } })());
+  const choose = (v: "big" | "multi") => { try { localStorage.setItem(VIEW, v); } catch { /* ignore */ } location.hash = `#/charts/${v}`; };
+  const tabs = (
+    <div className="seg chartviews" role="group" aria-label="Chart view">
+      <button className={multi ? "" : "on"} aria-pressed={!multi} onClick={() => choose("big")}>Big live chart</button>
+      <button className={multi ? "on" : ""} aria-pressed={multi} onClick={() => choose("multi")}>Several charts</button>
+    </div>
+  );
+  if (multi) return <MultiCharts tabs={tabs} />;
+  return <Zones parts={parts.slice(1)} base="#/charts/big" head={<div className="pagehead"><div><h1>Charts</h1><p>Every zone on one big chart, with live buys, sells, longs and shorts.</p></div>{tabs}</div>} />;
+}
+
+function MultiCharts({ tabs }: { tabs: React.ReactNode }) {
   const billing = useBilling();
   const access = useAccess();
   const tier = billing && !billing.enabled ? "owner" : access?.tier ?? "free";
@@ -77,6 +94,7 @@ export default function Charts() {
           <h1>Charts</h1>
           <p>Up to {max} charts on one screen, each with its own coin and timeframe. <a href="#/liquidations">Liquidation map</a> · <a href="#/alerts">Alerts</a> · <a href="#/">Every coin in the scanner</a></p>
         </div>
+        {tabs}
       </div>
       <div className="toolbar wrap">
         <div className="seg">

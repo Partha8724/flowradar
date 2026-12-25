@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { addRule, cannotAdd, currentPlan, useAlertRules } from "../alertRules";
 import { notify } from "../alerts";
 import { price, usd } from "../format";
-import type { Win, ZoneAnswer, ZoneDef, ZoneFlow } from "../zones";
+import { zoneSignal, type Win, type ZoneAnswer, type ZoneDef, type ZoneFlow } from "../zones";
+import ZonePositions from "./ZonePositions";
 
 const WINS: [Win, string][] = [["1m", "Last minute"], ["5m", "5 minutes"], ["1h", "1 hour"]];
 const count = (n: number) => n.toLocaleString("en-US");
@@ -31,7 +32,8 @@ export default function ZoneLive({ d, zones, title = "Live zones" }: { d: ZoneAn
     was.current = { sym: d.symbol, keys: inside };
     if (!tell || !old || old.sym !== d.symbol) return;
     zones.forEach((z) => {
-      if (inside.has(z.key) && !old.keys.has(z.key)) notify({ kind: z.kind === "up" ? "buy" : z.kind === "down" ? "sell" : "info", title: `${coin(d.symbol)} ENTERED ${z.label.toUpperCase()}`, body: `Price ${price(d.price)}, zone ${price(z.lo)} to ${price(z.hi)}.`, href: location.hash || "#/" });
+      const sig = zoneSignal(d.zones[zones.indexOf(z)]?.pos?.["5m"]);
+      if (inside.has(z.key) && !old.keys.has(z.key)) notify({ kind: z.kind === "up" ? "buy" : z.kind === "down" ? "sell" : "info", title: `${coin(d.symbol)} ENTERED ${z.label.toUpperCase()}`, body: `Price ${price(d.price)}, zone ${price(z.lo)} to ${price(z.hi)}.${sig ? ` ${sig.text} (estimate, last 5 minutes).` : ""}`, href: location.hash || "#/" });
     });
   }, [d, zones, tell]);
   if (!d || !zones.length) return null;
@@ -66,6 +68,7 @@ export default function ZoneLive({ d, zones, title = "Live zones" }: { d: ZoneAn
                 <span><b className="num up">{usd(s.buy)}</b><small>{s.buys === null ? "bought" : `${count(s.buys)} buys`}</small></span>
                 <span><b className="num down">{usd(s.sell)}</b><small>{s.sells === null ? "sold" : `${count(s.sells)} sells`}</small></span>
               </div>}
+              <ZonePositions p={f.pos?.[win]} />
               {all > 0 && <div className="zbar" aria-hidden="true"><i style={{ flexGrow: s.buy / all * 100 }} /><i style={{ flexGrow: s.sell / all * 100 }} /></div>}
               <div className="row between small" style={{ gap: 12, alignItems: "flex-end" }}>
                 <span className="muted">{zoneSays(f, win)}{f.visits > 1 ? ` Came back ${f.visits} times in the hour.` : ""}{f.whales > 0 ? ` ${count(f.whales)} whale trade${f.whales === 1 ? "" : "s"}.` : ""}

@@ -2029,3 +2029,13 @@ button.replaysell:hover:not(:disabled) { background: color-mix(in srgb, var(--do
 .lay-blocks i { background: linear-gradient(90deg, var(--up) 50%, var(--down) 50%); }
 @media (max-width: 760px) { .zchart { height: 62vh; min-height: 420px; } .zpicks { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; } .zpicks button { flex: none; } }
 .candlecard > .row.between { flex-wrap: wrap; gap: 10px; }
+.zpos { display: grid; gap: 6px; } .zsig { font-size: 15px; } .zpos.big .zsig { font-size: 22px; } .zpos.big .znums b { font-size: 20px; }
+.zsig.up { color: var(--up); } .zsig.down { color: var(--down); } .zsig.warn { color: var(--warn); }
+.foot { display: grid; gap: 12px; padding: clamp(14px, 2vw, 22px); } .foot > * { min-width: 0; } .zpicks.small button { padding: 7px 12px; font-size: 13px; }
+.foottable { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+.foottable thead th { font-weight: 600; color: var(--text-2); padding: 4px 8px; } .foottable thead th:first-child { text-align: right; } .foottable thead th:last-child { text-align: left; }
+.foottable tbody th { width: 28%; text-align: center; font-weight: 600; } .foottable td { position: relative; padding: 5px 8px; white-space: nowrap; overflow: hidden; }
+.foottable td i { position: absolute; top: 2px; bottom: 2px; opacity: 0.25; border-radius: 4px; } .foottable td.s i { right: 0; background: var(--down); } .foottable td.b i { left: 0; background: var(--up); }
+.foottable td span { position: relative; } .foottable td.s { text-align: right; } .foottable small { color: var(--text-3); margin-left: 4px; }
+.foottable tr.poc > * { border-block: 1.5px solid var(--warn); }
+.pagehead .chartviews { align-self: center; }

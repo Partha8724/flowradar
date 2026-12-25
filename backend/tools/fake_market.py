@@ -81,6 +81,12 @@ async def fake():
         app.router.add_get(pre + "/ticker/24hr", lambda r: j(tickers()))
         app.router.add_get(pre + "/depth", depth)
         app.router.add_get(pre + "/klines", klines)
+    OI: dict = {}
+    async def oi(r):  # FAKE open interest (random walk), so longs and shorts have something to show locally
+        s = r.query["symbol"]
+        OI[s] = OI.get(s, 50_000_000 / MID.get(s.removesuffix("USDT"), 100)) * (1 + random.gauss(0, 0.002))
+        return web.json_response({"symbol": s, "openInterest": str(OI[s]), "time": int(time.time() * 1000)})
+    app.router.add_get("/fapi/v1/openInterest", oi)
     async def ratio(r):  # FAKE top-trader / all-trader long share (random walk), Binance's shape, 5-minute points
         s = r.query["symbol"]; n = int(r.query.get("limit", "30")); now = int(time.time() * 1000) // 300_000 * 300_000
         rnd = random.Random(hash((s, r.path))); v = rnd.uniform(0.42, 0.62); out = []

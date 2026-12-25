@@ -330,7 +330,7 @@ export default function App() {
     page = <LiqMap symbol={parts[1]?.toUpperCase()} />;
     active = "charts";
   } else if (parts[0] === "charts") {
-    page = <Charts />;
+    page = <Charts parts={parts.slice(1)} />;
     active = "charts";
   } else if (parts[0] === "app") {
     page = <AppDownload />;

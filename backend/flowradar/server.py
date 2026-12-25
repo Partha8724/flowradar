@@ -1749,7 +1749,30 @@ class FlowRadar:
             for k in [k for k, v in cache.items() if time.time() - v[0] > 10]:
                 del cache[k]
             hit = cache[(sym, raw)] = (time.time(), d)
-        return web.json_response(hit[1], dumps=dumps, headers={"Cache-Control": "no-store"})
+        d = hit[1]
+        if self._access(request).has("positions"):  # longs and shorts are big-trader data: Pro and the free trial
+            pos = self.positions.data.get(sym) if self.positions else None
+            d = zoneflow.add_positions(d, self.collectors, pos.oi if pos else None)
+        else:
+            d = {**d, "positions": "locked"}
+        return web.json_response(d, dumps=dumps, headers={"Cache-Control": "no-store"})
+
+    async def footprint_api(self, request: web.Request) -> web.Response:
+        """Buys and sells at each price inside one zone: ?lo=&hi=&w=1m|5m|1h. Same access as live zones."""
+        sym = request.match_info["symbol"].upper()
+        if not sym.endswith("USDT"):
+            sym += "USDT"
+        if sym not in self.payments.free_coins and not self._access(request).has("data"):
+            return self._locked("data")
+        try:
+            lo, hi = zoneflow.parse_zones(f"{request.query.get('lo', '')}-{request.query.get('hi', '')}")[0]
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        w = request.query.get("w", "5m")
+        d = zoneflow.footprint(self.collectors, sym, lo, hi, w if w in zoneflow.WINDOWS else "5m")
+        if d is None:
+            return web.json_response({"error": "This coin has no live trades on this server right now."}, status=404)
+        return web.json_response(d, dumps=dumps, headers={"Cache-Control": "no-store"})
 
     TRUTH_FREE = 3  # checks a day without a plan
 
@@ -2606,6 +2629,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/learn/{symbol}", fr.learn_api)
     app.router.add_get("/api/zones/{symbol}", fr.zones_api)
     app.router.add_get("/api/zoneflow/{symbol}", fr.zoneflow_api)
+    app.router.add_get("/api/footprint/{symbol}", fr.footprint_api)
     app.router.add_post("/api/truth", fr.truth_api)
     app.router.add_get("/api/practice", fr.practice_api)
     app.router.add_get("/api/strats", fr.btc_api)

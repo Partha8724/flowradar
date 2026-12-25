@@ -2,7 +2,7 @@
 import pytest
 
 from flowradar.engine import SymbolFlow
-from flowradar.zoneflow import build, parse_zones, waiting, zone_stats
+from flowradar.zoneflow import add_positions, build, footprint, parse_zones, waiting, zone_positions, zone_stats
 
 NOW = 1_800_000_000
 
@@ -118,3 +118,22 @@ async def test_zone_pages_answer_with_real_routes(tmp_path):
             assert (await s.get(api + "/zoneflow/BTCUSDT?z=1-2")).status == 404 and (await s.get(api + "/zoneflow/SOLUSDT?z=1-2")).status == 402
     finally:
         await runner.cleanup()
+
+
+def test_footprint_counts_each_trade_at_its_price():
+    f = flow("spot", [(10, 100.01, 500, True), (20, 100.01, 300, False), (200, 100.51, 200, True), (900, 100.01, 999, True)])
+    d = footprint({"spot": Col(f)}, "BTCUSDT", 99.8, 101.0, "5m", NOW)
+    assert sum(r[3] for r in d["rows"]) == 700 and sum(r[5] for r in d["rows"]) == 300 and sum(r[2] + r[4] for r in d["rows"]) == 3
+    assert d["rows"][0][0] > d["rows"][-1][0]  # top price first
+    assert sum(r[3] for r in footprint({"spot": Col(f)}, "BTCUSDT", 99.8, 101.0, "1h", NOW)["rows"]) == 1699
+
+
+def test_longs_and_shorts_are_estimated_only_from_real_readings():
+    f = flow("futures", [(100, 100, 1000, True), (40, 100, 1000, False), (20, 110, 1000, False)])
+    oi = [(NOW - 120, 50.0), (NOW - 90, 60.0), (NOW - 30, 65.0), (NOW - 10, 61.0)]
+    z = zone_positions(f, oi, [(99, 101), (109, 111)], NOW)
+    assert z[0]["5m"]["new_long"] == round(10 * 110) and z[0]["5m"]["new_short"] == round(5 * 110) and z[0]["5m"]["long_close"] == 0
+    assert z[1]["5m"]["long_close"] == 440 and z[1]["5m"]["new_long"] == 0
+    assert zone_positions(f, [], [(99, 101)], NOW) is None
+    a = build({"futures": Col(f)}, "BTCUSDT", [(99, 101)], NOW)
+    assert add_positions(a, {"futures": Col(f)}, None, NOW)["positions"] == "none" and "pos" not in a["zones"][0]

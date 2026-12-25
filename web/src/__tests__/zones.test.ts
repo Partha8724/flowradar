@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { spread, zoneWords } from "../zoneLayer";
 import { tune } from "../alerts";
 import { zoneSays } from "../components/ZoneLive";
-import { picked, zoneQuery, zonesOf, type ZoneFlow } from "../zones";
+import { picked, zoneQuery, zonesOf, type ZoneFlow , zoneSignal } from "../zones";
 
 const d = { support: [44000], resistance: [46000], zones: [{ kind: "DZ", lo: 43000, hi: 43200 }], gaps: [], atr: 400 };
 
@@ -42,5 +42,17 @@ describe("live zones", () => {
     expect(tune("buy", true)).toHaveLength(9);
     expect(tune("buy", false).map((n) => n[1])).toEqual([659, 880, 1175]);
     expect(tune("sell", false)[2][1]).toBeLessThan(tune("sell", false)[0][1]);
+  });
+});
+
+describe("zone signal", () => {
+  const p = (new_long: number, new_short: number, long_close = 0, short_close = 0) => ({ new_long, new_short, long_close, short_close });
+  it("names a side only when it is clearly bigger", () => {
+    expect(zoneSignal(p(100_000, 20_000))?.text).toBe("Longs are entering");
+    expect(zoneSignal(p(20_000, 100_000))?.text).toBe("Shorts are entering");
+    expect(zoneSignal(p(10_000, 5_000, 80_000, 10_000))?.text).toBe("Positions are closing");
+    expect(zoneSignal(p(50_000, 45_000))?.text).toBe("No clear side");
+    expect(zoneSignal(p(100, 0))).toBeNull();
+    expect(zoneSignal(null)).toBeNull();
   });
 });

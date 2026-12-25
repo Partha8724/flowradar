@@ -1,7 +1,7 @@
 import type { IChartApi, ISeriesApi, SeriesAttachedParameter, Time } from "lightweight-charts";
 import { price, usd } from "./format";
 import { tok, tokA } from "./theme";
-import type { Win, ZoneAnswer, ZoneDef, ZoneFlow } from "./zones";
+import { zoneSignal, type Win, type ZoneAnswer, type ZoneDef, type ZoneFlow } from "./zones";
 
 const n0 = (n: number) => n.toLocaleString("en-US");
 
@@ -62,7 +62,8 @@ export class ZoneLayer {
       g.fillRect(x0, y1, W - x0, 1); g.fillRect(x0, y1 + h - 1, W - x0, 1);
     }
     // labels: the nearest zones only, on the right, never on top of each other
-    const rows = items.slice(0, tiny ? 4 : small ? 5 : 8), two = !small, lh = two ? 46 : 20;
+    const hasPos = !small && items.some((x) => x.f?.pos);
+    const rows = items.slice(0, tiny ? 4 : small ? 5 : hasPos ? 7 : 8), two = !small, lh = hasPos ? 64 : two ? 46 : 20;
     const ys = spread(rows.map(({ y1, y2 }) => (y1 + y2) / 2), lh + 4, lh / 2 + 4, H * (two ? 0.86 : 0.8) - lh / 2);
     g.textBaseline = "middle";
     rows.forEach(({ z, f }, i) => {
@@ -76,12 +77,21 @@ export class ZoneLayer {
       g.font = f1; const wq = g.measureText(quiet).width;
       if (tiny && w.none) return; // a phone shows only zones where something happens
       const line2 = w.none ? wq : wb + dot + ws;
-      const bw = (two ? Math.max(wName + 12 + wRange, line2) : wName + (line2 ? 10 + line2 : 0)) + 20, x = small ? 4 : Math.max(4, W - bw - 8); // a small chart keeps the newest candles clear
+      const p = hasPos ? f?.pos?.[this.win] : null, sig = zoneSignal(p);
+      const l3 = p ? [`Long ${usd(p.new_long)}`, `Short ${usd(p.new_short)}`, sig?.text ?? ""] : [];
+      g.font = f1; const w3 = l3.map((t) => g.measureText(t).width), line3 = l3.length ? w3[0] + w3[1] + w3[2] + 28 : 0;
+      const bw = (two ? Math.max(wName + 12 + wRange, line2, line3) : wName + (line2 ? 10 + line2 : 0)) + 20, x = small ? 4 : Math.max(4, W - bw - 8); // a small chart keeps the newest candles clear
       g.fillStyle = tokA("bg", 0.9); g.strokeStyle = col(z, f?.inside ? 1 : 0.6); g.lineWidth = f?.inside ? 2 : 1;
       g.beginPath(); g.roundRect(x, y - lh / 2, bw, lh, two ? 10 : 6); g.fill(); g.stroke();
-      const yA = two ? y - 11 : y, yB = two ? y + 10 : y; let xB = x + 10;
+      const yA = hasPos ? y - 20 : two ? y - 11 : y, yB = hasPos ? y + 1 : two ? y + 10 : y; let xB = x + 10;
       g.font = f1; g.fillStyle = col(z, 1); g.fillText(name, x + 10, yA);
       if (two) { g.fillStyle = tok("text-2"); g.fillText(range, x + 22 + wName, yA); } else xB = x + 20 + wName;
+      if (l3.length) {
+        const yC = y + 21; g.font = f1;
+        g.fillStyle = tok("up"); g.fillText(l3[0], x + 10, yC);
+        g.fillStyle = tok("down"); g.fillText(l3[1], x + 22 + w3[0], yC);
+        if (sig) { g.fillStyle = sig.kind === "plain" ? tok("text-2") : tok(sig.kind); g.fillText(l3[2], x + 38 + w3[0] + w3[1], yC); }
+      }
       if (w.none) { g.fillStyle = tok("text-3"); g.fillText(quiet, xB, yB); return; }
       g.font = f2; g.fillStyle = tok("up"); g.fillText(b, xB, yB); g.fillStyle = tok("down"); g.fillText(q, xB + wb + dot, yB);
     });

@@ -3,6 +3,8 @@ import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { ApiError, apiGet } from "../api";
 import { Paywall } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
+import Footprint from "../components/Footprint";
+import ZonePositions from "../components/ZonePositions";
 import ZoneLive, { zoneSays } from "../components/ZoneLive";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
@@ -16,7 +18,7 @@ const WINS: [Win, string][] = [["1m", "Last minute"], ["5m", "5 minutes"], ["1h"
 const KEY = "fr.zonePage";
 
 /** #/zones/BTC/15m: one big chart that shows the real buys and sells inside every zone, live. */
-export default function Zones({ parts }: { parts: string[] }) {
+export default function Zones({ parts, base = "#/zones", head }: { parts: string[]; base?: string; head?: React.ReactNode }) {
   const coin = (parts[0] || "BTC").toUpperCase().replace(/USDT$/, "").replace(/[^A-Z0-9]/g, "") || "BTC";
   const tf = TFS.includes(parts[1]) ? parts[1] : "15m";
   const sym = `${coin}USDT`;
@@ -44,12 +46,12 @@ export default function Zones({ parts }: { parts: string[] }) {
   const zones = useMemo(() => (d && last ? zonesOf(d, last[4], picked(pick)) : []), [sig, pick, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const flow = useZoneFlow(sym, zones, 1000);
   const px = flow.d?.price ?? last?.[4] ?? 0;
-  const go = (c: string, t = tf) => { location.hash = `#/zones/${c}/${t}`; };
+  const go = (c: string, t = tf) => { location.hash = `${base}/${c}/${t}`; };
   const needs = !!d?.limited && pick !== "all" && pick !== "levels";
 
   return (
     <div className="page zonespage">
-      <div className="pagehead"><div><h1>Live Zones</h1><p>Real buys and sells inside every zone, right now. Pick the zones you trade.</p></div></div>
+      {head ?? <div className="pagehead"><div><h1>Live Zones</h1><p>Real buys and sells inside every zone, right now. Pick the zones you trade.</p></div></div>}
       <div className="toolbar wrap">
         <div className="seg">{COINS.map((c) => <button key={c} className={c === coin ? "on" : ""} onClick={() => go(c)}>{c}</button>)}</div>
         <form onSubmit={(e) => { e.preventDefault(); const c = q.trim().toUpperCase().replace(/USDT$/, ""); if (/^[A-Z0-9]{1,15}$/.test(c)) { go(c); setQ(""); } }}>
@@ -70,14 +72,17 @@ export default function Zones({ parts }: { parts: string[] }) {
             {err && <p className="small warnline">{err}</p>}
             {flow.err === "none" && <p className="small warnline">{coin} is not among the busiest coins this server follows live, so there are no live trades to count. The chart and its zones still work.</p>}
             {needs && <p className="small">These zones come with the free trial, Lite and Pro. <a href="#/pricing">See plans</a></p>}
+            {flow.d?.positions === "locked" && <p className="small">Longs and shorts in each zone come with Pro and the free trial. <a href="#/pricing">See plans</a></p>}
+            {flow.d?.positions === "none" && <p className="small muted">Longs and shorts are not available for this coin right now.</p>}
             {d && !needs && zones.length === 0 && <p className="small muted">No open {PICKS.find(([k]) => k === pick)?.[1].toLowerCase()} on this time frame right now. Try another time frame.</p>}
             {d ? <BigChart id={key} d={d} px={flow.d ? px : 0} flow={flow} win={win} /> : !err && <div className="skel" style={{ height: "60vh" }} />}
             {d?.limited && <p className="small muted" style={{ margin: 0 }}>Free: support and resistance on BTC and ETH. Demand, supply, order blocks, gaps and every coin: free trial, Lite and Pro. <a href="#/pricing">See plans</a></p>}
           </section>
+          <Footprint symbol={sym} flow={flow} win={win} />
           <ZoneLive d={flow.d} zones={flow.zones} title="Every zone in detail" />
         </>
       )}
-      <p className="small muted disclaimer">Live trades from Binance spot and futures. A buy is a trade where the buyer took the price, a sell is one where the seller did. Every trade has both sides, and one person can make many trades. Not financial advice.</p>
+      <p className="small muted disclaimer">Live trades from Binance spot and futures. A buy is a trade where the buyer took the price, a sell is one where the seller did. Every trade has both sides, and one person can make many trades. Longs and shorts are estimated from how the number of open futures contracts changes. Not financial advice.</p>
     </div>
   );
 }
@@ -97,6 +102,7 @@ function Now({ flow, win }: { flow: ReturnType<typeof useZoneFlow>; win: Win }) 
           <span className="down"><b className="num">{s.sells === null ? usd(s.sell) : s.sells.toLocaleString("en-US")}</b><small>{s.sells === null ? "sold" : `sells, ${usd(s.sell)}`}</small></span>
           <span><b>{zoneSays(inn.f, win)}</b><small>{usd(all)} in total</small></span>
         </div>
+        <ZonePositions p={inn.f.pos?.[win]} big />
         {all > 0 && <div className="zbar big" aria-hidden="true"><i style={{ flexGrow: (s.buy / all) * 100 }} /><i style={{ flexGrow: (s.sell / all) * 100 }} /></div>}
       </div>
     );

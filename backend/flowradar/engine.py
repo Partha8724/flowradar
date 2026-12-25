@@ -6,6 +6,7 @@ and m == False means an aggressive market BUY.
 """
 from __future__ import annotations
 
+import math
 import time
 from array import array
 from collections import deque
@@ -93,6 +94,9 @@ class SymbolFlow:
         self.windows = {k: _Window(v) for k, v in WINDOWS.items()}
         self.history: deque[Bucket] = deque(maxlen=HISTORY_SEC)
         self.current: Bucket | None = None
+        # Footprint: for each of the last 61 minutes, how much was bought and sold at each price step.
+        self.foot_step = 0.0
+        self.foot: deque[list] = deque(maxlen=61)  # [minute, {step: [buys, buy_usd, sells, sell_usd]} or a packed array]
         self.recent_trades: deque[tuple] = deque(maxlen=400)  # (time_ms, price, qty, is_buy, usd, trade_id)
         # Binance aggregate-trade ids already counted. The same trade can arrive twice when two stream
         # connections overlap (a reconnect or a coin-list change): counting it again would double the volume.
@@ -237,6 +241,7 @@ class SymbolFlow:
                 b.whale_sells += 1
                 b.whale_sell_q += usd
                 tot_updates += [("whale_sells", 1), ("whale_sell_q", usd)]
+        self._foot_add(sec // 60, price, usd, is_buy)
         b.close = price
         b.cvd = self.cvd
         self.last_price = price
@@ -246,6 +251,29 @@ class SymbolFlow:
                 w.tot[f] += v
         self.recent_trades.append((t_ms, price, qty, is_buy, round(usd, 2), trade_id))
         return is_whale
+
+    def _foot_add(self, minute: int, price: float, usd: float, is_buy: bool) -> None:
+        if not self.foot_step:  # one step per coin, about 0.02% of its price, rounded to 1, 2 or 5
+            raw = price * 0.0002
+            base = 10.0 ** math.floor(math.log10(raw))
+            self.foot_step = next(base * k for k in (1, 2, 5, 10) if base * k >= raw * 0.999)
+        if not self.foot or minute > self.foot[-1][0]:
+            if self.foot:  # pack the finished minute to save memory
+                self.foot[-1][1] = array("d", [x for step, v in self.foot[-1][1].items() for x in (step, *v)])
+            self.foot.append([minute, {}])
+        row = self.foot[-1][1].setdefault(int(price / self.foot_step), [0, 0.0, 0, 0.0])
+        i = 0 if is_buy else 2
+        row[i] += 1
+        row[i + 1] += usd
+
+    def footprint(self, first_minute: int):
+        """(price, buys, buy_usd, sells, sell_usd) for every price step traded since first_minute."""
+        for minute, data in self.foot:
+            if minute < first_minute:
+                continue
+            rows = data.items() if isinstance(data, dict) else ((data[i], data[i + 1:i + 5]) for i in range(0, len(data), 5))
+            for step, v in rows:
+                yield (step + 0.5) * self.foot_step, v[0], v[1], v[2], v[3]
 
     def trades_after(self, cursor: int) -> list[tuple]:
         """Recent trades newer than the cursor (a trade id). A cursor that is a time in ms (from a page

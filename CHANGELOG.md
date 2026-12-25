@@ -1,5 +1,11 @@
 # Changelog
 
+## Big live chart in Charts, longs and shorts, footprint
+
+- #/charts now opens one big chart with every zone; the small charts are under "Several charts".
+- Each zone shows estimated new longs, new shorts and closing positions (from futures open interest; Pro and trial), with a plain signal.
+- Footprint: real buys and sells at each price inside a zone.
+
 ## 2026-12-22: the big Live Zones chart and order blocks
 
 - **Live Zones** (`#/zones/BTC/15m`): one big chart with the real buys and sells inside each zone written on it, updated every second.
