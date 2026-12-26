@@ -1,5 +1,12 @@
 # Changelog
 
+## Indicators and price action on the big chart
+
+- New **Indicators** button on the big chart (Charts and Live Zones). The choice is saved in the browser.
+- FlowRadar Price Action, drawn automatically: market structure (BOS, CHoCH) with zig-zag, trend lines, liquidity levels and sweeps.
+- EMA, SMA, VWAP, Supertrend, Ichimoku, RSI, MACD, Stochastic, Bollinger Bands, ATR, volume profile, automatic Fibonacci.
+- Free: EMA, SMA, RSI and volume (BTC and ETH). Everything else: trial, Lite and Pro.
+
 ## Big live chart in Charts, longs and shorts, footprint
 
 - #/charts now opens one big chart with every zone; the small charts are under "Several charts".

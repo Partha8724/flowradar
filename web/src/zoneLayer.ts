@@ -32,6 +32,7 @@ export class ZoneLayer {
   private zones: ZoneDef[] = [];
   private flow: ZoneAnswer | null = null;
   private win: Win = "5m";
+  labels = true;
   constructor(private big = false) {}
 
   attached(p: SeriesAttachedParameter<Time>) { this.chart = p.chart as IChartApi; this.series = p.series as ISeriesApi<"Candlestick">; this.redraw = p.requestUpdate; }
@@ -61,6 +62,7 @@ export class ZoneLayer {
       g.fillStyle = col(z, 0.8);
       g.fillRect(x0, y1, W - x0, 1); g.fillRect(x0, y1 + h - 1, W - x0, 1);
     }
+    if (!this.labels) { g.restore(); return; }
     // labels: the nearest zones only, on the right, never on top of each other
     const hasPos = !small && items.some((x) => x.f?.pos);
     const rows = items.slice(0, tiny ? 4 : small ? 5 : hasPos ? 7 : 8), two = !small, lh = hasPos ? 64 : two ? 46 : 20;

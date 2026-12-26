@@ -2039,3 +2039,7 @@ button.replaysell:hover:not(:disabled) { background: color-mix(in srgb, var(--do
 .foottable td span { position: relative; } .foottable td.s { text-align: right; } .foottable small { color: var(--text-3); margin-left: 4px; }
 .foottable tr.poc > * { border-block: 1.5px solid var(--warn); }
 .pagehead .chartviews { align-self: center; }
+.indmenu { position: relative; justify-self: start; z-index: 6; } .indmenu > button { font-weight: 600; }
+.indpanel { position: absolute; left: 0; top: calc(100% + 6px); width: min(560px, 86vw); max-height: 62vh; overflow: auto; padding: 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--hair-2); display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; box-shadow: 0 18px 50px rgb(0 0 0 / 0.5); }
+.indpanel fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; align-content: start; } .indpanel legend { font-weight: 700; margin-bottom: 6px; } .indpanel .locked { color: var(--text-3); } .indpanel p { grid-column: 1 / -1; margin: 0; }
+.zstack { display: grid; gap: 6px; } .zstack > * { min-width: 0; } .oscpane { border-top: 1px solid var(--hair); padding-top: 4px; } .oscpane > div { height: 130px; width: 100%; }

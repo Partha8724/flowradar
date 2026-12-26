@@ -9,6 +9,9 @@ import ZoneLive, { zoneSays } from "../components/ZoneLive";
 import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
 import { ZoneLayer } from "../zoneLayer";
+import { IndicatorMenu, Oscillators, useHistory, useIndicators } from "../components/Indicators";
+import { bollinger, ema, ichimoku, sma, supertrend, vwap, type Bar, type Id, type Line } from "../indicators";
+import { PaLayer } from "../paLayer";
 import { picked, PICKS, useZoneFlow, zonesOf, type Levels, type Pick, type Win } from "../zones";
 
 type Data = Levels & { symbol: string; candles: number[][]; live: number[] | null };
@@ -48,6 +51,9 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
   const px = flow.d?.price ?? last?.[4] ?? 0;
   const go = (c: string, t = tf) => { location.hash = `${base}/${c}/${t}`; };
   const needs = !!d?.limited && pick !== "all" && pick !== "levels";
+  const paid = !!d && !d.limited;
+  const ind = useIndicators(paid);
+  const history = useHistory(sym, tf);
 
   return (
     <div className="page zonespage">
@@ -75,7 +81,8 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
             {flow.d?.positions === "locked" && <p className="small">Longs and shorts in each zone come with Pro and the free trial. <a href="#/pricing">See plans</a></p>}
             {flow.d?.positions === "none" && <p className="small muted">Longs and shorts are not available for this coin right now.</p>}
             {d && !needs && zones.length === 0 && <p className="small muted">No open {PICKS.find(([k]) => k === pick)?.[1].toLowerCase()} on this time frame right now. Try another time frame.</p>}
-            {d ? <BigChart id={key} d={d} px={flow.d ? px : 0} flow={flow} win={win} /> : !err && <div className="skel" style={{ height: "60vh" }} />}
+            <IndicatorMenu on={ind.on} toggle={ind.toggle} paid={paid} />
+            {d ? <BigChart id={key} d={d} px={flow.d ? px : 0} flow={flow} win={win} on={ind.on} history={history} tf={tf} /> : !err && <div className="skel" style={{ height: "60vh" }} />}
             {d?.limited && <p className="small muted" style={{ margin: 0 }}>Free: support and resistance on BTC and ETH. Demand, supply, order blocks, gaps and every coin: free trial, Lite and Pro. <a href="#/pricing">See plans</a></p>}
           </section>
           <Footprint symbol={sym} flow={flow} win={win} />
@@ -116,7 +123,18 @@ function Now({ flow, win }: { flow: ReturnType<typeof useZoneFlow>; win: Win }) 
   );
 }
 
-function BigChart({ id, d, px, flow, win }: { id: string; d: Data; px: number; flow: ReturnType<typeof useZoneFlow>; win: Win }) {
+function BigChart({ id, d, px, flow, win, on, history, tf }: { id: string; d: Data; px: number; flow: ReturnType<typeof useZoneFlow>; win: Win; on: Set<Id>; history: Bar[]; tf: string }) {
+  const [pa] = useState(() => new PaLayer());
+  const [chart, setChart] = useState<IChartApi | null>(null);
+  const lines = useRef<ISeriesApi<"Line">[]>([]);
+  // the chart's candles (seconds), and a longer history ending with the same newest candle for slow averages
+  const shownRows = d.live ? [...d.candles, d.live] : d.candles;
+  const own: Bar[] = shownRows.map((r) => ({ t: r[0] / 1000, o: r[1], h: r[2], l: r[3], c: r[4], v: r[6] ?? 0 }));
+  const older = history.filter((x) => own.length && x.t < own[0].t);
+  const long = [...older, ...own];
+  const stamp = `${id}|${long.length}|${own[own.length - 1]?.t}|${own[own.length - 1]?.c}`;
+  const onKey = [...on].sort().join();
+  const oscBars = useMemo(() => long, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   const box = useRef<HTMLDivElement>(null);
   const [layer] = useState(() => new ZoneLayer(true));
   const api = useRef<{ ch: IChartApi; s: ISeriesApi<"Candlestick">; all: ISeriesApi<"Histogram">; bought: ISeriesApi<"Histogram"> } | null>(null);
@@ -129,19 +147,21 @@ function BigChart({ id, d, px, flow, win }: { id: string; d: Data; px: number; f
     import("lightweight-charts").then((lc) => {
       if (gone) return;
       const ch = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-2"), fontSize: 12, fontFamily: "Inter, sans-serif", attributionLogo: false },
-        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.18 } },
+        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.18 }, minimumWidth: 84 },
         timeScale: { borderColor: tok("hair"), timeVisible: true, rightOffset: el.clientWidth < 560 ? 3 : 52 }, localization: { priceFormatter: (p: number) => price(p) } });
       const s = ch.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
       const hist = () => ch.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
       const all = hist(), bought = hist();
       ch.priceScale("vol").applyOptions({ scaleMargins: { top: 0.87, bottom: 0 } });
       s.attachPrimitive(layer as unknown as Parameters<typeof s.attachPrimitive>[0]);
+      s.attachPrimitive(pa as unknown as Parameters<typeof s.attachPrimitive>[0]);
       api.current = { ch, s, all, bought };
+      setChart(ch);
       shown.current = "";
       setReady(true);
     });
-    return () => { gone = true; api.current?.ch.remove(); api.current = null; };
-  }, [layer]);
+    return () => { gone = true; lines.current = []; setChart(null); api.current?.ch.remove(); api.current = null; };
+  }, [layer, pa]);
   useEffect(() => {
     const a = api.current;
     if (!a) return;
@@ -163,6 +183,42 @@ function BigChart({ id, d, px, flow, win }: { id: string; d: Data; px: number; f
     b[4] = px; b[2] = Math.max(b[2], px); b[3] = Math.min(b[3], px);
     a.s.update({ time: (b[0] / 1000) as UTCTimestamp, open: b[1], high: b[2], low: b[3], close: b[4] });
   }, [px, ready, d]);
+  useEffect(() => { // indicators drawn on the price chart
+    const a = api.current;
+    if (!a) return;
+    lines.current.forEach((s) => a.ch.removeSeries(s));
+    lines.current = [];
+    const at = older.length;
+    const step = tf.endsWith("m") ? 60 * parseInt(tf, 10) : tf.endsWith("h") ? 3600 * parseInt(tf, 10) : 86400;
+    const add = (v: Line, color: string, width: 1 | 2 = 2) => {
+      const data = v.slice(at).flatMap((value, i) => {
+        const time = (long[at + i]?.t ?? long[long.length - 1].t + step * (at + i - long.length + 1)) as UTCTimestamp; // the cloud goes ahead of the price
+        return [value === null ? { time } : { time, value }];
+      });
+      const s = a.ch.addLineSeries({ color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
+      s.setData(data);
+      lines.current.push(s);
+    };
+    const c = long.map((x) => x.c);
+    let cloud: { a: Line; b: Line } | null = null;
+    if (long.length) {
+      if (on.has("ema")) { add(ema(c, 20), tok("accent")); add(ema(c, 50), tok("warn")); add(ema(c, 200), tok("liq")); }
+      if (on.has("sma")) { add(sma(c, 50), tokA("accent", 0.6), 1); add(sma(c, 200), tokA("liq", 0.6), 1); }
+      if (on.has("vwap") && tf !== "1d" && tf !== "4h") add(vwap(long), tok("text"), 1);
+      if (on.has("bollinger")) { const b = bollinger(c); add(b.up, tokA("accent", 0.7), 1); add(b.mid, tokA("text", 0.4), 1); add(b.low, tokA("accent", 0.7), 1); }
+      if (on.has("supertrend")) { const s = supertrend(long); add(s.up, tok("up")); add(s.down, tok("down")); }
+      if (on.has("ichimoku")) { const i = ichimoku(long); add(i.tenkan, tok("accent"), 1); add(i.kijun, tok("down"), 1); add(i.spanA, tokA("up", 0.7), 1); add(i.spanB, tokA("down", 0.7), 1); cloud = { a: i.spanA.slice(at), b: i.spanB.slice(at) }; }
+    }
+    a.all.applyOptions({ visible: on.has("volume") });
+    a.bought.applyOptions({ visible: on.has("volume") });
+    layer.labels = on.has("labels");
+    pa.set(own, on, cloud);
+  }, [stamp, onKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { layer.set(flow.zones, flow.d, win); }, [layer, flow.zones, flow.d, win, ready]);
-  return <div ref={box} className="zchart" role="img" aria-label="Candle chart with live buys and sells in each zone" />;
+  return (
+    <div className="zstack">
+      <div ref={box} className="zchart" role="img" aria-label="Candle chart with zones, price action and indicators" />
+      <Oscillators chart={chart} bars={oscBars} from={own[0]?.t ?? 0} on={on} />
+    </div>
+  );
 }
