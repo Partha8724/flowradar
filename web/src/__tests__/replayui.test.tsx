@@ -74,7 +74,7 @@ describe("Bar replay", () => {
   });
 
   it("plays on its own and stops at the newest finished candle", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW * 1000 + 1000 }); // a minute must not pass mid-test
     try {
       render(<Replay market="spot" symbol="BTCUSDT" interval="1m" onExit={() => {}} />);
       await waitFor(() => expect(shown.length).toBeGreaterThan(900));
