@@ -1,5 +1,5 @@
 /** Chart indicators and price action, calculated from candles. A value is null until there is enough history for it. */
-export type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
+export type Bar = { t: number; o: number; h: number; l: number; c: number; v: number; b?: number };
 export type Line = (number | null)[];
 
 export function sma(x: Line, n: number): Line {
@@ -189,7 +189,7 @@ export const GROUPS: [string, [Id, string][]][] = [
   ["Trend", [["ema", "EMA 20, 50, 200"], ["sma", "SMA 50, 200"], ["vwap", "VWAP"], ["supertrend", "Supertrend"], ["ichimoku", "Ichimoku cloud"]]],
   ["Momentum", [["rsi", "RSI"], ["macd", "MACD"], ["stoch", "Stochastic"]]],
   ["Range and volume", [["bollinger", "Bollinger Bands"], ["atr", "ATR"], ["profile", "Volume profile"], ["volume", "Volume bars"]]],
-  ["Drawing", [["fib", "Automatic Fibonacci"], ["labels", "Numbers on zones"]]],
+  ["Drawing", [["fib", "Automatic Fibonacci"], ["labels", "Big number boxes on zones"]]],
 ];
 export const FREE: Id[] = ["ema", "sma", "rsi", "volume", "labels"];
-export const DEFAULT_ON: Id[] = ["structure", "trendlines", "liquidity", "volume", "labels"];
+export const DEFAULT_ON: Id[] = ["structure", "trendlines", "liquidity", "volume"];

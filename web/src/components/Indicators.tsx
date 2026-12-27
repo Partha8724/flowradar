@@ -5,7 +5,7 @@ import { price } from "../format";
 import { atr, DEFAULT_ON, FREE, GROUPS, macd, rsi, stochastic, type Bar, type Id, type Line } from "../indicators";
 import { tok, tokA } from "../theme";
 
-const KEY = "fr.indicators";
+const KEY = "fr.indicators2"; // 2: big boxes on zones are now off unless chosen
 
 /** Which indicators are on, saved in this browser. A free visitor keeps only the free ones. */
 export function useIndicators(paid: boolean): { on: Set<Id>; toggle: (id: Id) => void } {
@@ -48,8 +48,8 @@ export function useHistory(symbol: string, tf: string): Bar[] {
   const k = `${symbol}|${tf}`;
   useEffect(() => {
     let gone = false;
-    const load = () => apiGet<{ candles: number[][] }>(`/api/klines/spot/${symbol}?interval=${tf}&limit=500`)
-      .then((j) => { if (!gone) setR({ k, bars: (j.candles ?? []).map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v })) }); }).catch(() => { /* the chart's own candles are used */ });
+    const load = () => apiGet<{ candles: number[][] }>(`/api/klines/spot/${symbol}?interval=${tf}&limit=1000`)
+      .then((j) => { if (!gone) setR({ k, bars: (j.candles ?? []).map(([t, o, h, l, c, v, b]) => ({ t, o, h, l, c, v, b: b >= 0 ? b : undefined })) }); }).catch(() => { /* the chart's own candles are used */ });
     void load();
     const iv = window.setInterval(load, 30_000);
     return () => { gone = true; window.clearInterval(iv); };
@@ -76,7 +76,7 @@ function Pane({ id, chart, bars, from }: { id: keyof typeof TITLE; chart: IChart
     import("lightweight-charts").then((lc) => {
       if (gone) return;
       sub = lc.createChart(el, { autoSize: true, handleScroll: false, handleScale: false, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), fontSize: 11, attributionLogo: false },
-        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair"), minimumWidth: 84 }, timeScale: { visible: false } });
+        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair"), minimumWidth: el.clientWidth < 560 ? 58 : 84 }, timeScale: { visible: false } });
       const first = bars.findIndex((x) => x.t >= from), at = first < 0 ? bars.length : first;
       const data = (l: Line, color?: (v: number) => string) => bars.slice(at).map((x, i) => { const v = l[at + i]; return v === null ? { time: x.t as UTCTimestamp } : { time: x.t as UTCTimestamp, value: v, ...(color ? { color: color(v) } : {}) }; });
       const add = (l: Line, color: string) => { const s = sub!.addLineSeries({ color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true }); s.setData(data(l)); return s; };

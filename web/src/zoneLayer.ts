@@ -47,6 +47,21 @@ export class ZoneLayer {
     }];
   }
 
+  /** One short name per zone at the right edge, so the candles stay easy to see. A tag that would cover another is left out. */
+  private tags(g: CanvasRenderingContext2D, W: number, items: { z: ZoneDef; f: ZoneFlow | undefined; y1: number; y2: number }[]) {
+    const taken: number[] = [];
+    g.textBaseline = "middle"; g.textAlign = "right"; g.font = "700 11px Inter, sans-serif";
+    for (const { z, f, y1, y2 } of [...items].sort((a, b) => Number(!!b.f?.inside) - Number(!!a.f?.inside))) {
+      const y = (y1 + y2) / 2;
+      if (taken.some((o) => Math.abs(o - y) < 16)) continue;
+      taken.push(y);
+      const w = zoneWords(f, this.win), t = f?.inside && !w.none ? `${z.label}: ${w.buys}, ${w.sells}` : z.label.replace("Order block", "Block");
+      g.lineWidth = 3; g.strokeStyle = tok("bg"); g.strokeText(t, W - 4, y);
+      g.fillStyle = tok(z.kind === "up" ? "up" : z.kind === "down" ? "down" : z.kind === "warn" ? "warn" : "text"); g.fillText(t, W - 4, y);
+    }
+    g.textAlign = "left";
+  }
+
   private draw(g: CanvasRenderingContext2D, W: number, H: number) {
     const s = this.series, ch = this.chart;
     if (!s || !ch || !this.zones.length) return;
@@ -62,7 +77,7 @@ export class ZoneLayer {
       g.fillStyle = col(z, 0.8);
       g.fillRect(x0, y1, W - x0, 1); g.fillRect(x0, y1 + h - 1, W - x0, 1);
     }
-    if (!this.labels) { g.restore(); return; }
+    if (!this.labels) { this.tags(g, W, items); g.restore(); return; }
     // labels: the nearest zones only, on the right, never on top of each other
     const hasPos = !small && items.some((x) => x.f?.pos);
     const rows = items.slice(0, tiny ? 4 : small ? 5 : hasPos ? 7 : 8), two = !small, lh = hasPos ? 64 : two ? 46 : 20;

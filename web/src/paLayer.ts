@@ -1,5 +1,7 @@
 import type { IChartApi, ISeriesApi, Logical, SeriesAttachedParameter, Time } from "lightweight-charts";
 import { fibonacci, liquidity, structure, trendlines, volumeProfile, zigzag, type Bar, type Id, type Line } from "./indicators";
+import { indexAt, type Drawing, type Point } from "./drawings";
+import { price } from "./format";
 import { tok, tokA } from "./theme";
 
 /** Price action, Fibonacci, volume profile and the Ichimoku cloud, drawn by the chart so they move with it. */
@@ -14,6 +16,10 @@ export class PaLayer {
   attached(p: SeriesAttachedParameter<Time>) { this.chart = p.chart as IChartApi; this.series = p.series as ISeriesApi<"Candlestick">; this.redraw = p.requestUpdate; }
   detached() { this.chart = null; this.series = null; this.redraw = null; }
   set(bars: Bar[], on: Set<Id>, cloud: { a: Line; b: Line } | null) { this.bars = bars; this.on = on; this.cloud = cloud; this.redraw?.(); }
+  private mine: Drawing[] = [];
+  private pending: Point | null = null;
+  private step = 900;
+  draws(list: Drawing[], pending: Point | null, step: number) { this.mine = list; this.pending = pending; this.step = step; this.redraw?.(); }
   updateAllViews() { /* everything is read while drawing */ }
   paneViews() {
     const draw = (g: CanvasRenderingContext2D, W: number) => this.draw(g, W);
@@ -22,7 +28,7 @@ export class PaLayer {
 
   private draw(g: CanvasRenderingContext2D, W: number) {
     const s = this.series, ch = this.chart, b = this.bars;
-    if (!s || !ch || b.length < 20) return;
+    if (!s || !ch || !b.length) return;
     const X = (i: number) => ch.timeScale().logicalToCoordinate(i as Logical) as number | null;
     const Y = (p: number) => s.priceToCoordinate(p) as number | null;
     const line = (x1: number | null, y1: number | null, x2: number | null, y2: number | null, color: string, width = 1, dash: number[] = []) => {
@@ -39,6 +45,13 @@ export class PaLayer {
       g.lineWidth = 3; g.strokeStyle = tok("bg"); g.strokeText(t, x, y + (below ? 3 : -3)); g.fillStyle = color; g.fillText(t, x, y + (below ? 3 : -3));
     };
     g.save();
+    const times = b.map((x) => x.t), xt = (t: number) => X(indexAt(times, t, this.step));
+    for (const d of this.mine) {
+      if (d.kind === "level") { const y = Y(d.p); line(0, y, W, y, tok("accent"), 1.5); text(price(d.p), 40, y, tok("accent")); }
+      else line(xt(d.a.t), Y(d.a.p), xt(d.b.t), Y(d.b.p), tok("accent"), 2);
+    }
+    if (this.pending) { const x = xt(this.pending.t), y = Y(this.pending.p); if (x !== null && y !== null) { g.fillStyle = tok("accent"); g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); } }
+    if (b.length < 20) { g.restore(); return; }
     if (this.on.has("ichimoku") && this.cloud) {
       const { a, b: bb } = this.cloud;
       for (let i = 1; i < a.length; i++) {
@@ -50,7 +63,7 @@ export class PaLayer {
       }
     }
     if (this.on.has("profile")) {
-      const rows = volumeProfile(b), most = Math.max(...rows.map((r) => r.volume), 1), wide = Math.min(W * 0.18, 180);
+      const rows = volumeProfile(b.slice(-200)), most = Math.max(...rows.map((r) => r.volume), 1), wide = Math.min(W * 0.18, 180);
       for (const r of rows) {
         const y1 = Y(r.hi), y2 = Y(r.lo);
         if (y1 === null || y2 === null) continue;

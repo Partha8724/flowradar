@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { heikin, indexAt, timeAt } from "../drawings";
 import { bollinger, ema, fibonacci, liquidity, macd, rsi, sma, structure, supertrend, trendlines, volumeProfile, type Bar } from "../indicators";
 
 const bars = (closes: number[]): Bar[] => closes.map((c, i) => ({ t: i * 60, o: i ? closes[i - 1] : c, h: Math.max(c, i ? closes[i - 1] : c) + 0.5, l: Math.min(c, i ? closes[i - 1] : c) - 0.5, c, v: 10 }));
@@ -39,5 +40,14 @@ describe("indicators", () => {
     const f = fibonacci(path([100, 200]))!;
     expect(f.levels[0][1]).toBeGreaterThan(f.levels[6][1]);
     expect(volumeProfile(bars([1, 2, 3, 2, 1])).reduce((a, r) => a + r.volume, 0)).toBeCloseTo(50);
+  });
+});
+
+describe("drawings", () => {
+  it("keeps a point's place between candles and past the newest, and Heikin Ashi stays inside its own range", () => {
+    const times = [0, 60, 120];
+    expect(indexAt(times, 90, 60)).toBe(1.5);
+    expect(timeAt(times, indexAt(times, 300, 60), 60)).toBe(300);
+    expect(heikin(bars([1, 3, 2])).every((b) => b.h >= Math.max(b.o, b.c) && b.l <= Math.min(b.o, b.c))).toBe(true);
   });
 });

@@ -1982,7 +1982,7 @@ class FlowRadar:
         try:  # Binance's own forming candle is exact for every time frame (the live feed only remembers the last hour)
             for k in await self.klines.get("spot", sym, tf, 2):
                 if (k[0] if k[0] > 1e12 else k[0] * 1000) == start:
-                    live = [start, k[1], k[2], k[3], k[4], 0.0, float(k[5])]
+                    live = [start, k[1], k[2], k[3], k[4], 0.0, float(k[6])]  # in dollars, like the finished candles
                     if f is not None and f.last_price > 0:  # newer than Binance's few-seconds cache
                         live[4] = f.last_price
                         live[2], live[3] = max(live[2], f.last_price), min(live[3], f.last_price)

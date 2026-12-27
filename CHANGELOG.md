@@ -1,5 +1,13 @@
 # Changelog
 
+## An easier chart, like a trading terminal
+
+- Big chart: top bar with time frames, chart type (Candles, Heikin Ashi, Line, Area), Indicators, Price line, Trend line, Latest, Full screen.
+- Open, High, Low, Close and volume of the candle under the pointer. Up to 1000 candles of history.
+- Zones show a short name by default; the big number boxes are now an option in Indicators.
+- Your own lines are saved in the browser for each coin.
+- Fix: the volume of the forming candle on the zone chart was in coins instead of dollars.
+
 ## Indicators and price action on the big chart
 
 - New **Indicators** button on the big chart (Charts and Live Zones). The choice is saved in the browser.

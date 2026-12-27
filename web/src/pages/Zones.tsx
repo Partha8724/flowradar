@@ -12,6 +12,7 @@ import { ZoneLayer } from "../zoneLayer";
 import { IndicatorMenu, Oscillators, useHistory, useIndicators } from "../components/Indicators";
 import { bollinger, ema, ichimoku, sma, supertrend, vwap, type Bar, type Id, type Line } from "../indicators";
 import { PaLayer } from "../paLayer";
+import { heikin, loadDrawings, saveDrawings, timeAt, type Drawing, type Point, type Tool } from "../drawings";
 import { picked, PICKS, useZoneFlow, zonesOf, type Levels, type Pick, type Win } from "../zones";
 
 type Data = Levels & { symbol: string; candles: number[][]; live: number[] | null };
@@ -19,6 +20,9 @@ const COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "SUI", "LINK", 
 const TFS = ["5m", "15m", "1h", "4h", "1d"];
 const WINS: [Win, string][] = [["1m", "Last minute"], ["5m", "5 minutes"], ["1h", "1 hour"]];
 const KEY = "fr.zonePage";
+type Kind = "candles" | "heikin" | "line" | "area";
+const KINDS: [Kind, string][] = [["candles", "Candles"], ["heikin", "Heikin Ashi"], ["line", "Line"], ["area", "Area"]];
+const stepOf = (tf: string) => (tf.endsWith("m") ? 60 : tf.endsWith("h") ? 3600 : 86400) * parseInt(tf, 10);
 
 /** #/zones/BTC/15m: one big chart that shows the real buys and sells inside every zone, live. */
 export default function Zones({ parts, base = "#/zones", head }: { parts: string[]; base?: string; head?: React.ReactNode }) {
@@ -41,7 +45,8 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
       .catch((e: unknown) => { if (gone) return; if (e instanceof ApiError && e.status === 402) setLocked(true); else setErr(e instanceof ApiError && e.status === 404 ? `${coin} was not found on Binance.` : "The chart can't load right now. Trying again."); }); };
     load();
     const iv = window.setInterval(load, 8000);
-    return () => { gone = true; window.clearInterval(iv); };
+    document.addEventListener("visibilitychange", load); // fresh candles as soon as the tab is seen again
+    return () => { gone = true; window.clearInterval(iv); document.removeEventListener("visibilitychange", load); };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = r?.k === key ? r.d : null;
   const last = d ? d.live ?? d.candles[d.candles.length - 1] : null;
@@ -62,27 +67,24 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
         <div className="seg">{COINS.map((c) => <button key={c} className={c === coin ? "on" : ""} onClick={() => go(c)}>{c}</button>)}</div>
         <form onSubmit={(e) => { e.preventDefault(); const c = q.trim().toUpperCase().replace(/USDT$/, ""); if (/^[A-Z0-9]{1,15}$/.test(c)) { go(c); setQ(""); } }}>
           <input className="search" placeholder="Any coin, e.g. PEPE" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Coin" /></form>
-        <div className="seg">{TFS.map((t) => <button key={t} className={t === tf ? "on" : ""} onClick={() => go(coin, t)}>{t}</button>)}</div>
-      </div>
-      <div className="zpicks" role="group" aria-label="Which zones">
-        {PICKS.map(([k, l]) => <button key={k} className={pick === k ? "on" : ""} aria-pressed={pick === k} onClick={() => setPick(k)}>{l}</button>)}
       </div>
       {locked ? <div style={{ maxWidth: 640 }}><Paywall feature="learn" title={`Live Zones on ${coin} and every coin`} /></div> : (
         <>
+          <ChartCard coin={coin} tf={tf} onTf={(t) => go(coin, t)} px={px} day={d && last ? last : null} ind={ind} paid={paid}>
+            {(view) => (d ? <BigChart id={key} sym={sym} d={d} px={flow.d ? px : 0} flow={flow} win={win} on={ind.on} history={history} tf={tf} {...view} /> : !err && <div className="skel" style={{ height: "60vh" }} />)}
+          </ChartCard>
+          {err && <p className="small warnline">{err}</p>}
           <section className="card zbig">
-            <div className="row between wrap" style={{ gap: 12 }}>
-              <div className="row" style={{ gap: 10 }}><CoinIcon base={coin} size={30} /><b className="zsym">{coin}/USDT</b><b className="num zpx">{px ? price(px) : ""}</b></div>
-              <div className="seg" role="group" aria-label="Count trades from">{WINS.map(([k, l]) => <button key={k} className={win === k ? "on" : ""} aria-pressed={win === k} onClick={() => setWin(k)}>{l}</button>)}</div>
+            <div className="zpicks" role="group" aria-label="Which zones">
+              {PICKS.map(([k, l]) => <button key={k} className={pick === k ? "on" : ""} aria-pressed={pick === k} onClick={() => setPick(k)}>{l}</button>)}
             </div>
+            <div className="seg" role="group" aria-label="Count trades from" style={{ justifySelf: "start" }}>{WINS.map(([k, l]) => <button key={k} className={win === k ? "on" : ""} aria-pressed={win === k} onClick={() => setWin(k)}>{l}</button>)}</div>
             <Now flow={flow} win={win} />
-            {err && <p className="small warnline">{err}</p>}
             {flow.err === "none" && <p className="small warnline">{coin} is not among the busiest coins this server follows live, so there are no live trades to count. The chart and its zones still work.</p>}
             {needs && <p className="small">These zones come with the free trial, Lite and Pro. <a href="#/pricing">See plans</a></p>}
             {flow.d?.positions === "locked" && <p className="small">Longs and shorts in each zone come with Pro and the free trial. <a href="#/pricing">See plans</a></p>}
             {flow.d?.positions === "none" && <p className="small muted">Longs and shorts are not available for this coin right now.</p>}
             {d && !needs && zones.length === 0 && <p className="small muted">No open {PICKS.find(([k]) => k === pick)?.[1].toLowerCase()} on this time frame right now. Try another time frame.</p>}
-            <IndicatorMenu on={ind.on} toggle={ind.toggle} paid={paid} />
-            {d ? <BigChart id={key} d={d} px={flow.d ? px : 0} flow={flow} win={win} on={ind.on} history={history} tf={tf} /> : !err && <div className="skel" style={{ height: "60vh" }} />}
             {d?.limited && <p className="small muted" style={{ margin: 0 }}>Free: support and resistance on BTC and ETH. Demand, supply, order blocks, gaps and every coin: free trial, Lite and Pro. <a href="#/pricing">See plans</a></p>}
           </section>
           <Footprint symbol={sym} flow={flow} win={win} />
@@ -91,6 +93,45 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
       )}
       <p className="small muted disclaimer">Live trades from Binance spot and futures. A buy is a trade where the buyer took the price, a sell is one where the seller did. Every trade has both sides, and one person can make many trades. Longs and shorts are estimated from how the number of open futures contracts changes. Not financial advice.</p>
     </div>
+  );
+}
+
+type View = { kind: Kind; tool: Tool; drawings: Drawing[]; addDrawing: (d: Drawing) => void; reset: number };
+
+/** The chart and its top bar: time frame, chart type, indicators, drawing and full screen. */
+function ChartCard({ coin, tf, onTf, px, day, ind, paid, children }: { coin: string; tf: string; onTf: (t: string) => void; px: number; day: number[] | null; ind: ReturnType<typeof useIndicators>; paid: boolean; children: (v: View) => React.ReactNode }) {
+  const sym = `${coin}USDT`;
+  const [kind, setKind] = useState<Kind>(() => { try { const k = localStorage.getItem("fr.chartKind") as Kind; return KINDS.some(([x]) => x === k) ? k : "candles"; } catch { return "candles"; } });
+  const [tool, setTool] = useState<Tool>("");
+  const [full, setFull] = useState(false);
+  const [reset, setReset] = useState(0);
+  const [mine, setMine] = useState<{ sym: string; list: Drawing[] }>(() => ({ sym, list: loadDrawings(sym) }));
+  const drawings = mine.sym === sym ? mine.list : loadDrawings(sym);
+  const keep = (list: Drawing[]) => { setMine({ sym, list }); saveDrawings(sym, list); };
+  useEffect(() => { try { localStorage.setItem("fr.chartKind", kind); } catch { /* ignore */ } }, [kind]);
+  useEffect(() => {
+    if (!full) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
+    document.addEventListener("keydown", esc);
+    document.body.classList.add("chartfull-open");
+    return () => { document.removeEventListener("keydown", esc); document.body.classList.remove("chartfull-open"); };
+  }, [full]);
+  return (
+    <section className={`card zbig chartcard ${full ? "full" : ""}`}>
+      <div className="row wrap" style={{ gap: 10 }}><CoinIcon base={coin} size={28} /><b className="zsym">{coin}/USDT</b><b className="num zpx">{px ? price(px) : ""}</b>{day && <span className="small muted">{tf} chart</span>}</div>
+      <div className="chartbar">
+        <div className="seg" role="group" aria-label="Time frame">{TFS.map((t) => <button key={t} className={t === tf ? "on" : ""} aria-pressed={t === tf} onClick={() => onTf(t)}>{t}</button>)}</div>
+        <select value={kind} onChange={(e) => setKind(e.target.value as Kind)} aria-label="Chart type">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <IndicatorMenu on={ind.on} toggle={ind.toggle} paid={paid} />
+        <button className={tool === "level" ? "on" : ""} aria-pressed={tool === "level"} onClick={() => setTool(tool === "level" ? "" : "level")}>Price line</button>
+        <button className={tool === "line" ? "on" : ""} aria-pressed={tool === "line"} onClick={() => setTool(tool === "line" ? "" : "line")}>Trend line</button>
+        {drawings.length > 0 && <><button onClick={() => keep(drawings.slice(0, -1))}>Undo line</button><button onClick={() => keep([])}>Clear lines</button></>}
+        <button onClick={() => setReset((n) => n + 1)}>Latest</button>
+        <button aria-pressed={full} onClick={() => setFull(!full)}>{full ? "Close full screen" : "Full screen"}</button>
+      </div>
+      {tool && <p className="small" style={{ margin: 0 }} role="status">{tool === "level" ? "Tap the chart to put a price line there." : "Tap the chart where the line starts, then where it ends."}</p>}
+      {children({ kind, tool, drawings, reset, addDrawing: (d) => { keep([...drawings, d]); setTool(""); } })}
+    </section>
   );
 }
 
@@ -123,22 +164,28 @@ function Now({ flow, win }: { flow: ReturnType<typeof useZoneFlow>; win: Win }) 
   );
 }
 
-function BigChart({ id, d, px, flow, win, on, history, tf }: { id: string; d: Data; px: number; flow: ReturnType<typeof useZoneFlow>; win: Win; on: Set<Id>; history: Bar[]; tf: string }) {
+function BigChart({ id, sym, d, px, flow, win, on, history, tf, kind, tool, drawings, addDrawing, reset }: { id: string; sym: string; d: Data; px: number; flow: ReturnType<typeof useZoneFlow>; win: Win; on: Set<Id>; history: Bar[]; tf: string } & View) {
   const [pa] = useState(() => new PaLayer());
   const [chart, setChart] = useState<IChartApi | null>(null);
   const lines = useRef<ISeriesApi<"Line">[]>([]);
   // the chart's candles (seconds), and a longer history ending with the same newest candle for slow averages
   const shownRows = d.live ? [...d.candles, d.live] : d.candles;
-  const own: Bar[] = shownRows.map((r) => ({ t: r[0] / 1000, o: r[1], h: r[2], l: r[3], c: r[4], v: r[6] ?? 0 }));
+  const own: Bar[] = shownRows.map((r) => ({ t: r[0] / 1000, o: r[1], h: r[2], l: r[3], c: r[4], v: r[6] ?? 0, b: r.length > 7 && r[7] >= 0 ? r[7] : undefined }));
   const older = history.filter((x) => own.length && x.t < own[0].t);
   const long = [...older, ...own];
+  const step = stepOf(tf);
   const stamp = `${id}|${long.length}|${own[own.length - 1]?.t}|${own[own.length - 1]?.c}`;
   const onKey = [...on].sort().join();
   const oscBars = useMemo(() => long, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   const box = useRef<HTMLDivElement>(null);
   const [layer] = useState(() => new ZoneLayer(true));
-  const api = useRef<{ ch: IChartApi; s: ISeriesApi<"Candlestick">; all: ISeriesApi<"Histogram">; bought: ISeriesApi<"Histogram"> } | null>(null);
-  const shown = useRef(""), bar = useRef<number[] | null>(null);
+  const api = useRef<{ ch: IChartApi; s: ISeriesApi<"Candlestick">; all: ISeriesApi<"Histogram">; bought: ISeriesApi<"Histogram">; flat: ISeriesApi<"Area"> | null } | null>(null);
+  const [hover, setHover] = useState<number | null>(null); // time of the candle under the pointer
+  const newest = useRef<{ raw: Bar; before: Bar | null } | null>(null);
+  const click = useRef<(x: number, y: number) => void>(() => {});
+  const pending = useRef<Point | null>(null);
+  const down = useRef<{ x: number; y: number } | null>(null); // our own taps: the chart library loses a second tap made quickly
+  const shown = useRef("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const el = box.current;
@@ -147,49 +194,80 @@ function BigChart({ id, d, px, flow, win, on, history, tf }: { id: string; d: Da
     import("lightweight-charts").then((lc) => {
       if (gone) return;
       const ch = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-2"), fontSize: 12, fontFamily: "Inter, sans-serif", attributionLogo: false },
-        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.18 }, minimumWidth: 84 },
-        timeScale: { borderColor: tok("hair"), timeVisible: true, rightOffset: el.clientWidth < 560 ? 3 : 52 }, localization: { priceFormatter: (p: number) => price(p) } });
+        grid: { vertLines: { color: tokA("text", 0.04) }, horzLines: { color: tokA("text", 0.04) } }, crosshair: { mode: 0 }, // the crosshair follows the pointer freely
+         rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.18 }, minimumWidth: el.clientWidth < 560 ? 58 : 84 },
+        timeScale: { borderColor: tok("hair"), timeVisible: true, rightOffset: el.clientWidth < 560 ? 3 : 12, minBarSpacing: 2 }, localization: { priceFormatter: (p: number) => price(p) } });
       const s = ch.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
       const hist = () => ch.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
       const all = hist(), bought = hist();
       ch.priceScale("vol").applyOptions({ scaleMargins: { top: 0.87, bottom: 0 } });
       s.attachPrimitive(layer as unknown as Parameters<typeof s.attachPrimitive>[0]);
       s.attachPrimitive(pa as unknown as Parameters<typeof s.attachPrimitive>[0]);
-      api.current = { ch, s, all, bought };
+      api.current = { ch, s, all, bought, flat: null };
+      ch.subscribeCrosshairMove?.((e) => setHover(typeof e.time === "number" ? e.time : null));
       setChart(ch);
       shown.current = "";
       setReady(true);
     });
     return () => { gone = true; lines.current = []; setChart(null); api.current?.ch.remove(); api.current = null; };
   }, [layer, pa]);
+  // the candles: a long history first, then the newest ones
   useEffect(() => {
     const a = api.current;
-    if (!a) return;
-    const rows = d.live ? [...d.candles, d.live] : d.candles, known = (r: number[]) => r.length > 7 && r[7] >= 0, T = (r: number[]) => (r[0] / 1000) as UTCTimestamp;
-    a.s.setData(rows.map((r) => ({ time: T(r), open: r[1], high: r[2], low: r[3], close: r[4] })));
-    a.all.setData(rows.map((r) => ({ time: T(r), value: r[6] ?? 0, color: known(r) ? tokA("down", 0.45) : tokA("text", 0.25) })));
-    a.bought.setData(rows.filter(known).map((r) => ({ time: T(r), value: r[7], color: tokA("up", 0.7) })));
-    bar.current = d.live ? [...d.live] : null;
-    if (shown.current !== id) { // a new coin or time frame: the newest 110 candles, big enough to read
-      shown.current = id;
-      const wide = (box.current?.clientWidth ?? 900) >= 560;
-      a.s.priceScale().applyOptions({ autoScale: true });
-      a.ch.timeScale().setVisibleLogicalRange({ from: rows.length - (wide ? 110 : 55), to: rows.length + (wide ? 52 : 3) });
+    if (!a || !long.length) return;
+    const T = (x: Bar) => x.t as UTCTimestamp, shape = kind === "heikin" ? heikin(long) : long, flat = kind === "line" || kind === "area";
+    const hidden = "rgba(0,0,0,0)";
+    a.s.applyOptions({ upColor: flat ? hidden : tok("up"), downColor: flat ? hidden : tok("down"), wickUpColor: flat ? hidden : tok("up"), wickDownColor: flat ? hidden : tok("down") });
+    a.s.setData(shape.map((x) => ({ time: T(x), open: x.o, high: x.h, low: x.l, close: x.c })));
+    if (flat && !a.flat) a.flat = a.ch.addAreaSeries({ lineColor: tok("accent"), lineWidth: 2, bottomColor: hidden, priceLineVisible: false, lastValueVisible: false });
+    if (a.flat) {
+      a.flat.applyOptions({ topColor: kind === "area" ? tokA("accent", 0.28) : hidden });
+      a.flat.setData(flat ? long.map((x) => ({ time: T(x), value: x.c })) : []);
     }
-  }, [d, id, ready]);
-  useEffect(() => { // the last candle moves with every answer
-    const a = api.current, b = bar.current;
-    if (!a || !b || !px) return;
-    b[4] = px; b[2] = Math.max(b[2], px); b[3] = Math.min(b[3], px);
-    a.s.update({ time: (b[0] / 1000) as UTCTimestamp, open: b[1], high: b[2], low: b[3], close: b[4] });
-  }, [px, ready, d]);
+    a.all.setData(long.map((x) => ({ time: T(x), value: x.v, color: x.b !== undefined ? tokA("down", 0.45) : tokA("text", 0.25) })));
+    a.bought.setData(long.filter((x) => x.b !== undefined).map((x) => ({ time: T(x), value: x.b!, color: tokA("up", 0.7) })));
+    newest.current = { raw: { ...long[long.length - 1] }, before: shape.length > 1 ? shape[shape.length - 2] : null };
+  }, [stamp, kind, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // a new coin or time frame, or "Latest": the newest candles, big enough to read
+    const a = api.current;
+    if (!a || !long.length) return;
+    const view = `${id}|${reset}`;
+    if (shown.current === view) return;
+    shown.current = view;
+    const wide = (box.current?.clientWidth ?? 900) >= 560, boxes = on.has("labels");
+    a.s.priceScale().applyOptions({ autoScale: true });
+    a.ch.timeScale().setVisibleLogicalRange({ from: long.length - (wide ? 120 : 55), to: long.length + (wide ? (boxes ? 52 : 12) : 3) });
+  }, [id, reset, long.length, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // the last candle moves with every price
+    const a = api.current, n = newest.current;
+    if (!a || !n || !px) return;
+    const r = n.raw;
+    r.c = px; r.h = Math.max(r.h, px); r.l = Math.min(r.l, px);
+    const x = kind === "heikin" && n.before ? heikin([n.before, r])[1] : r;
+    const o = kind === "heikin" && n.before ? (n.before.o + n.before.c) / 2 : x.o;
+    a.s.update({ time: r.t as UTCTimestamp, open: o, high: Math.max(x.h, o), low: Math.min(x.l, o), close: x.c });
+    if (kind === "line" || kind === "area") a.flat?.update({ time: r.t as UTCTimestamp, value: px });
+  }, [px, ready, d, kind]);
+  click.current = (x, y) => {
+    const a = api.current;
+    if (!a || !tool) return;
+    const p = a.s.coordinateToPrice(y), i = a.ch.timeScale().coordinateToLogical(x);
+    if (p === null || i === null) return;
+    if (tool === "level") { addDrawing({ kind: "level", p }); return; }
+    const point = { t: timeAt(long.map((c) => c.t), i, step), p };
+    if (!pending.current) { pending.current = point; pa.draws(drawings, point, step); return; }
+    const from = pending.current;
+    pending.current = null;
+    addDrawing({ kind: "line", a: from, b: point });
+  };
+  useEffect(() => { pending.current = null; }, [tool, sym]);
+  useEffect(() => { pa.draws(drawings, pending.current, step); }, [pa, drawings, step, ready, tool]);
   useEffect(() => { // indicators drawn on the price chart
     const a = api.current;
     if (!a) return;
     lines.current.forEach((s) => a.ch.removeSeries(s));
     lines.current = [];
-    const at = older.length;
-    const step = tf.endsWith("m") ? 60 * parseInt(tf, 10) : tf.endsWith("h") ? 3600 * parseInt(tf, 10) : 86400;
+    const at = 0;
     const add = (v: Line, color: string, width: 1 | 2 = 2) => {
       const data = v.slice(at).flatMap((value, i) => {
         const time = (long[at + i]?.t ?? long[long.length - 1].t + step * (at + i - long.length + 1)) as UTCTimestamp; // the cloud goes ahead of the price
@@ -212,13 +290,36 @@ function BigChart({ id, d, px, flow, win, on, history, tf }: { id: string; d: Da
     a.all.applyOptions({ visible: on.has("volume") });
     a.bought.applyOptions({ visible: on.has("volume") });
     layer.labels = on.has("labels");
-    pa.set(own, on, cloud);
+    pa.set(long, on, cloud);
   }, [stamp, onKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { layer.set(flow.zones, flow.d, win); }, [layer, flow.zones, flow.d, win, ready]);
   return (
     <div className="zstack">
-      <div ref={box} className="zchart" role="img" aria-label="Candle chart with zones, price action and indicators" />
-      <Oscillators chart={chart} bars={oscBars} from={own[0]?.t ?? 0} on={on} />
+      <div className="zwrap">
+        <Legend bars={long} at={hover} />
+        <div ref={box} className={`zchart ${tool ? "drawing" : ""}`} role="img"
+          onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
+          onPointerUp={(e) => {
+            const at = down.current, r = e.currentTarget.getBoundingClientRect();
+            if (at && Math.abs(e.clientX - at.x) + Math.abs(e.clientY - at.y) < 10) click.current(e.clientX - r.left, e.clientY - r.top); // a drag moves the chart
+          }} aria-label="Candle chart with zones, price action and indicators" />
+      </div>
+      <Oscillators chart={chart} bars={oscBars} from={long[0]?.t ?? 0} on={on} />
+    </div>
+  );
+}
+
+/** Open, high, low and close of the candle under the pointer (or the newest one), like a trading terminal. */
+function Legend({ bars, at }: { bars: Bar[]; at: number | null }) {
+  const x = (at === null ? undefined : bars.find((b) => b.t === at)) ?? bars[bars.length - 1];
+  if (!x) return null;
+  const change = x.o ? (x.c / x.o - 1) * 100 : 0, cls = x.c >= x.o ? "up" : "down";
+  return (
+    <div className="zlegend num" aria-hidden="true">
+      <span>Open <b className={cls}>{price(x.o)}</b></span><span>High <b className={cls}>{price(x.h)}</b></span>
+      <span>Low <b className={cls}>{price(x.l)}</b></span><span>Close <b className={cls}>{price(x.c)}</b></span>
+      <span className={cls}>{change >= 0 ? "+" : ""}{change.toFixed(2)}%</span>
+      {x.v > 0 && <span className="vol">Volume <b>{usd(x.v)}</b></span>}
     </div>
   );
 }
