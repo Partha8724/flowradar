@@ -49,6 +49,14 @@ async def run() -> int:
                 await pg.wait_for_timeout(3000)
                 if route == "study":
                     await pg.locator(".studySummary").wait_for(timeout=12000)
+                    lang = pg.get_by_label("Summary language")
+                    await lang.select_option(label="অসমীয়া")
+                    summary = pg.locator('.studySummary[lang="as"]')
+                    await summary.get_by_text("২০টা কেণ্ডেলৰ মূল্যসীমা", exact=False).first.wait_for(timeout=5000)
+                    await pg.reload()
+                    await summary.wait_for(timeout=12000)
+                    assert await lang.input_value() == "অসমীয়া"
+                    await pg.get_by_role("heading", name="বজাৰ বিশ্লেষণ").wait_for(timeout=5000)
                 if route == "radar":
                     skip = pg.get_by_role("button", name="Skip the tour")
                     if await skip.is_visible():

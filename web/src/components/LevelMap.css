@@ -13,3 +13,7 @@
 .levelMap p,.levelMap details{font-size:12px;margin:10px 0 0}.levelMap summary{cursor:pointer;color:var(--accent)}
 @container(max-width:790px){.levelMap .lmRow{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.lmRow>span:first-child{grid-column:1/-1}}
 @container(max-width:490px){.lmLeaders{grid-template-columns:1fr}.levelMap .lmLeaders button{grid-template-columns:1fr 1fr;align-items:center;padding:9px}.lmLeaders strong{text-align:right}.lmLeaders span:last-child{grid-column:1/-1}.lmLeaders br{display:none}.levelMap .lmRow{padding:8px}.lmHeader select{max-width:100%}}
+
+.levelMap:lang(as),.zoneTape:lang(as),.research:lang(as){font-family:"Noto Sans Bengali","Nirmala UI",Vrinda,sans-serif;line-height:1.7}
+:is(.levelMap,.zoneTape,.research):lang(as) :is(button,select,summary,h1,h2,strong,small){line-height:1.55;letter-spacing:normal;font-family:inherit}
+.levelMap:lang(as) .lmRow,.levelMap:lang(as) .lmLeaders button{line-height:1.65;font-size:14px}
