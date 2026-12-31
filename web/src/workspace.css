@@ -1,12 +1,15 @@
-/* The chart and the scanner share a neutral graphite canvas. */
+/* The chart and the scanner share a warm charcoal canvas. */
 :root {
-  --bg:#090e14; --surface:#101721; --surface-2:#151f2c; --surface-3:#1d2b3b;
-  --row-hover:#1a2736; --hair:#202d3a; --hair-2:#314256; --text:#edf3fa;
-  --text-2:#b1bfd0; --text-3:#92a3b9; --up:#35ccaa; --down:#ff7883;
-  --up-hi:#69ddc1; --accent:#91baff; --accent-fill:#295fba; --warn:#f1bf71;
-  --card-top:#141e2a; --card-edge:#283646; --r-xl:13px;
+  --bg:#090909; --surface:#141414; --surface-2:#1b1b1b; --surface-3:#252525;
+  --row-hover:#25221e; --hair:#2d2d2d; --hair-2:#414141; --text:#fafafa;
+  --text-2:#c8c8c8; --text-3:#a4a4a4; --up:#39d98b; --down:#ff7278;
+  --up-hi:#73eeb2; --accent:#ffa524; --accent-fill:#ff9e16; --warn:#ffcc55;
+  --card-top:#1c1c1c; --card-edge:#333333; --r-xl:9px;
+  --solid:#141414; --solid-2:#1b1b1b; --glass:#101010f5; --glow-page:#ff9e1607;
+  --accent-soft:#ff9e161c; --white-cta:#ff9e16; --white-cta-hover:#ffb84a;
+  --r-lg:8px; --r-md:6px; --r-sm:4px;
 }
-body {background-color:var(--bg);background-image:linear-gradient(165deg,#101a26 0,transparent 420px);background-repeat:no-repeat}
+body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e 0,transparent 420px);background-repeat:no-repeat}
 .app {font-variant-numeric:tabular-nums}
 .app .pagehead h1,.app .page h1.display,.app .radar h1,.app .page h2,.app .card h3 {
   font-family:"Inter Variable",system-ui,sans-serif;letter-spacing:-.035em;font-weight:640;line-height:1.17
@@ -16,27 +19,27 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#101a26
 .app .card h3 {font-size:17px}
 .app .page .card:not(.full),.app .tablewrap {border-radius:12px}
 .app .card:not(.full):not(.card .card) {background:linear-gradient(176deg,#ffffff03,transparent 130px),var(--surface);border-color:var(--hair);box-shadow:inset 0 1px #ffffff05,0 4px 18px #00000012}
-.app .topbar {background:#0b111bf5;border-bottom:1px solid var(--hair)}
+.app .topbar {background:#090909f5;border-bottom:1px solid var(--hair)}
 .app .topbar nav a.on {background:var(--surface-3);color:var(--text)}
 .app .topbar nav a.on:after {background:var(--accent)}
 .app .topbar .brand {letter-spacing:-.045em}
 .app button,.app select,.app input {font-variant-numeric:tabular-nums}
 .app :is(button,input,select,a,summary):focus-visible {outline:2px solid var(--accent);outline-offset:3px}
-.app .seg button.on {background:#293c52;color:#f2f7ff;box-shadow:inset 0 0 0 1px #415a73}
+.app .seg button.on {background:#392a15;color:#ffb74b;box-shadow:inset 0 0 0 1px #79501c}
 .app .seg button:not(.on) {color:var(--text-2)}
-.app .seg {background:#0c131c;border-radius:9px}
+.app .seg {background:#101010;border-radius:9px}
 .app .scannerPage .hero.hero3d {padding:6px 0 14px;text-align:left;overflow:visible}
 .scannerPage .hero3d:before,.scannerPage .hero3d:after {display:none}
 .scannerPage .hero3d .herotext {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;max-width:none;margin:0}
 .scannerPage .hero3d h1.display {font-size:clamp(26px,2.55vw,38px);margin:5px 0 0}
 .marketKicker {font-size:11px;color:var(--text-3);font-weight:660;letter-spacing:.14em}
 .scannerPage .hero3d .herocta {margin:0;justify-content:flex-start;align-items:center;gap:16px}
-.scannerPage .herocta .btn-white {padding:10px 15px;font-size:13px;min-height:38px;border-radius:8px;background:#d5e6ff;color:#0c1a2c}
+.scannerPage .herocta .btn-white {padding:10px 15px;font-size:13px;min-height:38px;border-radius:8px;background:#ff9e16;color:#100d08}
 .deskTip {font-size:14px;line-height:1.65;color:var(--text-2);margin:14px 0}
 .deskTip a,.chartOpen,.app .radar .toolbar a {color:var(--accent);font-weight:540}
 .scannerPage .stage3d {max-width:none;perspective:none;margin:18px 0 0;animation:none}
 .scannerPage .terminal {transform:none;will-change:auto;border-radius:14px;border:1px solid var(--hair-2);box-shadow:0 8px 24px #0002}
-.scannerPage .termbar {flex-wrap:wrap;gap:10px;background:#111b27}
+.scannerPage .termbar {flex-wrap:wrap;gap:10px;background:#191919}
 .miniFrames {margin-left:auto}
 .chartOpen {font-size:13px;white-space:nowrap}
 .scannerPage .termprice {font-family:"Inter Variable",sans-serif;letter-spacing:-.035em;font-size:clamp(21px,2vw,32px);font-weight:610}
@@ -46,7 +49,7 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#101a26
 .app .chartpane,.app .chartcard {background-color:var(--surface)}
 .app .chartbar {border-block:1px solid var(--hair);padding-block:10px;gap:7px}
 .app .chartbar button,.app .paneprice button {min-height:32px}
-.app .minichart,.app .termcanvas {background:linear-gradient(180deg,#101923,#0c131c)}
+.app .minichart,.app .termcanvas {background:linear-gradient(180deg,#161616,#101010)}
 .app .chartpane .minichart {border-radius:8px;padding:8px;min-width:0}
 .app .depth {animation:none;opacity:1;transform:none}
 .app .scannerPage .stat .value {font-family:"Inter Variable",system-ui,sans-serif;letter-spacing:-.04em;font-weight:620}
@@ -72,16 +75,115 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#101a26
 }
 @media(prefers-reduced-motion:reduce){.app *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
-.zoneTape{--buy:#4de294;--sell:#ff6977;padding:10px 12px;background:#0c141f;border:1px solid #263548;border-radius:9px;font-size:12px;font-variant-numeric:tabular-nums;container-type:inline-size}
+.zoneTape{--buy:#4de294;--sell:#ff6977;padding:10px 12px;background:#111111;border:1px solid #323232;border-radius:9px;font-size:12px;font-variant-numeric:tabular-nums;container-type:inline-size}
 .ztTop,.ztCells{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .ztTop select{flex:1;min-width:0;max-width:410px;font-weight:600}
 .ztCells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0;color:var(--buy)}
 .ztCells>div:nth-child(even){color:var(--sell)}
 .ztCells strong{font-size:clamp(17px,2.2cqw,24px);font-weight:650;display:block;line-height:1.25;overflow-wrap:anywhere}
-.ztCells small,.zoneTape details,.ztUnavailable{color:#b2bfd1;font-size:12px}
+.ztCells small,.zoneTape details,.ztUnavailable{color:#c3c3c3;font-size:12px}
 .ztUnavailable{grid-column:span 2}
 .ztRatio{height:4px;border-radius:4px;overflow:hidden;background:var(--sell);margin-bottom:6px}
 .ztRatio>div{height:100%;background:var(--buy)}
 .zoneTape summary{cursor:pointer}
 .chartcard.full .zstack .zchart{height:calc(100dvh - 345px)}
 @container(max-width:510px){.ztCells{grid-template-columns:1fr 1fr}.ztTop{flex-wrap:wrap}.ztTop select{flex-basis:100%}.ztCells strong{display:inline-block;margin:0 4px}.ztCells small{display:block}}
+
+/* Brand, navigation and shared controls. Keep the market direction colours separate. */
+.app .brand {gap:7px;font-size:20px;letter-spacing:-.055em;font-weight:820}
+.app .brand .radarmark {width:34px;height:34px}
+.app .brand span {color:#ffcf25}
+@supports (background-clip:text) {
+  .app .brand span {
+    background:linear-gradient(90deg,#ffcf25 46%,#28db88 46%);
+    background-clip:text;color:transparent;
+  }
+}
+.app .topbar {background:#080808;border-color:#343434}
+.app .topbar nav {overflow-x:auto;min-width:0;scrollbar-width:thin;scrollbar-color:#595959 transparent}
+.app .topbar nav a {
+  height:100%;border-radius:0;font-size:12px;font-weight:690;
+  letter-spacing:.025em;text-transform:uppercase;color:#ddd;
+}
+.app .topbar nav a:is(.on,:hover) {color:var(--accent);background:#ff9e1609}
+.app .topbar nav a.on::after {content:"";height:3px;bottom:0;left:6px;right:6px}
+@media(min-width:761px) {
+  .app .topbar:has(~ main .marketCover) {
+    display:grid;grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:62px 44px;height:auto;gap:0;
+    background:linear-gradient(#080808 62px,#1c1c1c 62px);
+  }
+  .app .topbar:has(~ main .marketCover) nav {
+    grid-row:2;grid-column:1/-1;justify-content:safe center;margin:0;gap:3px;
+  }
+  .app .topbar:has(~ main .marketCover) .right {justify-self:end}
+  .app .topbar:has(~ main .marketCover) .brand span {display:inline}
+}
+.app :is(.btn-white,.linkbtn,button.primary,a.primary,.planbadge,select,input.search) {border-radius:5px}
+.app :is(button.primary,a.primary,.btn-white,.planbadge.free) {background:var(--white-cta);color:#100d08;font-weight:740}
+.app :is(button.primary:not(:disabled),a.primary,.btn-white,.planbadge.free):hover {background:var(--white-cta-hover);color:#080808}
+.app .page .card:not(.full),.app .tablewrap,.app .scannerPage .terminal {border-radius:8px}
+.app .seg {border:1px solid var(--hair);border-radius:6px}
+.app .seg button {border-radius:4px}
+.app :is(.pagehead h1,.page h1.display,.page h2,.loginbox h2,.plan .pprice,.story .display) {
+  font-family:"Inter Variable",system-ui,sans-serif;font-weight:760;letter-spacing:-.04em
+}
+.app .marketKicker,.app .chapternum {color:var(--accent)}
+.app .grid th {background:#1b1b1b;letter-spacing:.025em;font-weight:670}
+.app .grid th.sorted,.app .termbar button.on {color:var(--accent)}
+.app .tabbar,.app .sheet {background:#111;border-color:var(--hair-2)}
+.app .tabbar :is(a,button).on {color:var(--accent)}
+.app .tabbar :is(a,button).on i {background:var(--accent-soft)}
+.app .sitefoot {background:#080808;border-top:1px solid var(--hair)}
+.app .sitefoot nav a:hover {color:var(--accent)}
+
+/* Static artwork. The actual terminal and all feed controls remain separate. */
+.marketCover {
+  display:grid;justify-items:center;align-content:center;
+  background:#0a0908 url("/market-desk.webp") center center/cover no-repeat;
+  text-align:center;min-height:clamp(330px,33vw,600px);padding:38px 16px;color:#fff
+}
+.marketHeadline {
+  font-size:clamp(36px,5.7vw,100px);font-weight:900;text-transform:uppercase;
+  line-height:1.01;letter-spacing:-.05em;text-shadow:0 2px 14px #0009;
+  transform:scaleX(.85)
+}
+.marketHeadline strong {display:block;color:#ff9e16;font-weight:inherit}
+.marketCover p {font-size:clamp(15px,1.35vw,23px);margin:16px 0 24px;text-shadow:0 1px 6px black}
+.app .marketCover .btn-white {
+  display:inline-flex;align-items:center;justify-content:center;gap:17px;
+  padding:0 28px;border-radius:2px;min-height:48px;letter-spacing:.03em;
+  font-size:15px;font-weight:820;text-transform:uppercase
+}
+.marketCover .btn-white span {font-size:22px}
+.marketGuide {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:21px max(12px,calc((100% - 1320px)/2));
+  background:linear-gradient(#1c1c1c,#141414);border-block:1px solid #353535
+}
+.marketGuide>div {display:flex;align-items:center;justify-content:center;gap:16px;padding:8px 12px}
+.marketGuide>div+div {border-left:1px solid #494949}
+.marketGuide svg {width:clamp(30px,3vw,50px);flex:none;fill:none;stroke:var(--accent);stroke-width:2}
+.marketGuide span {font-size:clamp(12px,1.04vw,16px);line-height:1.45;color:var(--text-2)}
+.marketGuide b {display:block;color:white;font-size:clamp(15px,1.42vw,21px);text-transform:uppercase;font-weight:780}
+@media(max-width:900px) {
+  .marketCover {background-position:75% center;background-image:linear-gradient(#0006,#0008),url("/market-desk.webp")}
+  .marketGuide>div {gap:8px}
+}
+@media(max-width:760px) {
+  .app .topbar .brand {font-size:17px;gap:4px}
+  .app .topbar .brand .radarmark {width:28px;height:28px}
+  .marketCover {min-height:260px;padding:25px 6px;background-position:87% center;justify-items:start;text-align:left;
+    background-image:linear-gradient(90deg,#050505e6,#050505bf 48%,transparent 90%),url("/market-desk.webp")}
+  .marketHeadline {font-size:clamp(23px,6.9vw,45px);transform:none;margin-left:4%}
+  .marketCover p {max-width:54%;font-size:14px;line-height:1.42;margin:10px 0 16px 4%}
+  .app .marketCover .btn-white {font-size:12px;padding:0 15px;min-height:44px;height:44px;gap:9px;margin-left:4%}
+  .marketGuide {padding:12px 0}
+  .marketGuide>div {padding:3px;flex-direction:column;text-align:center}
+  .marketGuide svg {width:24px}
+  .marketGuide span {font-size:0}
+  .marketGuide b {font-size:clamp(10px,2.7vw,13px)}
+  .in-app .marketCover {min-height:210px;padding-block:16px}
+}
+@media(forced-colors:active) {
+  .app .brand span {color:CanvasText;background:none}
+}
