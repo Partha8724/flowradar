@@ -1,0 +1,10 @@
+.page.radar {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:1100px;margin:auto}
+.radar .card {min-width:0;padding:clamp(14px,3vw,26px);overflow-wrap:anywhere}
+.radar .toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0}
+.radar input,.radar select,.radar label {max-width:100%;min-width:0;box-sizing:border-box}
+.radar [aria-pressed=true] {border-color:#1dbb95;background:rgba(24,178,146,.13)}
+.radar .radarList {display:grid;gap:6px;margin-top:16px}
+.radar .radarList button {width:100%;display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1.3fr;text-align:left;gap:6px;padding:12px;white-space:normal;font-variant-numeric:tabular-nums}
+.radar summary {cursor:pointer}
+.radar h2 {margin:12px 0}
+@media(max-width:620px){.radar .radarList button{grid-template-columns:repeat(2,minmax(0,1fr))}.radar .radarList button strong{grid-column:1/-1}}

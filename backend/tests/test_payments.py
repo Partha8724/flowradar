@@ -258,6 +258,20 @@ def test_old_three_day_setting_becomes_one_week_once(tmp_path):
     assert Payments(cfg_on(), data_dir=str(tmp_path / "b3")).trial_days == 7
 
 
+async def test_trial_expiry_on_an_open_connection():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from flowradar.server import FlowRadar
+    from flowradar.payments import Access, ALL_FEATURES
+    client = SimpleNamespace(access=Access("trial", set(ALL_FEATURES), int(time.time()) - 1),
+                             send=AsyncMock(), focus=("spot", "SOLUSDT"), scanner=None, metals=True)
+    server = SimpleNamespace(clients=[client], payments=Payments(cfg_on()))
+    await FlowRadar._broadcast_scanner(server)
+    assert client.access.tier == "free" and not client.access.has("data")
+    assert not client.metals and client.focus is None
+    assert client.send.await_args_list[0].args[0]["tier"] == "free"
+
+
 async def test_upgrade_preserves_issued_licenses_and_limits_new_trials(tmp_path):
     cfg = cfg_on(trial_days=30)
     old = Payments(cfg)

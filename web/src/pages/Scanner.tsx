@@ -137,7 +137,7 @@ export default function Scanner() {
           <p className="lede">Track Binance order flow, large trades and order book depth. BTC and ETH are free.</p>
           <div className="herocta">
             <button className="btn-white" onClick={() => document.getElementById("scanner-table")?.scrollIntoView({ behavior: "smooth" })}>Open the live scanner</button>
-            <a className="btn-ghost" href="#/bot/arena">See the AI bots</a>
+            <a className="btn-ghost" href="#/radar">Explore market radar</a>
           </div>
         </div>
         <HeroTerminal rows={rows} market={effMarket} win={win} locked={loaded ? locked : 0} />

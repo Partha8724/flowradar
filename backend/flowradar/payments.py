@@ -37,12 +37,12 @@ TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 # THE feature map: every paid feature and the cheapest plan that includes it. The server's plan checks, the
 # lock screens and the Pricing table all come from this one list (the web app reads it from /api/billing).
 FEATURES: dict[str, dict] = {
-    "data": {"name": "All coins live: scanner, heatmaps, liquidation map, 4 charts on one screen, whales, big orders, Today", "plan": "lite"},
+    "data": {"name": "All coins live: scanner, heatmaps, liquidation map, 4 charts on one screen, whales, big orders, Today, momentum and share cards", "plan": "lite"},
     "alerts": {"name": "Alerts: price, % moves, whales, order flow, liquidations (1 free, 5 on Lite, 20 on Pro)", "plan": "lite"},
     "learn": {"name": "Chart school: demand & supply, gaps, liquidity finder, every coin", "plan": "lite"},
     "forex": {"name": "Live gold, silver & EUR/USD (every pair with your MT5 broker)", "plan": "pro"},
     "positions": {"name": "Big traders: longs, shorts, liquidations", "plan": "pro"},
-    "signals": {"name": "Master Trader & bot live signals", "plan": "pro"},
+    "signals": {"name": "Master Trader & bot live signals, candle replay and local journal", "plan": "pro"},
 }
 PLAN_ORDER = ["lite", "pro"]
 ALL_FEATURES = list(FEATURES)

@@ -13,6 +13,10 @@ related: /about, /terms, /learn
 ---
 [[plans]]
 
+## Which plan fits me?
+
+Lite includes the momentum scanner, large-trade rankings and downloadable market cards. Pro adds historical candle replay and a trading journal stored in this browser. [Open market radar](/#/radar).
+
 ## How paying works
 
 Where available, choose UPI at checkout, pay the displayed rupee amount and submit the 12-digit UTR from your receipt. Access starts after the operator verifies the payment. If approval is pending, contact support before paying again.
