@@ -47,6 +47,13 @@ async def run() -> int:
                 cur["route"] = route
                 await pg.goto(f"{BASE}/#/{route}")
                 await pg.wait_for_timeout(3000)
+                if route == "radar":
+                    desk = pg.locator(".page.radar")
+                    await desk.get_by_text("Load two hours", exact=True).click(timeout=10000)
+                    await desk.get_by_label("Replay minute").wait_for(timeout=10000)
+                    await desk.get_by_label("Net result after fees").fill("12.50")
+                    await desk.get_by_text("Add trade", exact=True).click()
+                    await desk.get_by_text("Net 12.50 USDT", exact=False).wait_for(timeout=5000)
                 extra = await pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                 if extra > 1:
                     problems.append(f"{name} #{route}: sideways scroll by {extra}px")

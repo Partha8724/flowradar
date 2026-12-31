@@ -3,20 +3,20 @@ import { Paywall, useAccess } from "../components/Billing";
 import { live, useLive } from "../store";
 import { activity, journalStats } from "../radar";
 import { flowSummary, snapshotAge } from "../scannerSummary";
-import { price, usd } from "../format";
+import { price, usd, pct } from "../format";
 import { apiGet } from "../api";
 import type { ScannerRow, Market, WindowKey } from "../types";
 import "./Radar.css";
 
 export default function Radar() {
   const access = useAccess();
-  return <main className="page radar">
+  return <div className="page radar">
     <div><a href="#/">← Scanner</a><h1>Market radar</h1>
       <p className="muted">Compare unusual volume, aggressive buying and selling, and large trades on Binance.</p></div>
     {!access ? <p role="status">Checking your plan…</p> : !access.features.includes("data")
       ? <Paywall feature="data" title="Unlock momentum rankings, whale activity and share cards" />
       : <Desk pro={access.features.includes("signals")} account={access.id} />}
-  </main>;
+  </div>;
 }
 
 function Desk({ pro, account }: { pro: boolean; account: string }) {
@@ -67,6 +67,14 @@ function Desk({ pro, account }: { pro: boolean; account: string }) {
         <h2>{price(selected.price)} USDT</h2>
         <p>{flowSummary(selected.buy_usd, selected.sell_usd)} · {win} {selected.collecting?.[win] && "(partial window)"}</p>
         <p>Large trades · {selected.whale_buys} buys ({usd(selected.whale_buy_usd)}) and {selected.whale_sells} sells ({usd(selected.whale_sell_usd)})</p>
+        <details>
+          <summary>What stands out in this window?</summary>
+          <p>{selected.spike > 0 ? "Volume is "+selected.spike.toFixed(2)+"× the usual level for this window." : "There is no volume baseline yet."} {selected.delta_usd ? "Aggressive "+(selected.delta_usd > 0 ? "buying" : "selling")+" exceeds the opposite side by "+usd(Math.abs(selected.delta_usd))+"." : "Net flow is flat."}</p>
+          <p>{selected.whale_buys + selected.whale_sells > 0
+            ? "Large trades account for "+(100*activity(selected).whales/Math.max(selected.volume_usd,0.000001)).toFixed(1)+"% of traded value. Trade size alone cannot identify the trader."
+            : "No trades crossed the large-trade threshold."}</p>
+          {selected.pos?.oi5 != null && <p>Futures open interest changed {pct(selected.pos.oi5)} over five minutes.</p>}
+        </details>
         <div className="toolbar">
           <a href={"#/coin/"+market+"/"+symbol}>Order book</a><a href={"#/alerts/"+symbol}>Create alert</a>
           <a href={"#/liquidations/"+symbol}>Liquidation map</a>
@@ -130,8 +138,8 @@ function Replay({market,symbol}:{market:Market;symbol:string}) {
   const low=Math.min(...visible.map(b=>b[3])),high=Math.max(...visible.map(b=>b[2]));
   const y=(v:number)=> 152-144*(v-low)/(high-low || 1);
   return <section className="card"><h2>{symbol} · Candle replay</h2>
-    <div className="toolbar"><label>End time (local) <input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)} /></label>
-      <button onClick={()=>setRequest({end:end?Math.floor(Date.parse(end)/1000):0})}>Load two hours</button></div>
+    <div className="toolbar"><label>End time (local) <input type="datetime-local" min="2017-01-01T00:00" value={end} onChange={e=>setEnd(e.target.value)} /></label>
+      <button disabled={!!end && !(Date.parse(end)>0 && Date.parse(end) <= Date.now())} onClick={()=>setRequest({end:end?Math.floor(Date.parse(end)/1000):0})}>Load two hours</button></div>
     <p role="status">{status}</p>
     {current && <>
       <svg viewBox="0 0 720 160" width="100%" role="img" aria-label="Historical candles through the selected minute">
