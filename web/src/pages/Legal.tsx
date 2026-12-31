@@ -2,15 +2,13 @@ import { useBilling } from "../components/Billing";
 import { SUPPORT_EMAIL } from "../contact";
 import { Privacy as PrivacyText } from "./Terms";
 
-const UPDATED = "16 December 2026";
-
 function Head({ title, lede }: { title: string; lede: string }) {
   return (
     <div className="pagehead">
       <div>
         <h1>{title}</h1>
         <p>{lede}</p>
-        <p className="small muted">Draft, last updated {UPDATED}. The full <a href="#/terms">Terms</a> apply.</p>
+        <p className="small muted">See the full <a href="#/terms">Terms</a> for the current policy.</p>
       </div>
     </div>
   );
@@ -43,7 +41,8 @@ export function RefundsPage() {
           <li>the service was unavailable for most of your paid period.</li>
         </ul>
         <h4>How to ask</h4>
-        <p>Email <a href={`mailto:${email}?subject=${encodeURIComponent("FlowRadar refund")}`}>{email}</a> within 7 days of the payment, with the transaction link and the address the refund should go to.</p>
+        <p>For duplicate payments or overpayments, email us within 7 days of payment. For downtime, email us within 7 days after your paid period ends.</p>
+        <p>Email <a href={`mailto:${email}?subject=${encodeURIComponent("FlowRadar refund")}`}>{email}</a> with the plan and payment date. For UPI, include the UTR. For USDT, include the transaction link and refund address. Never send a PIN or password.</p>
         <h4>Good to know</h4>
         <ul>
           <li>Plans never renew by themselves, so nothing is ever charged automatically.</li>

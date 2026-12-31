@@ -1,10 +1,10 @@
 ---
 title: FlowRadar Terms: Plans, Payments and Trading
-description: FlowRadar's terms for paid plans, USDT payments, free trials, license keys, refunds and real-money trading with your own Binance API key.
+description: FlowRadar's terms for paid plans, USDT and UPI payments, free trials, license keys, refunds and real-money trading with your own Binance API key.
 h1: Terms, payments and trading
 crumb: Terms
 kind: legal
-updated: 2026-12-22
+updated: 2026-12-31
 lede: Questions, payments, refunds or receipts: [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com). The same terms are shown in the app, where you accept them before connecting a real-money key.
 related: /privacy, /pricing, /about
 ---
@@ -19,7 +19,11 @@ A plan gives you access to the data and software features listed on the [pricing
 - You pay in USDT on the network you pick (Tron TRC20 or BNB Smart Chain BEP20), to the address shown at checkout.
 - Send the **exact amount** shown, including the decimals. That is how your payment is recognised. Your plan starts automatically once the payment is confirmed on the blockchain, usually within a few minutes.
 - Each checkout amount is valid for 1 hour. Network fees are paid by you. Sending the wrong coin or using the wrong network can lose the money, and blockchain payments cannot be reversed by us.
-- If you paid but your plan did not start, email supportflowrader@gmail.com with the transaction link and we will check it by hand. Ask at the same address for a payment receipt.
+- If you paid but your plan did not start, email [supportflowrader@gmail.com](mailto:supportflowrader@gmail.com) with the transaction link and we will check it by hand. Ask at the same address for a payment receipt.
+
+### Paying with UPI
+
+Where available, choose UPI at checkout, pay the displayed rupee amount and submit the 12-digit UTR from your receipt. Access starts after the operator verifies the payment. If approval is pending, contact support before paying again.
 
 ### 3. Free trial
 
@@ -32,7 +36,7 @@ One free trial of 1 month per person (one per account and email when accounts ar
 
 ### 5. Refunds
 
-Because access starts immediately, payments are generally not refundable. We refund (in USDT, to an address you give us) when you paid twice for the same plan, paid more than the amount shown, or when the service was unavailable for most of your paid period. Write to us within 7 days of the payment.
+Because access starts immediately, payments are generally not refundable. We refund (in USDT, to an address you give us) when you paid twice for the same plan, paid more than the amount shown, or when the service was unavailable for most of your paid period. For duplicate payments or overpayments, email us within 7 days of payment. For downtime, email us within 7 days after your paid period ends.
 
 ### 6. Changes and availability
 

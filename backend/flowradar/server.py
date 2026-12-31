@@ -68,7 +68,7 @@ HYPERLIQUID_INFO = "https://api.hyperliquid.xyz"  # the trader card reads it fro
 log = logging.getLogger("flowradar.server")
 
 VERSION = "1.0.0"
-TERMS_VERSION = "2026-12-15"  # bump when the Terms & Conditions text in web/src/pages/Terms.tsx changes
+TERMS_VERSION = "2026-12-31"  # bump when the Terms & Conditions text in web/src/pages/Terms.tsx changes
 
 
 class Client:
@@ -2514,15 +2514,18 @@ def trial_length(days: float) -> str:
     return "1 month" if days == 30 else f"{days:g} day" + ("" if days == 1 else "s")
 
 
-def plans_html(state: dict) -> str:
+def plans_html(state: dict, upi: dict | None = None) -> str:
     """The plan cards on /pricing, from the live plans (the same numbers the checkout uses)."""
     names = {f["key"]: f["name"] for f in state.get("features", [])}
     cards = ['<div class="plan"><h2>Free</h2><p class="price">0</p><p>No account, no email.</p><ul>'
              '<li>Bitcoin and Ethereum live: order flow, heatmaps, whale trades</li>'
              '<li>Delayed preview of whale trades and forex prices</li><li>Bot Arena and guides</li></ul></div>']
+    prices = upi.get("prices", {}) if upi and upi.get("enabled") else {}
     for p in state.get("plans", []):
+        rupees = int(prices.get(p.get("key"), 0))
+        local = f'<p>or ₹{rupees:,} by UPI</p>' if rupees > 0 else ""
         feats = "".join(f"<li>{_h(names.get(k, k))}</li>" for k in p.get("features", []))
-        cards.append(f'<div class="plan"><h2>{_h(p["name"])}</h2><p class="price">{float(p["price"]):.2f} USDT</p>'
+        cards.append(f'<div class="plan"><h2>{_h(p["name"])}</h2><p class="price">{float(p["price"]):.2f} USDT</p>{local}'
                      f'<p>For {int(p["days"])} days. Never renews by itself.</p><ul>{feats}</ul></div>')
     trial = state.get("trial_days")
     note = (f'<p>Try every paid feature free for {trial_length(trial)}, no payment needed. Nothing is charged when it ends.</p>'
@@ -2697,7 +2700,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
                 html = guide.read_text()
                 if "<!--PLANS-->" in html or "__APP_LD__" in html:
                     state = fr.payments.public_state()
-                    html = html.replace("<!--PLANS-->", plans_html(state)).replace(
+                    html = html.replace("<!--PLANS-->", plans_html(state, fr.upi.public_view())).replace(
                         "__APP_LD__", json.dumps(app_ld(state)).replace("<", "\\u003c"))
                 if "<!--WHALES-->" in html:
                     html = html.replace("<!--WHALES-->", whales_html(fr.whales_preview()))

@@ -55,6 +55,16 @@ describe("public pages: structured data", () => {
     expect(home.faq.length).toBeGreaterThanOrEqual(3);
   });
 
+  it("keeps payment methods, deadlines and script-free contact links visible", () => {
+    const page = (path) => pages.find((p) => p.path === path).html;
+    for (const path of ["/terms", "/privacy", "/pricing"]) expect(page(path)).toContain("UPI");
+    for (const path of ["/terms", "/pricing"]) {
+      expect(page(path)).toContain("within 7 days of payment");
+      expect(page(path)).toContain("within 7 days after your paid period ends");
+    }
+    for (const path of ["/terms", "/privacy"]) expect(page(path)).toContain('<!--email_off--><a href="mailto:');
+  });
+
   it("titles and descriptions are short and unique", () => {
     expect(new Set(pages.map((p) => p.meta.title)).size).toBe(pages.length);
     expect(new Set(pages.map((p) => p.meta.description)).size).toBe(pages.length);

@@ -1,7 +1,7 @@
 ---
 h1: Live crypto order flow, whale alerts and order book heatmaps
 lede: FlowRadar reads every trade and order book on Binance as it happens and shows, coin by coin, who is buying, who is selling and where big orders are waiting.
-updated: 2026-12-17
+updated: 2026-12-31
 ---
 ## What you can see on FlowRadar
 
@@ -21,7 +21,7 @@ FlowRadar is for traders who want to see the money behind a move instead of gues
 
 **Free, with no account and no email:** live order flow, heatmaps and whale trades for Bitcoin and Ethereum, plus a delayed preview of whale trades and forex prices for every visitor.
 
-**Paid plans** unlock every coin live, alerts, gold and forex order flow, big-trader positions and the live bot signals. Plans are paid in USDT, never renew by themselves, and there is a free trial with no payment needed. Current prices are on the [pricing page](/pricing).
+**Paid plans** unlock every coin live, alerts, gold and forex order flow, big-trader positions and the live bot signals. Plans are paid in USDT or by UPI where available, never renew by themselves, and there is a free trial with no payment needed. Current prices are on the [pricing page](/pricing).
 
 ## Learn to read order flow
 

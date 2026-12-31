@@ -1,6 +1,6 @@
 import { type Billing, trialLength, useBilling } from "../components/Billing";
 import { SUPPORT_EMAIL } from "../contact";
-export const TERMS_VERSION = "2026-12-15"; // must match TERMS_VERSION in backend/flowradar/server.py
+export const TERMS_VERSION = "2026-12-31"; // must match TERMS_VERSION in backend/flowradar/server.py
 
 /** Terms & Conditions for real-money trading. Shown in full on #/terms and inside the connect form. */
 export function TermsText() {
@@ -103,6 +103,8 @@ function PlansTerms({ b }: { b: Billing | null }) {
         <li>Each checkout amount is valid for 1 hour. Network fees are paid by you. Sending the wrong coin or using the wrong network can lose the money, and blockchain payments cannot be reversed by us.</li>
         <li>If you paid but your plan did not start, email {b?.contact || SUPPORT_EMAIL} with the transaction link and we will check it by hand. Ask at the same address for a payment receipt.</li>
       </ul>
+      <h4>Paying with UPI</h4>
+      <p>Where available, choose UPI at checkout, pay the displayed rupee amount and submit the 12-digit UTR from your receipt. Access starts after the operator verifies the payment. If approval is pending, contact support before paying again.</p>
       <h4>3. Free trial</h4>
       <p>One free trial of {trialLength(b?.trial_days ?? 30)} per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.</p>
       <h4>4. License key</h4>
@@ -114,7 +116,7 @@ function PlansTerms({ b }: { b: Billing | null }) {
       <p>
         Because access starts immediately, payments are generally not refundable. We refund (in USDT, to an address you give us)
         when you paid twice for the same plan, paid more than the amount shown, or when the service was unavailable for most of
-        your paid period. Write to us within 7 days of the payment.
+        your paid period. For duplicate payments or overpayments, email us within 7 days of payment. For downtime, email us within 7 days after your paid period ends.
       </p>
       <h4>6. Changes and availability</h4>
       <p>Prices and features can change for future purchases; a plan you already paid for keeps what it included until it ends. The service may be unavailable at times (see the trading terms below).</p>
@@ -127,7 +129,7 @@ export function Privacy({ b }: { b: Billing | null }) {
     <div className="terms">
       <h4>What we store, and why</h4>
       <ul>
-        <li><b>No account, no name, no email needed</b> to use FlowRadar or to buy a plan. An account is optional.</li>
+        <li><b>No account, no name, no email needed</b> for the free BTC and ETH dashboard. When accounts are enabled, sign in to start a trial or buy a plan.</li>
         <li><b>If you create an account</b>: your email address, a scrambled (hashed) copy of your password, when you signed up and signed in, the plans linked to it, and one record per signed-in device (with its IP address). Sign-in codes go to your email through our email provider (Brevo).</li>
         <li><b>License key</b>: kept in your own browser (local storage) so the site knows your plan.</li>
         <li><b>If you connect Telegram</b>: the number of your chat with our bot, your alert list and your daily summary choice, so alerts can reach you while the site is closed. Disconnecting deletes them. Messages pass through Telegram.</li>
@@ -135,7 +137,8 @@ export function Privacy({ b }: { b: Billing | null }) {
         <li><b>Your watchlist, lesson progress and whether you saw the tour</b>: kept only in your own browser.</li>
         <li><b>Binance API keys</b> (only if you connect one): the secret is stored <b>encrypted</b> on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.</li>
         <li><b>IP address</b>: used for a short time, in memory, to stop abuse (too many wrong passwords, too many free trials). It is not sold or shared.</li>
-        <li><b>Payments</b> are on a public blockchain; we see the paying address, amount and time, as anyone can.</li>
+        <li><b>USDT payments</b> show the paying address, amount and time on a public blockchain.</li>
+        <li>For UPI verification we record the transaction reference (UTR), plan, amount, time and review status, plus your account ID and email if signed in.</li>
         <li>No advertising trackers and no selling of data. Live market data comes from Binance's public feeds.</li>
       </ul>
       <p>We don't sell or share your data for advertising. It is stored with our server host (Amazon Web Services); sign-in emails go through Brevo.</p>
