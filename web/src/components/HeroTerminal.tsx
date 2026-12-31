@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
+import type { IChartApi, UTCTimestamp } from "lightweight-charts";
+import { cleanBars, gaps, spacing } from "../marketBars";
 import { apiGet } from "../api";
 import { pct, price, usd } from "../format";
 import { tok, tokA } from "../theme";
@@ -13,60 +14,21 @@ type Candle = { t: number; o: number; h: number; l: number; c: number; v: number
  * The home page's live trading desk: candles with bought/sold volume for one coin,
  * the order flow of the busiest coins beside it, and the coin's numbers underneath.
  * Everything comes from the same live scanner feed and the same /api/klines the coin page uses.
- * The panel sits tilted back in 3D and lies flat as the visitor scrolls (transform only).
  */
 export default function HeroTerminal({ rows, market, win, locked = 0 }: { rows: ScannerRow[]; market: Market; win: WindowKey; locked?: number }) {
   const busiest = useMemo(() => [...rows].sort((a, b) => b.volume_usd - a.volume_usd), [rows]);
-  const tabs = busiest.slice(0, 4).map((r) => r.symbol);
-  const [picked, setPicked] = useState<string | null>(null);
-  const symbol = picked && rows.some((r) => r.symbol === picked) ? picked : tabs[0] ?? "BTCUSDT";
+  const [picked, setPicked] = useState("BTCUSDT");
+  const [tf,setTf] = useState("1m");
+  const symbol = rows.some(r=>r.symbol===picked) ? picked : busiest[0]?.symbol ?? "BTCUSDT";
+  const tabs = [...new Set(["BTCUSDT","ETHUSDT",symbol,...busiest.map(r=>r.symbol)])].filter(s=>rows.some(r=>r.symbol===s)).slice(0,4);
   const row = rows.find((r) => r.symbol === symbol);
   const flow = busiest.slice(0, 7);
-  const stage = useRef<HTMLDivElement>(null);
-
-  // 3D: tilted back at the top of the page, flat once the visitor has scrolled into it; a slight turn toward the pointer.
-  useEffect(() => {
-    const el = stage.current;
-    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let frame = 0, px = 0, py = 0;
-    const paint = () => {
-      frame = 0;
-      const r = el.getBoundingClientRect();
-      const vh = window.innerHeight || 800;
-      const p = Math.min(1, Math.max(0, (vh - r.top) / (vh * 0.9))); // 0 when the panel's top is at the bottom edge, 1 when it reaches 10% from the top
-      el.style.setProperty("--tilt", (1 - p).toFixed(3));
-      el.style.setProperty("--px", px.toFixed(3));
-      el.style.setProperty("--py", py.toFixed(3));
-    };
-    const ask = () => { if (!frame) frame = requestAnimationFrame(paint); };
-    const move = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse") return;
-      const r = el.getBoundingClientRect();
-      px = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2)));
-      py = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height / 2)));
-      ask();
-    };
-    const leave = () => { px = 0; py = 0; ask(); };
-    paint();
-    window.addEventListener("scroll", ask, { passive: true });
-    window.addEventListener("resize", ask);
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerleave", leave);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", ask);
-      window.removeEventListener("resize", ask);
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerleave", leave);
-    };
-  }, []);
-
   const buy = row?.buy_usd ?? 0, sell = row?.sell_usd ?? 0;
   const imb = row?.book?.imbalance;
   const coin = row?.base ?? symbol.replace("USDT", "");
 
   return (
-    <div className="stage3d" ref={stage}>
+    <div className="stage3d">
       <div className="terminal" role="region" aria-label={`Live trading desk for ${symbol.replace("USDT", "")}`}>
         <div className="termbar">
           <div className="seg termtabs" role="tablist" aria-label="Coin">
@@ -76,7 +38,11 @@ export default function HeroTerminal({ rows, market, win, locked = 0 }: { rows: 
               </button>
             ))}
           </div>
-          <span className="termmeta">{market === "futures" ? "Futures" : "Spot"}, 1m candles</span>
+          <span className="termmeta">{market === "futures" ? "Futures" : "Spot"}</span>
+          <div className="seg miniFrames" role="group" aria-label="Candle duration">
+            {["1m","5m","15m","1h"].map(v=><button key={v} aria-pressed={tf===v} className={tf===v?"on":""} onClick={()=>setTf(v)}>{v}</button>)}
+          </div>
+          <a className="chartOpen" href={"#/coin/"+market+"/"+symbol}>Inspect {coin} ↗</a>
         </div>
 
         <div className="termbody">
@@ -86,7 +52,7 @@ export default function HeroTerminal({ rows, market, win, locked = 0 }: { rows: 
               <span className="termprice">{row ? price(row.price) : "—"}</span>
               {row && <span className={row.chg24h >= 0 ? "up" : "down"}>{pct(row.chg24h)} 24h</span>}
             </div>
-            <MiniCandles market={market} symbol={symbol} last={row?.price} />
+            <MiniCandles key={market+symbol+tf} market={market} symbol={symbol} tf={tf} />
           </div>
 
           <aside className="termside" aria-label={`Order flow, last ${win}`}>
@@ -121,9 +87,10 @@ export default function HeroTerminal({ rows, market, win, locked = 0 }: { rows: 
 }
 
 /** Candles with bought (green) and sold (red) volume, lazily loading the chart library so the first paint stays light. */
-function MiniCandles({ market, symbol, last }: { market: Market; symbol: string; last?: number }) {
+function MiniCandles({ market, symbol, tf }: { market: Market; symbol: string; tf: string }) {
+  const [info,caption]=useState("");
+  const [hover,inspect]=useState("");
   const box = useRef<HTMLDivElement>(null);
-  const series = useRef<{ c: ISeriesApi<"Candlestick">; tail: Candle | null } | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
 
   useEffect(() => {
@@ -153,65 +120,58 @@ function MiniCandles({ market, symbol, last }: { market: Market; symbol: string;
         crosshair: { mode: lc.CrosshairMode.Normal, vertLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") }, horzLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") } },
         rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.08, bottom: 0.28 } },
         timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 3 },
-        handleScroll: false, handleScale: false,
+        handleScroll: { mouseWheel:false, pressedMouseMove:true, horzTouchDrag:true, vertTouchDrag:false }, handleScale: { mouseWheel:false, pinch:true },
       });
       const c = chart.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
       const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("down", 0.42), lastValueVisible: false, priceLineVisible: false });
       const bought = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("up", 0.65), lastValueVisible: false, priceLineVisible: false });
       chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
-      series.current = { c, tail: null };
+      let busy=false, first=true, source="";
+      chart.subscribeCrosshairMove(ev=>{
+        const bar=ev.seriesData.get(c);
+        inspect(bar && "open" in bar ? [new Date(Number(bar.time)*1000).toISOString().slice(11,16)+" UTC","O "+price(bar.open),"H "+price(bar.high),"L "+price(bar.low),"C "+price(bar.close)].join("   ") : "");
+      });
       const load = async () => {
+        if (busy || cancelled) return;
+        busy=true;
         try {
-          const j = await apiGet<{ candles: number[][] }>(`/api/klines/${market}/${symbol}?interval=1m&limit=150`);
+          const j = await apiGet<{ candles: number[][]; source?:string }>(`/api/klines/${market}/${symbol}?interval=${tf}&limit=150`);
           if (cancelled) return;
-          const d: Candle[] = j.candles.map(([t, o, h, l, cl, v, b]) => ({ t, o, h, l, c: cl, v, b }));
+          const bars=cleanBars(j.candles);
+          if(!bars.length) throw new Error("No bars");
+          const seconds=spacing[tf];
+          const delayed=Date.now()/1000-bars[bars.length-1][0]>seconds+30;
+          if(source!==j.source) inspect("");
+          source=j.source||"unknown";
+          caption(source.toUpperCase()+" · "+tf+" · "+(delayed?"Delayed":gaps(bars,seconds)?"Gaps in history":"Updated "+new Date().toISOString().slice(11,19)+" UTC"));
+          const d: Candle[] = bars.map(([t, o, h, l, cl, v, b]) => ({ t, o, h, l, c: cl, v, b }));
           c.setData(d.map((x) => ({ time: x.t as UTCTimestamp, open: x.o, high: x.h, low: x.l, close: x.c })));
           total.setData(d.map((x) => ({ time: x.t as UTCTimestamp, value: x.v })));
           bought.setData(d.map((x) => ({ time: x.t as UTCTimestamp, value: Math.max(x.b, 0) }))); // -1 = split unknown (backup history)
           total.applyOptions({ color: d.some((x) => x.b < 0) ? tokA("text", 0.22) : tokA("down", 0.42) });
-          if (series.current) series.current.tail = d[d.length - 1] ?? null;
-          chart?.timeScale().fitContent();
+          if(first) chart?.timeScale().setVisibleLogicalRange({from:Math.max(0,d.length-Math.max(24,Math.floor(el.clientWidth/9))),to:d.length+3});
+          first=false;
           setState(d.length ? "ok" : "error");
         } catch {
           if (!cancelled) setState("error");
-        }
+        } finally {busy=false;}
       };
       await load();
-      timer = window.setInterval(load, 60_000);
+      if (!cancelled) timer = window.setInterval(load, tf==="1m"?5000:15000);
     })().catch(() => !cancelled && setState("error"));
     return () => {
       cancelled = true;
       stop.forEach((f) => f());
       window.clearInterval(timer);
-      series.current = null;
       chart?.remove();
     };
-  }, [market, symbol]);
-
-  // move the newest candle with the live price between minute refreshes; redraw at most once a second
-  // (prices arrive several times a second, and each chart redraw costs the phone's main thread)
-  const lastDraw = useRef(0);
-  const pending = useRef<number | null>(null);
-  useEffect(() => {
-    const s = series.current;
-    if (!s?.tail || !last) return;
-    const t = s.tail;
-    t.c = last; t.h = Math.max(t.h, last); t.l = Math.min(t.l, last);
-    const draw = () => {
-      pending.current = null;
-      lastDraw.current = performance.now();
-      s.c.update({ time: t.t as UTCTimestamp, open: t.o, high: t.h, low: t.l, close: t.c });
-    };
-    const wait = 1000 - (performance.now() - lastDraw.current);
-    if (wait <= 0) draw();
-    else if (pending.current === null) pending.current = window.setTimeout(draw, wait);
-  }, [last]);
-  useEffect(() => () => { if (pending.current !== null) window.clearTimeout(pending.current); }, []);
+  }, [market, symbol, tf]);
 
   return (
     <div className="termcanvas">
+      <div className="chartReadout">{hover || info}</div>
       <div ref={box} className="termplot" />
-      {state !== "ok" && <div className="termwait">{state === "loading" ? "Loading candles" : "Candles will appear in a minute"}</div>}
+      {state !== "ok" && <div className="termwait">{state === "loading" ? "Loading candles" : "Chart unavailable · retrying"}</div>}
     </div>
   );
 }

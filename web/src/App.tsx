@@ -303,6 +303,7 @@ export default function App() {
     active = "";
   } else if (parts[0] === "radar") {
     page = <Radar />;
+    active = "radar";
   } else if (parts[0] === "pricing") {
     page = <PricingPage />;
     active = "";
@@ -388,7 +389,7 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
-          {[...NAV.slice(0, 4), ["zones", "#/zones", "Live Zones"] as [string, string, string], ["charts", "#/charts", "Charts"] as [string, string, string], ...NAV.slice(4, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ["truth", "#/truth", "Truth Check"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
+          {[...NAV.slice(0, 2), ["radar", "#/radar", "Radar"] as [string,string,string], ...NAV.slice(2,4), ["zones", "#/zones", "Live Zones"] as [string, string, string], ["charts", "#/charts", "Charts"] as [string, string, string], ...NAV.slice(4, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ["truth", "#/truth", "Truth Check"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
             <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
           ))}
           {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}

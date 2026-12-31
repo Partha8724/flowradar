@@ -48,6 +48,7 @@ function SnapshotTime({ ts }: { ts: number }) {
 }
 
 export default function Scanner() {
+  const [simple, changeView]=useState(()=>load("fr.guided",true));
   const markets = useLive((s) => s.markets);
   const scanner = useLive((s) => s.scanner);
   const locked = useLive((s) => s.scannerLocked);
@@ -130,19 +131,25 @@ export default function Scanner() {
   );
 
   return (
-    <div className="page">
+    <div className={simple ? "page scannerPage guided" : "page scannerPage"}>
       <section className="hero hero3d">
         <div className="herotext">
-          <h1 className="display">See where the money moves.</h1>
-          <p className="lede">Track Binance order flow, large trades and order book depth. BTC and ETH are free.</p>
+          <div>
+            <div className="marketKicker">BINANCE / {effMarket.toUpperCase()}</div>
+            <h1 className="display">Market overview</h1>
+          </div>
           <div className="herocta">
-            <button className="btn-white" onClick={() => document.getElementById("scanner-table")?.scrollIntoView({ behavior: "smooth" })}>Open the live scanner</button>
-            <a className="btn-ghost" href="#/radar">Explore market radar</a>
+            <div className="seg" role="group" aria-label="Scanner detail">
+              {["Guided","Advanced"].map((name,i)=><button key={name} aria-pressed={simple===(i===0)} className={simple===(i===0)?"on":""} onClick={()=>{changeView(i===0);save("fr.guided",i===0);}}>{name}</button>)}
+            </div>
+            <a href="#/charts" className="chartOpen">Charts</a>
+            <a className="btn-white" href="#/radar">Market radar ↗</a>
           </div>
         </div>
+        {simple && <p className="deskTip">Choose a coin above the chart. A green candle closed higher than it opened. The bars below show trading volume. <a href="#/learn">Chart basics ↗</a></p>}
         <HeroTerminal rows={rows} market={effMarket} win={win} locked={loaded ? locked : 0} />
       </section>
-      <div className="depth mfdash"><MoneyFlow compact /></div>
+      {!simple && <div className="depth mfdash"><MoneyFlow compact /></div>}
       <div className="sectiontitle depth" id="scanner-table">
         <h2>{effMarket === "futures" ? "Futures" : "Spot"} order flow · {win}</h2>
         {loaded ? <p>{plural(rows.length, "coin")} in totals
@@ -201,6 +208,7 @@ export default function Scanner() {
         </select>
       </div>
 
+      {simple && <p className="deskTip">Net flow is aggressive buys minus aggressive sells over {win}. A positive value means buyers took more liquidity. Tap a coin for its order book.</p>}
       <div className="cards2 depth">
         <Leaders title={`Heaviest buying (${win})`} rows={topBuy} market={effMarket} side="buy" loaded={loaded} locked={0} />
         <Leaders title={`Heaviest selling (${win})`} rows={topSell} market={effMarket} side="sell" loaded={loaded} locked={0} />
@@ -212,16 +220,13 @@ export default function Scanner() {
         </div>
       ) : (
         <div className="tablewrap depth">
-          <table className="grid">
+          <table className="grid" aria-label="Coin order flow">
             <thead>
               <tr>
                 {head("symbol", "Coin", "left")}
                 <th>Price</th>
                 {head("chg24h", "24h %")}
-                {head("d1m", "Net 1m")}
-                {head("d5m", "Net 5m")}
-                {head("d15m", "Net 15m")}
-                {head("d1h", "Net 1h")}
+                {(simple ? [win] : WINDOWS).map(k=><th key={k} className="sortable" onClick={()=>{const field=("d"+k) as SortKey;setDesc(sort===field?!desc:true);setSort(field);}}>Net {k}{sort==="d"+k?(desc?" ▾":" ▴"):""}</th>)}
                 {head("buy_usd", `Bought ${win}`)}
                 {head("sell_usd", `Sold ${win}`)}
                 <th>Buy / sell</th>
@@ -241,7 +246,7 @@ export default function Scanner() {
                       <Star base={r.base} />
                       <CoinIcon base={r.base} />
                       <div>
-                        <b>{r.base}</b>
+                        <a href={"#/coin/"+effMarket+"/"+r.symbol} onClick={event=>event.stopPropagation()}><b>{r.base}</b></a>
                         {r.has_full_book && <span className="pill" title="Full order book + heatmap available">L2</span>}
                         <div className="sub">{r.symbol.endsWith("USDT") ? "USDT" : ""}</div>
                       </div>
@@ -249,7 +254,7 @@ export default function Scanner() {
                   </td>
                   <td className="num"><FlashNum value={r.price} text={price(r.price)} /></td>
                   <td className={`num ${r.chg24h >= 0 ? "up" : "down"}`}>{pct(r.chg24h)}</td>
-                  {(["1m", "5m", "15m", "1h"] as WindowKey[]).map((k) => {
+                  {(simple ? [win] : WINDOWS).map((k) => {
                     const t = r.tf?.[k];
                     const c = r.collecting?.[k];
                     if (c) {

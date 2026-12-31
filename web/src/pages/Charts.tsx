@@ -4,6 +4,7 @@ import { apiGet, ApiError } from "../api";
 import { normSymbol } from "../alertRules";
 import { TrialOrPro, useAccess, useBilling } from "../components/Billing";
 import Replay from "../components/Replay";
+import { cleanBars, spacing, gaps, chartTime } from "../marketBars";
 import { price } from "../format";
 import ZonePick from "../components/ZonePick";
 import { ZoneLayer } from "../zoneLayer";
@@ -146,7 +147,7 @@ function ChartPane({ pane, onChange, allowed, tall }: { pane: Pane; onChange: (p
       {!sym ? <p className="muted pad">Type a coin, for example BTC.</p>
         : !ok ? <div className="panelock"><p className="muted">{sym.replace(/USDT$/, "")} charts are in Lite and Pro.</p><TrialOrPro small /></div>
         : replay ? <Replay market={pane.market} symbol={sym} interval={pane.interval} onExit={() => setReplay(false)} compact={!tall} />
-        : <MiniChart market={pane.market} symbol={sym} interval={pane.interval} tall={tall} />}
+        : <MiniChart key={pane.market+sym+pane.interval} market={pane.market} symbol={sym} interval={pane.interval} tall={tall} />}
     </section>
   );
 }
@@ -159,15 +160,19 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
   const [err, setErr] = useState<string | null>(null);
   const [last, setLast] = useState<number | null>(null);
   const [chg, setChg] = useState<number | null>(null);
+  const [info,setInfo] = useState("Loading candles…");
+  const [hover,inspect] = useState("");
+  const current = useRef<IChartApi | null>(null);
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const chart: IChartApi = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), fontSize: 11, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif", attributionLogo: false },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: tok("text-2"), fontSize: 12, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif", attributionLogo: false },
       localization: { priceFormatter: (p: number) => price(p) },
-      grid: { vertLines: { color: tokA("text", 0.03) }, horzLines: { color: tokA("text", 0.03) } },
+      grid: { vertLines: { color: tokA("text", 0.036) }, horzLines: { color: tokA("text", 0.067) } },
+      crosshair: { mode: 0, vertLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")}, horzLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")} },
       rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 3 },
     });
@@ -176,42 +181,50 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
     const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("text", 0.18), lastValueVisible: false, priceLineVisible: false });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     let stop = false;
-    let first = true;
-    let lastT = 0; // the chart only takes updates for its newest bar or a newer one
-    const put = (rows: Row[]) => {
-      for (const [t, o, h, l, c, v] of rows) {
-        if (t < lastT) continue;
-        lastT = t;
-        candles.update({ time: t as UTCTimestamp, open: o, high: h, low: l, close: c });
-        vol.update({ time: t as UTCTimestamp, value: v, color: c >= o ? tokA("up", 0.35) : tokA("down", 0.35) });
-      }
-    };
+    current.current = chart;
+    let busy=false, source="", history:Row[]=[];
+    chart.subscribeCrosshairMove(ev=>{
+      const bar=ev.seriesData.get(candles);
+      inspect(bar && "open" in bar ? [chartTime(Number(bar.time)), "O "+price(bar.open), "H "+price(bar.high), "L "+price(bar.low), "C "+price(bar.close)].join("   ") : "");
+    });
     const load = async () => {
+      if (busy || stop) return;
+      busy=true;
       try {
-        const j = await apiGet<{ candles: Row[] }>(`/api/klines/${market}/${symbol}?interval=${interval}&limit=${first ? 300 : 10}`);
+        const step=spacing[interval] || 60;
+        const prev=history[history.length-1];
+        const full=!prev || Date.now()/1000-prev[0] >= step*9;
+        const j = await apiGet<{ candles: Row[]; source?:string }>(`/api/klines/${market}/${symbol}?interval=${interval}&limit=${full ? 300 : 10}`);
         if (stop) return;
-        const rows = j.candles ?? [];
-        if (first) {
-          candles.setData(rows.map(([t, o, h, l, c]) => ({ time: t as UTCTimestamp, open: o, high: h, low: l, close: c })));
-          vol.setData(rows.map(([t, o, , , c, v]) => ({ time: t as UTCTimestamp, value: v, color: c >= o ? tokA("up", 0.35) : tokA("down", 0.35) })));
-          lastT = rows.length ? rows[rows.length - 1][0] : 0;
-          first = false;
-          if (rows.length) setChg((rows[rows.length - 1][4] / rows[0][1] - 1) * 100);
-        } else put(rows);
-        if (rows.length) setLast(rows[rows.length - 1][4]);
-        setErr(null);
+        const latest = cleanBars(j.candles ?? []);
+        if (!latest.length) throw new Error("Empty candles");
+        const venue=j.source || "unknown";
+        const tail=latest[latest.length-1];
+        if (prev && venue===source && tail[0]<prev[0]) throw new Error("Older snapshot");
+        const reset=!prev || source!==venue;
+        const rows=cleanBars([...(reset || full ? [] : history),...latest]).slice(-300);
+        if (reset) inspect("");
+        history=rows; source=venue;
+        candles.setData(rows.map(([t,o,h,l,c])=>({time:t as UTCTimestamp,open:o,high:h,low:l,close:c})));
+        vol.setData(rows.map(([t,o,,,c,v])=>({time:t as UTCTimestamp,value:v,color:c>=o?tokA("up",0.36):tokA("down",0.36)})));
+        if (reset) chart.timeScale().setVisibleLogicalRange({from:Math.max(0,rows.length-Math.max(26,Math.floor(el.clientWidth/9))),to:rows.length+3});
+        setChg((tail[4]/rows[0][1]-1)*100);
+        setLast(tail[4]);
+        setInfo(venue.toUpperCase()+" · "+rows.length+" bars · last open "+chartTime(tail[0]));
+        setErr(Date.now()/1000-tail[0]>step+30?"Delayed candles":gaps(rows,step)?"History contains gaps":null);
       } catch (e) {
         if (stop) return;
         setErr(e instanceof ApiError && e.status === 402 ? "This coin is in Lite and Pro."
           : e instanceof ApiError && (e.status === 400 || e.status === 404) ? `No ${market} chart for ${symbol.replace(/USDT$/, "")} on this server.`
-          : "Could not load this chart right now. Retrying.");
-      }
+          : "Updates paused · retrying");
+      } finally {busy=false;}
     };
     load();
     const iv = window.setInterval(load, interval === "1m" ? 5_000 : 15_000);
     return () => {
       stop = true;
       window.clearInterval(iv);
+      current.current=null;
       chart.remove();
     };
   }, [market, symbol, interval, layer]);
@@ -220,12 +233,15 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
     <div className="minichart">
       <div className="paneprice small row wrap" style={{ gap: 8 }}>
         <b>{symbol.replace(/USDT$/, "")}</b> {price(last)}
-        {chg !== null && <span className={chg >= 0 ? "up" : "down"}> {chg >= 0 ? "+" : ""}{chg.toFixed(2)}% in view</span>}
+        {chg !== null && <span className={chg >= 0 ? "up" : "down"}> {chg >= 0 ? "+" : ""}{chg.toFixed(2)}% across loaded bars</span>}
         {err && <span className="warnline"> {err}</span>}
         <span className="grow" />
+        <button className="small" onClick={()=>current.current?.timeScale().scrollToRealTime()}>Latest</button>
+        <button className="small" onClick={()=>current.current?.timeScale().fitContent()}>Fit</button>
         <ZonePick layer={layer} symbol={symbol} tf={interval} />
       </div>
-      <div ref={box} style={{ height: tall ? 520 : 300, width: "100%" }} />
+      <div className="chartReadout">{hover || info}</div>
+      <div ref={box} role="img" aria-label={symbol+" "+interval+" candle chart, "+info} style={{ height: tall ? 520 : 300, width: "100%" }} />
     </div>
   );
 }

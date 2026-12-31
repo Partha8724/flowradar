@@ -29,6 +29,7 @@ const TABS: [Tab, string, string][] = [
 ];
 
 const ROW_ICONS: Record<string, JSX.Element> = {
+  radar: svg(<><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></>),
   whales: svg(<><path d="M3 13c2-4 6-6 10-6 4 0 7 2 8 5-2 3-5 5-9 5-3 0-5-1-6-2l-3 2 1-4Z" /><circle cx="16" cy="11" r=".8" fill="currentColor" /></>),
   forex: svg(<path d="M3 17h18l-3-6H6l-3 6ZM7 11l2-4h6l2 4" />),
   bot: svg(<><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5" /></>),
@@ -50,7 +51,7 @@ const ROW_ICONS: Record<string, JSX.Element> = {
 interface Row { key: string; href: string; label: string; note?: string }
 
 /** The pages that live under "More": the tab lights up while you are on one of them. */
-export const MORE_ROUTES = ["zones", "truth", "whales", "charts", "liquidations", "alerts", "metals", "forex", "bot", "strategies", "account", "pricing", "help", "support", "app", "terms", "privacy", "refunds", "me", "signin", "signup", "forgot"];
+export const MORE_ROUTES = ["radar", "zones", "truth", "whales", "charts", "liquidations", "alerts", "metals", "forex", "bot", "strategies", "account", "pricing", "help", "support", "app", "terms", "privacy", "refunds", "me", "signin", "signup", "forgot"];
 
 /** Which tab is lit for a route (the first part of the hash, e.g. "whales"). Coin pages light none. */
 export function tabFor(route: string): Tab | null {
@@ -118,6 +119,7 @@ function MoreSheet({ onClose, route, accounts, user, pricing }: { onClose: () =>
 
   const groups: [string, Row[]][] = [
     ["Markets", [
+      { key: "radar", href: "#/radar", label: "Market radar", note: "Momentum, replay and journal" },
       { key: "zones", href: "#/zones", label: "Live Zones", note: "Live buys and sells in every zone and order block" },
       { key: "truth", href: "#/truth", label: "Truth Check", note: "Paste a trading tip, see if it is a trick" },
       { key: "whales", href: "#/whales", label: "Whales & big orders", note: "Big trades and big orders, live" },
