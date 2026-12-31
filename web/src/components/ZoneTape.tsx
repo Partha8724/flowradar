@@ -1,17 +1,16 @@
-import {useState} from "react";
+import {zoneId as key,follow} from "../levelMap";
 import type {Win, ZoneAnswer, ZoneDef} from "../zones";
 import {price, usd} from "../format";
 
 const count=(v:number|null|undefined)=>v==null?"—":v.toLocaleString("en-US");
 const clock=(ms:number)=>new Date(ms).toISOString().slice(11,19);
-export default function ZoneTape({data,zones,win,change}:{data:ZoneAnswer|null;zones:ZoneDef[];win:Win;change:(value:Win)=>void}){
-  const [pin,select]=useState("");
+export default function ZoneTape({data,zones,win,change,pin,select}:{pin:string;select:(s:string)=>void;data:ZoneAnswer|null;zones:ZoneDef[];win:Win;change:(value:Win)=>void}){
+
   if(!data || !zones.length)return <div className="zoneTape muted">Zone counts unavailable · waiting for a fresh reading</div>;
-  const key=(z:ZoneDef)=>[z.key,z.lo,z.hi].join("/");
+
   const pinned=zones.findIndex(z=>key(z)===pin);
   const inside=data.zones.findIndex(z=>z.inside);
-  const gap=(x:ZoneDef)=>Math.max(x.lo-data.price,data.price-x.hi,0);
-  const auto=inside>=0?inside:zones.reduce((best,z,j)=>gap(z)<gap(zones[best])?j:best,0);
+  const auto=follow(zones,data);
   const i=pinned>=0?pinned:auto, f=data.zones[i];
   if(!f)return null;
   const s=f.win[win],p=f.pos?.[win];

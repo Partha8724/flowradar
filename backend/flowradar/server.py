@@ -1994,6 +1994,8 @@ class FlowRadar:
         except LookupError as e:
             return web.json_response({"error": str(e)}, status=503)
         out = {k: d.get(k, []) if full or k in ("support", "resistance") else [] for k in ("support", "resistance", "zones", "gaps", "blocks")}
+        if full and request.query.get("structure") == "1":
+            out["candles"] = [row[:5] for row in d["candles"][-160:]]
         return web.json_response({**out, "atr": d.get("atr", 0), "price": d["candles"][-1][4], "tf": tf, "symbol": sym, "limited": not full}, dumps=dumps)
 
     async def learn_api(self, request: web.Request) -> web.Response:

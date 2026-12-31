@@ -4,6 +4,8 @@ import { ApiError, apiGet } from "../api";
 import { Paywall } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import Footprint from "../components/Footprint";
+import LevelMap from "../components/LevelMap";
+import {zoneId,follow} from "../levelMap";
 import ZoneTape from "../components/ZoneTape";
 import ZonePositions from "../components/ZonePositions";
 import ZoneLive, { zoneSays } from "../components/ZoneLive";
@@ -51,7 +53,7 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = r?.k === key ? r.d : null;
   const last = d ? d.live ?? d.candles[d.candles.length - 1] : null;
-  const sig = d ? JSON.stringify([d.support, d.resistance, d.zones, d.gaps, d.blocks]) : "";
+  const sig = d ? JSON.stringify([d.support, d.resistance, d.zones, d.gaps, d.blocks, d.candles[d.candles.length-1]?.[0],d.atr,d.limited]) : "";
   const zones = useMemo(() => (d && last ? zonesOf(d, last[4], picked(pick)) : []), [sig, pick, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const flow = useZoneFlow(sym, zones, 1000);
   const px = flow.d?.price ?? last?.[4] ?? 0;
@@ -72,7 +74,7 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
       {locked ? <div style={{ maxWidth: 640 }}><Paywall feature="learn" title={`Live Zones on ${coin} and every coin`} /></div> : (
         <>
           <ChartCard coin={coin} tf={tf} onTf={(t) => go(coin, t)} px={px} day={d && last ? last : null} ind={ind} paid={paid}>
-            {(view) => (d ? <BigChart id={key} sym={sym} d={d} px={flow.d ? px : 0} flow={flow} win={win} setWin={setWin} on={ind.on} history={history} tf={tf} {...view} /> : !err && <div className="skel" style={{ height: "60vh" }} />)}
+            {(view) => (d ? <BigChart key={key} id={key} sym={sym} d={d} px={flow.d ? px : 0} flow={flow} win={win} setWin={setWin} on={ind.on} history={history} tf={tf} {...view} /> : !err && <div className="skel" style={{ height: "60vh" }} />)}
           </ChartCard>
           {err && <p className="small warnline">{err}</p>}
           <section className="card zbig">
@@ -179,6 +181,7 @@ function BigChart({ id, sym, d, px, flow, win, setWin, on, history, tf, kind, to
   const onKey = [...on].sort().join();
   const oscBars = useMemo(() => long, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   const box = useRef<HTMLDivElement>(null);
+  const [pin,select]=useState("");
   const [layer] = useState(() => new ZoneLayer(true));
   const api = useRef<{ ch: IChartApi; s: ISeriesApi<"Candlestick">; all: ISeriesApi<"Histogram">; bought: ISeriesApi<"Histogram">; flat: ISeriesApi<"Area"> | null } | null>(null);
   const [hover, setHover] = useState<number | null>(null); // time of the candle under the pointer
@@ -293,10 +296,12 @@ function BigChart({ id, sym, d, px, flow, win, setWin, on, history, tf, kind, to
     layer.labels = on.has("labels");
     pa.set(long, on, cloud);
   }, [stamp, onKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { layer.set(flow.zones, flow.d, win); }, [layer, flow.zones, flow.d, win, ready]);
+  const pinned=flow.zones.findIndex(z=>zoneId(z)===pin);
+  const focus=pinned>=0?pinned:flow.d&&flow.zones.length?follow(flow.zones,flow.d):-1;
+  useEffect(() => { layer.set(flow.zones, flow.d, win,focus); }, [layer, flow.zones, flow.d, win, ready,focus]);
   return (
     <div className="zstack">
-      <ZoneTape key={id} data={flow.d} zones={flow.zones} win={win} change={setWin}/>
+      <ZoneTape pin={pin} select={select} key={id} data={flow.d} zones={flow.zones} win={win} change={setWin}/>
       <div className="zwrap">
         <Legend bars={long} at={hover} />
         <div ref={box} className={`zchart ${tool ? "drawing" : ""}`} role="img"
@@ -307,6 +312,7 @@ function BigChart({ id, sym, d, px, flow, win, setWin, on, history, tf, kind, to
           }} aria-label="Candle chart with zones, price action and indicators" />
       </div>
       <Oscillators chart={chart} bars={oscBars} from={long[0]?.t ?? 0} on={on} />
+      <LevelMap key={id} data={flow.d} zones={flow.zones} win={win} pin={pin} select={select}/>
     </div>
   );
 }

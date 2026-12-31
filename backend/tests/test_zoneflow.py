@@ -149,3 +149,13 @@ def test_zone_pressure_uses_only_rising_intervals_and_in_window_trades():
     assert b["1m"]["long_pressure"] == 1
     assert zone_positions(f, oi, [(99, 101)], NOW + 200) is None
     assert zone_positions(f, oi[:2], [(99, 101)], NOW + 50)[0]["1m"]["long_pressure"] is None
+
+
+def test_large_trade_value_by_zone_side_and_window():
+    f = flow("spot", [(12, 100, 2e6, True), (120, 100, 3e6, False), (4, 110, 4e6, True), (1, 100, 25, False)])
+    data = build({"spot": Col(f)}, "BTCUSDT", [(99, 101), (109, 111)], NOW)
+    a, b = data["zones"]
+    assert a["large"]["1m"] == [2000000, 0]
+    assert a["large"]["5m"] == [2000000, 3000000]
+    assert b["large"]["1h"] == [4000000, 0]
+    assert data["ticks"]["spot"] == (NOW - 1) * 1000
