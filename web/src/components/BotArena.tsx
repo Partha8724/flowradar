@@ -144,9 +144,12 @@ function Scoreboard({ board, best, min }: { board: BoardRow[]; best: string | nu
 /** Public leaderboard of all strategy bots (paper trading on live data, after fees). */
 export default function BotArena({ following, onFollow }: { following?: string; onFollow?: (key: string) => void }) {
   const a = useArena();
+  const [showTests, setShowTests] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   if (!a) return <div className="skel" style={{ height: 320, borderRadius: 20 }} />;
   if (!a.available) return <div className="empty">The bot arena is turned off on this server.</div>;
+  const passes = (r: BoardRow) => r.status === "ranked" && r.pnl_bps > 0 && (r.win_rate ?? 0) >= .60 && (r.recent_win_rate ?? 0) >= .60;
+  const board = a.board.filter(r=> showTests || passes(r) || r.key === following);
   const total = a.board.reduce((s, r) => s + r.trades, 0);
   const min = a.min_trades ?? MIN_TRADES_FOR_RANKING;
   return (
@@ -163,9 +166,11 @@ export default function BotArena({ following, onFollow }: { following?: string; 
             {a.database && a.database.permanent === false ? " History on this server restarts when it is updated." : ""}</p>
         </div>
       </div>
-      <Scoreboard board={a.board} best={a.best} min={min} />
+      <p className="small">Shortlist · ranked bots with positive net results and ≥60% wins overall and recently. A bot you already follow remains visible.</p>
+      <button className="small" onClick={()=>setShowTests(x=>!x)}>{showTests?"Show shortlist":"Review all test results"}</button>
+      {board.length ? <Scoreboard board={board} best={a.best} min={min} /> : <p>No bots pass the shortlist yet.</p>}
       <div className="arenagrid">
-        {a.board.map((r) => {
+        {board.map((r) => {
           const isBest = a.best === r.key;
           const sigs = Object.entries(r.signals_now);
           return (
@@ -210,7 +215,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
               </div>
               <div className="row between" style={{ marginTop: 10 }}>
                 <button className="small" onClick={() => setOpen(open === r.key ? null : r.key)}>{open === r.key ? "Hide trades" : "Last trades"}</button>
-                {onFollow && (following === r.key
+                {onFollow && (passes(r) || following === r.key) && (following === r.key
                   ? <span className="small up row"><Icon name="checkcircle" /> Your bot copies this</span>
                   : <button className="small primary" style={{ width: "auto" }} onClick={() => onFollow(r.key)}>Copy this bot</button>)}
               </div>

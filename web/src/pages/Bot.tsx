@@ -484,6 +484,7 @@ export default function BotPage() {
           <button className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>My bot</button>
           <button onClick={() => (location.hash = "#/strategies")}>Strategies</button>
         </div>
+        <p><a href="#/signals/bots">Strategy bots · View signals and manage paper trades →</a></p>
         {note && <div className="softbanner" style={{ margin: "12px 0 0" }}>{note}</div>}
       </div>
       {tab === "master" ? <div className="page" style={{ paddingTop: 8 }}><MasterTraderPanel following={following} onFollow={follow} /></div>
