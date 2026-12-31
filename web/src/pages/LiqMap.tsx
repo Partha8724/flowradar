@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, ApiError } from "../api";
-import { Paywall } from "../components/Billing";
+import { Paywall, useAccess } from "../components/Billing";
 import { normSymbol } from "../alertRules";
 import { price, time, usd } from "../format";
 import { tok, tokA } from "../theme";
@@ -31,6 +31,7 @@ export function heat(x: number): string {
 
 /** Liquidation map: estimated liquidation levels as a heatmap over time, real liquidations as dots. */
 export default function LiqMap({ symbol: initial }: { symbol?: string }) {
+  const access = useAccess();
   const [coin, setCoin] = useState(initial ? initial.replace(/USDT$/, "") : "BTC");
   const sym = normSymbol(coin) ?? "BTCUSDT";
   const [rng, setRng] = useState("1d");
@@ -77,6 +78,19 @@ export default function LiqMap({ symbol: initial }: { symbol?: string }) {
         : !d ? <div className="skel" style={{ height: 420, borderRadius: 20 }} />
         : <MapView d={d} />}
 
+      {access?.features.includes("data") && d?.real && !locked && !err && (
+        <section className="card">
+          <h2>Reported liquidations by exchange</h2>
+          <p className="small muted">Counts and amounts cover only the samples on this map. Coverage can differ between exchanges.</p>
+          {["Binance", "OKX"].map(venue => {
+            const trades = (d.real ?? []).filter(r => r.venue === venue);
+            const total = (side: string) => trades.reduce((sum, r) => sum + (r.side === side ? r.usd : 0), 0);
+            return <p key={venue}><b>{venue}</b> · {trades.length
+              ? <>{trades.length} samples · Longs {usd(total("LONG"))} · Shorts {usd(total("SHORT"))} · Largest {usd(trades.reduce((v,r)=>Math.max(v,r.usd),0))}</>
+              : "No samples available"}</p>;
+          })}
+        </section>
+      )}
       <section className="card explain">
         <h3>What you are looking at</h3>
         <p className="small"><b>The colours are an estimate, not exchange data.</b> No exchange publishes where open positions would be

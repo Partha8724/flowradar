@@ -106,7 +106,7 @@ function PlansTerms({ b }: { b: Billing | null }) {
       <h4>Paying with UPI</h4>
       <p>Where available, choose UPI at checkout, pay the displayed rupee amount and submit the 12-digit UTR from your receipt. Access starts after the operator verifies the payment. If approval is pending, contact support before paying again.</p>
       <h4>3. Free trial</h4>
-      <p>One free trial of {trialLength(b?.trial_days ?? 30)} per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.</p>
+      <p>One free trial of {trialLength(b?.trial_days ?? 7)} per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.</p>
       <h4>4. License key</h4>
       <ul>
         <li>After a trial or payment your browser stores a license key. Save it from the Pricing page: it is how you restore your plan on another device or after clearing the browser.</li>
@@ -134,7 +134,7 @@ export function Privacy({ b }: { b: Billing | null }) {
         <li><b>License key</b>: kept in your own browser (local storage) so the site knows your plan.</li>
         <li><b>If you connect Telegram</b>: the number of your chat with our bot, your alert list and your daily summary choice, so alerts can reach you while the site is closed. Disconnecting deletes them. Messages pass through Telegram.</li>
         <li><b>Visitor count</b>: how many different people open the site each day, without cookies. A scrambled code made from the IP address and browser is kept for that day only; after that only the number stays.</li>
-        <li><b>Your watchlist, lesson progress and whether you saw the tour</b>: kept only in your own browser.</li>
+        <li><b>Your local journal, watchlist, lesson progress and whether you saw the tour</b>: kept only in your own browser.</li>
         <li><b>Binance API keys</b> (only if you connect one): the secret is stored <b>encrypted</b> on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.</li>
         <li><b>IP address</b>: used for a short time, in memory, to stop abuse (too many wrong passwords, too many free trials). It is not sold or shared.</li>
         <li><b>USDT payments</b> show the paying address, amount and time on a public blockchain.</li>

@@ -21,7 +21,7 @@ FlowRadar is for traders who want to see the money behind a move instead of gues
 
 **Free, with no account and no email:** live order flow, heatmaps and whale trades for Bitcoin and Ethereum, plus a delayed preview of whale trades and forex prices for every visitor.
 
-**Paid plans** unlock every coin live, alerts, gold and forex order flow, big-trader positions and the live bot signals. Plans are paid in USDT or by UPI where available, never renew by themselves, and there is a free trial with no payment needed. Current prices are on the [pricing page](/pricing).
+**Paid plans** unlock every coin live, alerts, gold and forex order flow, big-trader positions and the live bot signals. Plans are paid in USDT or by UPI where available, never renew by themselves, and all Pro features are free for 7 days with no payment needed. Current prices are on the [pricing page](/pricing).
 
 ## Learn to read order flow
 

@@ -41,7 +41,7 @@ describe("free trial wording", () => {
     expect(trialLength(3)).toBe("3 days");
     expect(trialLength(1)).toBe("1 day");
     expect(trialAdj(7)).toBe("7-day");
-    expect(trialShort(7)).toBe("Free trial");
+    expect(trialShort(7)).toBe("7 days free");
   });
 });
 

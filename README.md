@@ -82,9 +82,9 @@ Trade → **Real money** → connect a real Binance key:
 
 `PAYMENTS_ENABLED=1` turns FlowRadar into a paid service (see `backend/flowradar/payments.py`):
 
-- **Free**: only `FREE_COINS` (BTC, ETH) live, 1 alert, 2 charts on one screen. **1-month free trial** (`TRIAL_DAYS`, default 30) unlocks everything once per account (once per browser and network without accounts); no payment, it ends by itself.
-- **Lite $5.99 / 30 days**: all coins live (scanner, heatmaps, liquidation map, 4 charts on one screen, whales, big orders, Today, 5 alerts). Pro has 20 alerts.
-  **Pro $9.99 / 30 days**: Lite + gold/forex, big-trader longs/shorts, Master Trader & bot live signals. Change with `PLANS`.
+- **Free**: only `FREE_COINS` (BTC, ETH) live, 1 alert, 2 charts on one screen. **7-day free trial** (`TRIAL_DAYS`, maximum 7) unlocks everything once per account (once per browser and network without accounts); no payment, it ends by itself.
+- **Lite ₹99 or 0.99 USDT / 30 days**: all coins live (scanner, heatmaps, liquidation map, 4 charts on one screen, whales, big orders, Today, 5 alerts). Pro has 20 alerts.
+  **Pro ₹199 or 1.99 USDT / 30 days**: Lite + gold/forex, big-trader longs/shorts, Master Trader & bot live signals. Change with `PLANS`.
 - **Checkout** (`#/pricing`): the customer pays an exact amount (unique last digits) of USDT TRC20 or BEP20 **straight to your wallet**
   (`USDT_TRC20_ADDRESS`, `USDT_BEP20_ADDRESS`). FlowRadar checks the blockchain (TronGrid / BSC RPC) every 15 s and unlocks the plan.
   No payment company, no fees, no custody. Paying again extends the plan.

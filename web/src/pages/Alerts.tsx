@@ -28,7 +28,7 @@ export default function Alerts() {
   const running = new Set(runnable(rules, tier, freeCoins, paid).map((r) => r.id));
   const onCount = rules.filter((r) => r.on).length;
 
-  const [coin, setCoin] = useState("BTC");
+  const [coin, setCoin] = useState(() => location.hash.split("/")[2]?.replace(/USDT$/, "").toUpperCase().match(/^[A-Z0-9]{1,18}$/)?.[0] ?? "BTC");
   const [kind, setKind] = useState<RuleKind>("above");
   const [value, setValue] = useState("");
   const [dir, setDir] = useState<Dir>("any");

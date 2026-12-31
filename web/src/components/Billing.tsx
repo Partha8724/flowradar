@@ -108,7 +108,7 @@ export function trialAdj(days: number): string {
 
 /** Short label for trial buttons and the top-bar chip. */
 export function trialShort(days: number): string {
-  return days === 30 ? "1 month free" : "Free trial";
+  return `${trialLength(days)} free`;
 }
 
 /** The trial button, or "Get Pro" once the trial is used - the same everywhere. */
@@ -178,7 +178,7 @@ export function Paywall({ feature, title, compact = false }: { feature: string; 
       <div className="lock"><Icon name="lock" size={22} /></div>
       <h3>{title ?? featureName(b, feature)}</h3>
       <p className="muted small">
-        {cheapest ? `Included in ${cheapest.name} ($${cheapest.price.toFixed(2)} / ${cheapest.days} days)` : "Included in the paid plans"}
+        {cheapest ? `Included in ${cheapest.name} (${cheapest.price.toFixed(2)} USDT / ${cheapest.days} days)` : "Included in the paid plans"}
         {b && canTrial ? `, try everything free for ${trialLength(b.trial_days)}, no payment needed` : ""}
       </p>
       <div className="row" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
@@ -268,7 +268,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
           </div>
         ) : !inv ? (
           <>
-            <h2>Get {plan.name} for ${plan.price.toFixed(2)}</h2>
+            <h2>Get {plan.name} for {plan.price.toFixed(2)} USDT</h2>
             <p className="muted small">{plan.days} days, pay with USDT straight to the owner's wallet. No card required.</p>
             <div className="tfield"><span>Pay with</span>
               <div className="seg full">
@@ -337,10 +337,10 @@ export function PricingPage() {
         <div>
           <h1 className="display">Choose your plan.<span className="dim"> No automatic renewal.</span></h1>
           <p className="lede">{b.accounts
-            ? `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, nothing renews by itself. Your free account keeps your plan on every device.`
+            ? `Pay internationally in USDT${b.upi?.enabled ? " or in India by UPI" : ""}. No card, nothing renews by itself. Your free account keeps your plan on every device.`
             : `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, no account, nothing renews by itself.`}</p>
           {b.trial_days > 0 && access.tier === "free" && b.trial_available && (
-            <p className="trialhead"><Icon name="spark" /> <b>{b.trial_days === 30 ? "Your first month is free" : `Try it free for ${trialLength(b.trial_days)}`}</b>: everything in Pro, no payment, ends by itself.</p>
+            <p className="trialhead"><Icon name="spark" /> <b>{`All Pro features free for ${trialLength(b.trial_days)}`}</b> · No payment required. Ends automatically.</p>
           )}
         </div>
       </div>
@@ -353,7 +353,7 @@ export function PricingPage() {
       <div className="plans">
         <div className="card plan">
           <div className="pname">Free trial</div>
-          <div className="pprice">$0<span> / {trialLength(b.trial_days)}</span></div>
+          <div className="pprice">Free<span> / {trialLength(b.trial_days)}</span></div>
           <div className="muted small">Everything in Pro. No payment, nothing to cancel.</div>
           <ul>{featureList(b).map((f) => <li key={f.key}><Icon name="check" size={14} /> {f.name}</li>)}</ul>
           {access.tier === "free" && b.trial_available
@@ -364,8 +364,8 @@ export function PricingPage() {
           <div key={p.key} className={`card plan ${p.key === "pro" ? "featured" : ""}`}>
             {p.key === "pro" && <div className="ribbon">Most popular</div>}
             <div className="pname">{p.name}</div>
-            <div className="pprice">${p.price.toFixed(2)}<span> / {p.days} days</span></div>
-            {upiPrice(b, p.key) > 0 && <div className="muted small">or {rupees(upiPrice(b, p.key))} by UPI</div>}
+            <div className="pprice">{p.price.toFixed(2)}<span> USDT / {p.days} days</span></div>
+            {upiPrice(b, p.key) > 0 && <div className="muted small">India · {rupees(upiPrice(b, p.key))} by UPI</div>}
             <ul>{featureList(b).map(({ key: k, name: f }) => <li key={k} className={p.features.includes(k) ? "" : "no"}>{p.features.includes(k) ? <Icon name="check" size={14} /> : <span aria-label="not included">—</span>} {f}</li>)}</ul>
             {(b.networks.length > 0 || !upiPrice(b, p.key)) && (
               <button className="primary" disabled={!b.networks.length} onClick={() => { if (!needSignIn(b, `buy-${p.key}`)) setBuy(p); }}>{b.networks.length ? (upiPrice(b, p.key) ? `Get ${p.name} with USDT` : `Get ${p.name}`) : "Payments not set up yet"}</button>
@@ -509,7 +509,7 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
             <label className="tfield" style={{ width: 90 }}><span>Days</span><input type="number" value={p.days} onChange={(e) => plan(k, "days", Number(e.target.value))} /></label>
           </div>
         ))}
-        <label className="tfield"><span>Free trial (days, 0 = no trial)</span><input type="number" step="1" value={s.trial_days} onChange={(e) => setS({ ...s, trial_days: Number(e.target.value) })} /></label>
+        <label className="tfield"><span>Free trial (0–7 days, 0 disables it)</span><input type="number" min="0" max="7" step="1" value={s.trial_days} onChange={(e) => setS({ ...s, trial_days: Number(e.target.value) })} /></label>
         <label className="tfield"><span>Free coins (comma separated)</span>
           <input value={s.free_coins.map((c) => c.replace(/USDT$/, "")).join(", ")} onChange={(e) => setS({ ...s, free_coins: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) })} />
         </label>

@@ -13,6 +13,10 @@ related: /about, /terms, /learn
 ---
 [[plans]]
 
+## Which plan fits me?
+
+Lite includes the momentum scanner, large-trade rankings and downloadable market cards. Pro adds historical candle replay and a trading journal stored in this browser. [Open market radar](/#/radar).
+
 ## How paying works
 
 Where available, choose UPI at checkout, pay the displayed rupee amount and submit the 12-digit UTR from your receipt. Access starts after the operator verifies the payment. If approval is pending, contact support before paying again.
@@ -29,7 +33,7 @@ No. Plans never renew by themselves, so nothing is ever charged automatically. W
 
 ### Is there a free trial?
 
-When available, the trial is free. Sign in if prompted. One free trial per person, with every paid feature and no payment needed. It ends by itself after the trial period shown above: nothing is charged and nothing renews.
+Try all Pro features free for 7 days. Sign in if prompted. One free trial per person, with every paid feature and no payment needed. It ends by itself after the trial period shown above: nothing is charged and nothing renews.
 
 ### What is free without paying?
 

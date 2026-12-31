@@ -762,6 +762,14 @@ class FlowRadar:
     async def _broadcast_scanner(self) -> None:
         cache: dict[tuple[str, str], str] = {}
         for cl in list(self.clients):
+            # A tab may stay connected for longer than the trial or subscription.
+            if cl.access.exp and cl.access.exp <= time.time():
+                cl.access = self.payments.access(None)
+                cl.focus = None
+                cl.metals = False
+                await cl.send({"type": "access", **cl.access.view()})
+                for stream in ("whales", "bigorders", "positions"):
+                    await cl.send({"type": stream, "items": []})
             if not cl.scanner:
                 continue
             full = cl.access.has("data")
@@ -2523,7 +2531,7 @@ def plans_html(state: dict, upi: dict | None = None) -> str:
     prices = upi.get("prices", {}) if upi and upi.get("enabled") else {}
     for p in state.get("plans", []):
         rupees = int(prices.get(p.get("key"), 0))
-        local = f'<p>or ₹{rupees:,} by UPI</p>' if rupees > 0 else ""
+        local = f'<p>India · ₹{rupees:,} by UPI</p>' if rupees > 0 else ""
         feats = "".join(f"<li>{_h(names.get(k, k))}</li>" for k in p.get("features", []))
         cards.append(f'<div class="plan"><h2>{_h(p["name"])}</h2><p class="price">{float(p["price"]):.2f} USDT</p>{local}'
                      f'<p>For {int(p["days"])} days. Never renews by itself.</p><ul>{feats}</ul></div>')

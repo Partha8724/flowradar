@@ -2,6 +2,7 @@ import json
 import time
 
 import aiohttp
+import pytest
 from aiohttp import web
 
 from flowradar.config import Settings
@@ -48,7 +49,7 @@ def test_trial_only_once():
     p = Payments(cfg_on())
     lic, d = p.start_trial("1.2.3.4", None)
     a = p.access(lic)
-    assert a.tier == "trial" and a.has("signals") and 29.9 * 86400 < d["exp"] - time.time() <= 30 * 86400
+    assert a.tier == "trial" and a.has("signals") and 6.99 * 86400 < d["exp"] - time.time() <= 7 * 86400
     try:
         p.start_trial("1.2.3.4", lic)
         raise AssertionError("second trial while active")
@@ -227,27 +228,27 @@ def test_no_database_file_without_a_folder(tmp_path, monkeypatch):
     assert not (tmp_path / "flowradar.db").exists()
 
 
-def test_trial_is_one_month_with_everything():
+def test_trial_is_one_week_with_everything():
     p = Payments(cfg_on())
-    assert p.trial_days == 30 and p.public_state()["trial_days"] == 30
+    assert p.trial_days == 7 and p.public_state()["trial_days"] == 7
     lic, d = p.start_trial("9.9.9.9", None)
     a = p.access(lic)
     from flowradar.payments import ALL_FEATURES
     assert a.tier == "trial" and set(ALL_FEATURES) <= a.features
-    # it ends by itself: after 30 days the same key gives the free view, and no second trial
+    # it ends by itself: after 7 days the same key gives the free view, and no second trial
     ended, _ = p.issue("trial", -0.001)
     assert p.access(ended).tier == "free" and not p.trial_available("8.8.8.8", ended)
 
 
-def test_old_three_day_setting_becomes_one_month_once(tmp_path):
+def test_old_three_day_setting_becomes_one_week_once(tmp_path):
     # the live server: TRIAL_DAYS=3 copied from the old .env.example, or 3 saved on the owner page
     (tmp_path / "business.json").write_text(json.dumps({"trial_days": 3}))
     p = Payments(cfg_on(trial_days=3), data_dir=str(tmp_path))
-    assert p.trial_days == 30
-    assert json.loads((tmp_path / "business.json").read_text())["trial_days"] == 30
+    assert p.trial_days == 7
+    assert json.loads((tmp_path / "business.json").read_text())["trial_days"] == 7
     # the owner can still choose a shorter trial later, and it stays
     p2 = Payments(cfg_on(trial_days=3), data_dir=str(tmp_path / "other"))
-    assert p2.trial_days == 30
+    assert p2.trial_days == 7
     (tmp_path / "b2").mkdir()
     (tmp_path / "b2" / "business.json").write_text(json.dumps({"trial_days": 3, "trial_month_v1": True}))
     assert Payments(cfg_on(), data_dir=str(tmp_path / "b2")).trial_days == 3
@@ -257,9 +258,39 @@ def test_old_three_day_setting_becomes_one_month_once(tmp_path):
     assert Payments(cfg_on(), data_dir=str(tmp_path / "b3")).trial_days == 7
 
 
+async def test_trial_expiry_on_an_open_connection():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from flowradar.server import FlowRadar
+    from flowradar.payments import Access, ALL_FEATURES
+    client = SimpleNamespace(access=Access("trial", set(ALL_FEATURES), int(time.time()) - 1),
+                             send=AsyncMock(), focus=("spot", "SOLUSDT"), scanner=None, metals=True)
+    server = SimpleNamespace(clients=[client], payments=Payments(cfg_on()))
+    await FlowRadar._broadcast_scanner(server)
+    assert client.access.tier == "free" and not client.access.has("data")
+    assert not client.metals and client.focus is None
+    assert client.send.await_args_list[0].args[0]["tier"] == "free"
+
+
+async def test_upgrade_preserves_issued_licenses_and_limits_new_trials(tmp_path):
+    cfg = cfg_on(trial_days=30)
+    old = Payments(cfg)
+    existing, claims = old.issue("trial", 30)
+    (tmp_path / "business.json").write_text(json.dumps({"trial_days": 30, "trial_month_v1": True}))
+    p = Payments(cfg, data_dir=str(tmp_path))
+    assert p.trial_days == 7
+    assert p.access(existing).exp == claims["exp"]
+    _, fresh = p.start_trial("10.10.10.10", None)
+    assert abs(fresh["exp"] - fresh["iat"] - 7 * 86400) <= 1
+    assert [(key, plan["price"], plan["days"]) for key, plan in p.plans.items()] == [
+        ("lite", 0.99, 30), ("pro", 1.99, 30)]
+    with pytest.raises(ValueError):
+        await p.update_settings({"trial_days": 8})
+
+
 async def test_owner_shortens_trial_after_the_switch(tmp_path):
     p = Payments(cfg_on(trial_days=3), data_dir=str(tmp_path))
-    assert p.trial_days == 30
+    assert p.trial_days == 7
     await p.update_settings({"trial_days": 5})
     assert Payments(cfg_on(trial_days=3), data_dir=str(tmp_path)).trial_days == 5
 
