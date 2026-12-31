@@ -3,7 +3,7 @@ import {evidence,follow,nextLevels,structuralBands} from "../levelMap";
 import type {ZoneAnswer,ZoneDef,ZoneFlow} from "../zones";
 
 const now=1800000000000;
-const live={now,ticks:{spot:now,futures:now},oi_time:now,price:101} as ZoneAnswer;
+const live:ZoneAnswer={symbol:"BTCUSDT",minutes:60,zones:[],now,ticks:{spot:now,futures:now},oi_time:now,price:101};
 const zone={inside:true,win:{"5m":{buy:900,sell:100,trades:60}},large:{"5m":[150,30]},
   pos:{"5m":{new_long:500,new_short:10,long_pressure:32,short_pressure:5}},wait:[800,120]} as unknown as ZoneFlow;
 const bias=(f:ZoneFlow,d=live)=>evidence(d,f,"5m").bias;

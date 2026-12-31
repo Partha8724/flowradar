@@ -21,7 +21,7 @@ export default function LevelMap({data,zones,win,pin,select,compact}:Props){
   });
   const {z,a,f}=rows[active],{above,below}=nextLevels(zones,z);
   const best=(k:number)=>rows.filter(r=>(r.values[k]??0)>0).sort((x,y)=>y.values[k]!-x.values[k]!)[0];
-  const ranking=rows.slice().sort((x,y)=>(y.values[sort]??-1)-(x.values[sort]??-1)||x.i-y.i);
+  const ranking = rows.slice().sort((x,y)=>(y.values[sort]??-1)-(x.values[sort]??-1)||x.i-y.i);
   const focus=(i:number)=>{select(zoneId(zones[i]));};
   const state=!a.live?"Waiting for fresh trades":!f.inside?"Price outside level":a.bias>0?"Upward pressure":a.bias<0?"Downward pressure":"Wait for agreement";
   return <section className={"levelMap"+(compact?" lmMini":"")} aria-label="Live level analysis">
@@ -38,9 +38,9 @@ export default function LevelMap({data,zones,win,pin,select,compact}:Props){
     <div className="lmLeaders">{[0,1,2].map(k=>{
       const r=best(k);
       return <button key={k} disabled={!r} onClick={()=>r&&focus(r.i)}>
-        <span>{k===0?"Most large-trade volume":k===1?"Top estimated longs":"Top estimated shorts"}</span>
+        <span className="lmTitle">{k===0?"Most large-trade volume":k===1?"Top estimated longs":"Top estimated shorts"}</span>
         <strong className={k===1?"lmGreen":k===2?"lmRed":""}>{money(r?.values[k])}</strong>
-        {r?<span>#{r.i+1} {r.z.label}<br/>{span(r.z)}</span>:<span>{k>0&&data.positions==="locked"?"Pro or trial":"No reading"}</span>}
+        {r?<span>#{r.i+1} {r.z.label} <br/>{span(r.z)}</span>:<span>{k>0&&data.positions==="locked"?"Pro or trial":"No reading"}</span>}
       </button>;
     })}</div>
     <div className="lmHeader"><label>Rank by <select aria-label="Rank levels by" value={sort} onChange={e=>order(Number(e.target.value))}>{choices.map((t,i)=><option key={t} value={i}>{t}</option>)}</select></label>
@@ -54,7 +54,7 @@ export default function LevelMap({data,zones,win,pin,select,compact}:Props){
         <span>Bid / ask now<small><b className="lmGreen">{money(r.f.wait?.[0])}</b> / <b className="lmRed">{money(r.f.wait?.[1])}</b></small></span>
       </button>)}
     {ranking.length>(compact?2:5)&&<button onClick={()=>more(!expand)}>{expand?"Show fewer":"Show all "+ranking.length+" levels"}</button>}
-    <p>Spot and futures combined where available. Long and short values are estimates. Large trades do not identify institutions. Scenarios are conditional.</p>
+    <p>{data.minutes<({"1m":1,"5m":5,"1h":60}[win])?"Partial window · "+data.minutes+" min available. ":""}Spot and futures combined where available. Long and short values are estimates. Large trades do not identify institutions. Scenarios are conditional.</p>
     <details><summary>How the checks work</summary>
     A direction needs at least 20 trades in this zone and a 1.5× imbalance in the same direction for trade value, visible bids versus asks, and new exposure estimated from open interest. Opposing large trades can cancel it. These filters have no validated prediction accuracy. Orders may be cancelled. The next level is the nearest separate band in this view. Trendlines use their last closed value. Liquidity marks unswept swing highs and lows. Overlapping levels can include the same trades. A dash means unavailable. Large-trade history can be partial after startup.</details>
   </section>;

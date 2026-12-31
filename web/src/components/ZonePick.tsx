@@ -40,9 +40,9 @@ export default function ZonePick({ layer, symbol, tf,market,paused=false }: { ma
       <div className="toolbar wrap"><span className="muted small">{v?.tf??tf} levels · {market} price scale</span>
         {(["1m","5m","1h"] as const).map(w=><button key={w} aria-pressed={w===win} onClick={()=>change(w)}>{w}</button>)}
         <a href={"#/charts/big/"+symbol.replace(/USDT$/,"")+"/"+(v?.tf??tf)}>Big chart ↗</a></div>
-      <LevelMap compact data={d} zones={zones.map(z=>({...z,lo:z.lo*factor,hi:z.hi*factor}))} win={win}
+      <LevelMap compact data={{...d,price:d.price*factor}} zones={zones.map(z=>({...z,lo:z.lo*factor,hi:z.hi*factor}))} win={win}
         pin={index<0?"":zoneId({...zones[index],lo:zones[index].lo*factor,hi:zones[index].hi*factor})}
         select={id=>{const match=zones.find(z=>zoneId({...z,lo:z.lo*factor,hi:z.hi*factor})===id);select(match?zoneId(match):"");}}/>
-    </div>:<small>Level overlay paused · matching prices unavailable</small>)}</>
+    </div>:<small className="muted">Level overlay paused · matching prices unavailable</small>)}</>
   );
 }

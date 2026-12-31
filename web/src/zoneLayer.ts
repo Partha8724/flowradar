@@ -1,4 +1,5 @@
 import type { IChartApi, ISeriesApi, SeriesAttachedParameter, Time } from "lightweight-charts";
+import {evidence} from "./levelMap";
 import { price, usd } from "./format";
 import { tok, tokA } from "./theme";
 import { type Win, type ZoneAnswer, type ZoneDef, type ZoneFlow } from "./zones";
@@ -54,8 +55,8 @@ export class ZoneLayer {
     g.textBaseline = "middle"; g.textAlign = "right"; g.font = "700 11px Inter, sans-serif";
     for (const { z, f, y1, y2 } of items) {
       const y = (y1 + y2) / 2;
-      const p=f?.pos?.[this.win], chosen=this.zones[this.focus]===z;
-      if(chosen && p && p.long_pressure!=null && p.short_pressure!=null && W>240){
+      const p=f&&this.flow&&evidence(this.flow,f,this.win).oi?f.pos?.[this.win]:null, chosen=this.zones[this.focus]===z;
+      if((chosen||W>540) && p && p.long_pressure!=null && p.short_pressure!=null && W>240 && !taken.some(o=>Math.abs(o-y)<33)){
         const left="L ≈"+usd(p.new_long), right="S ≈"+usd(p.new_short);
         const mid=W-12-g.measureText(right).width;
         g.fillStyle=tokA("bg",.92);g.fillRect(mid-g.measureText(left).width-15,y+8,W-mid+g.measureText(left).width+15,18);
@@ -103,7 +104,9 @@ export class ZoneLayer {
     if (!this.labels) { this.tags(g, W, items); g.restore(); return; }
     // labels: the nearest zones only, on the right, never on top of each other
     const hasPos = !small && items.some((x) => x.f?.pos);
-    const rows = items.slice(0, tiny ? 4 : small ? 5 : hasPos ? 7 : 8), two = !small, lh = hasPos ? 64 : two ? 46 : 20;
+    const two = !small, lh = hasPos ? 64 : two ? 46 : 20;
+    const capacity=Math.max(1,Math.floor((H*(two ? .86 : .8)-8)/(lh+4)));
+    const rows=items.slice(0,Math.min(capacity,tiny?4:small?5:hasPos?7:8));
     const ys = spread(rows.map(({ y1, y2 }) => (y1 + y2) / 2), lh + 4, lh / 2 + 4, H * (two ? 0.86 : 0.8) - lh / 2);
     g.textBaseline = "middle";
     rows.forEach(({ z, f }, i) => {
@@ -117,7 +120,7 @@ export class ZoneLayer {
       g.font = f1; const wq = g.measureText(quiet).width;
       if (tiny && w.none && z!==chosen) return; // a phone shows only zones where something happens
       const line2 = w.none ? wq : wb + dot + ws;
-      const p = hasPos ? f?.pos?.[this.win] : null;
+      const p = hasPos && f && this.flow && evidence(this.flow,f,this.win).oi ? f.pos?.[this.win] : null;
       const l3 = p && p.long_pressure!=null && p.short_pressure!=null
         ? [`Long ≈${usd(p.new_long)}`, `Short ≈${usd(p.new_short)}`, "Est."] : [];
       g.font = f1; const w3 = l3.map((t) => g.measureText(t).width), line3 = l3.length ? w3[0] + w3[1] + w3[2] + 28 : 0;
