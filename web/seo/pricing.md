@@ -1,6 +1,6 @@
 ---
 title: FlowRadar Pricing: Free BTC and ETH, USDT and UPI Plans
-description: FlowRadar pricing: Bitcoin and Ethereum order flow free and live, paid plans for every coin, alerts, gold and forex. USDT or UPI where available, no auto-renewal.
+description: Compare free BTC and ETH order flow with Lite and Pro. Pay in USDT or by UPI where available. No automatic renewal.
 h1: Pricing
 crumb: Pricing
 kind: page
