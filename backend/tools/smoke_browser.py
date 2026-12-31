@@ -48,6 +48,9 @@ async def run() -> int:
                 await pg.goto(f"{BASE}/#/{route}")
                 await pg.wait_for_timeout(3000)
                 if route == "radar":
+                    skip = pg.get_by_role("button", name="Skip the tour")
+                    if await skip.is_visible():
+                        await skip.click()
                     desk = pg.locator(".page.radar")
                     await desk.get_by_text("Load two hours", exact=True).click(timeout=10000)
                     await desk.get_by_label("Replay minute").wait_for(timeout=10000)
