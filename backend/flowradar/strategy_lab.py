@@ -123,6 +123,7 @@ def history(rows, tf, now):
     step = TF_MS[tf]
     # Use a contiguous suffix only. Never bridge an exchange outage or use an open bar.
     end = now // step * step
+    end = max((int(x[0])+step for x in rows if x[0]+step <= end), default=0)
     result = []
     for row in reversed(rows):
         t = int(row[0])
@@ -172,7 +173,7 @@ def explain(rows, key, last, state):
     checks = []
     def add(label, ok):
         checks.append([label, bool(ok)])
-    if key.startswith("b"):
+    if key not in EXTRA:
         s = defaults()[key]
         p = s["params"]
         def ma(n, lag=0):
@@ -208,6 +209,7 @@ class PaperBook:
     """One independent virtual account for each user and model. No trading credentials."""
     def __init__(self, path):
         self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS papers(
                 uid TEXT, model TEXT, enabled INTEGER, expires INTEGER, since_ms INTEGER,
@@ -297,11 +299,13 @@ class Lab:
                 if prior and prior[-1][0]+step == now//step*step:
                     continue
                 raw = await self.hub.candles_for(s,tf)
-                if not raw:
+                if not raw or (prior and prior[-1][0] == raw[-1][0]):
                     continue
                 rows = await asyncio.to_thread(history, raw, tf, now)
                 if rows:
                     models = await asyncio.to_thread(evaluate,s,tf,rows)
+                    for model in models.values():
+                        model["source"] = self.hub.coins[s].source or "Cached exchange history"
                     self.board.update(models)
                     self.charts[idx] = rows[-500:]
         await self.step()

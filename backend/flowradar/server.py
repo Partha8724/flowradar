@@ -40,6 +40,7 @@ from .visits import Visits
 from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
+from .strategy_lab import Lab, signal as lab_signal
 from .strat_test import clean as clean_rule, report as rule_report
 from .signals import SignalEngine
 from .derivs import DerivsDesk, OkxLiqFeed
@@ -304,6 +305,12 @@ class FlowRadar:
         self.btc = StrategyHub(self.rest["spot"], Path(self.cfg.bot_data_dir).parent,
                                symbols_fn=lambda: self.collectors["spot"].symbols if "spot" in self.collectors else {},
                                feed=self.feed) if "spot" in self.rest else None
+        self.lab = None
+        if self.btc:
+            try:
+                self.lab = Lab(self.btc, self.collectors)
+            except Exception:
+                log.exception("Strategy paper ledger unavailable")
         self.trader = Trader(
             self.session, self.cfg,
             lambda m: self.collectors[m].symbols if m in self.collectors else {},
@@ -357,7 +364,8 @@ class FlowRadar:
             [asyncio.create_task(self.bot.run())] if self.bot else []) + [
             asyncio.create_task(p.run(lambda m=m: [s for s, f in self.collectors[m].flows.items() if not f.today]))
             for m, p in self.today.items()
-        ] + ([asyncio.create_task(self.liq_feed.run())] if self.liq_feed else []) + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
+        ] + ([asyncio.create_task(self.liq_feed.run())] if self.liq_feed else []) + ([asyncio.create_task(self.btc.loop())] if self.btc else []) + (
+            [asyncio.create_task(self.lab.loop())] if self.lab else []) + ([asyncio.create_task(self.signals.loop())] if self.signals else []) + (
             [asyncio.create_task(self.testrules.loop())] if self.testrules else []) + (
             [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else []) + [
             asyncio.create_task(c) for c in self.tg.tasks()] + [asyncio.create_task(self._visits_loop())]
@@ -1737,6 +1745,8 @@ class FlowRadar:
                 return await self._signed_in(request, token, user)
             if action == "delete":  # Google Play asks for this: delete the account from inside the app
                 await self.users.delete_account(user, pw)
+                if self.lab:
+                    await asyncio.to_thread(self.lab.book.forget, user["id"])
                 await self.tg.disconnect(user["id"])
                 self.payments.forget_email(user["email"])
                 self.upi.forget_email(user["email"])
@@ -2053,6 +2063,35 @@ class FlowRadar:
         if d is None:
             return web.json_response({"error": "No signal data for this coin yet."}, status=404)
         return web.json_response(d, dumps=dumps)
+
+    async def strategy_lab_api(self, request: web.Request) -> web.Response:
+        lab = self.lab
+        if not lab:
+            return web.json_response({"error": "Strategy tests are unavailable."}, status=503)
+        user = await self._user(request)
+        uid = user["id"] if user else ""
+        access = self._access(request)
+        allowed = access.has("signals")
+        if request.method == "POST":
+            if not uid:
+                return web.json_response({"error": "Sign in to manage paper bots."}, status=403)
+            body = await _json(request)
+            key, enabled = body.get("id"), body.get("enabled")
+            if not isinstance(key, str) or not isinstance(enabled, bool):
+                return web.json_response({"error": "Choose a strategy and action."}, status=400)
+            if enabled and not allowed:
+                return self._locked("signals")
+            async with lab.lock:
+                now = now_ms()
+                row = lab.board.get(key)
+                if enabled and (not row or row["excluded"] or lab_signal(row, now) == "STALE"
+                                or not lab.prices(now).get(row["symbol"])):
+                    return web.json_response({"error": "Waiting for an eligible model and fresh spot price."}, status=409)
+                await asyncio.to_thread(lab.book.toggle, uid, key, enabled, access.exp, now)
+            await lab.step()
+            return web.json_response({"ok": True})
+        data = await lab.view(uid, allowed, request.query.get("id", ""))
+        return web.json_response(data, dumps=dumps, headers={"Cache-Control": "private, no-store"})
 
     # ---------- strategies on any coin ----------
     def _strat_symbol(self, request: web.Request) -> str | None:
@@ -2687,6 +2726,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/footprint/{symbol}", fr.footprint_api)
     app.router.add_post("/api/truth", fr.truth_api)
     app.router.add_get("/api/practice", fr.practice_api)
+    app.router.add_get("/api/strategy-lab", fr.strategy_lab_api)
+    app.router.add_post("/api/strategy-lab", fr.strategy_lab_api)
     app.router.add_get("/api/strats", fr.btc_api)
     app.router.add_get("/api/strats/board", fr.strats_board_api)
     app.router.add_get("/api/strats/coins", fr.strats_coins_api)
