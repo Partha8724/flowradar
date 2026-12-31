@@ -1,4 +1,0 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/frBackground" />
-    <item android:drawable="@drawable/fr_mark" android:gravity="center" android:width="160dp" android:height="160dp" />
-</layer-list>

@@ -90,15 +90,6 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
 @container(max-width:510px){.ztCells{grid-template-columns:1fr 1fr}.ztTop{flex-wrap:wrap}.ztTop select{flex-basis:100%}.ztCells strong{display:inline-block;margin:0 4px}.ztCells small{display:block}}
 
 /* Brand, navigation and shared controls. Keep the market direction colours separate. */
-.app .brand {gap:7px;font-size:20px;letter-spacing:-.055em;font-weight:820}
-.app .brand .radarmark {width:34px;height:34px}
-.app .brand span {color:#ffcf25}
-@supports (background-clip:text) {
-  .app .brand span {
-    background:linear-gradient(90deg,#ffcf25 46%,#28db88 46%);
-    background-clip:text;color:transparent;
-  }
-}
 .app .topbar {background:#080808;border-color:#343434}
 .app .topbar nav {overflow-x:auto;min-width:0;scrollbar-width:thin;scrollbar-color:#595959 transparent}
 .app .topbar nav a {
@@ -170,8 +161,6 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
   .marketGuide>div {gap:8px}
 }
 @media(max-width:760px) {
-  .app .topbar .brand {font-size:17px;gap:4px}
-  .app .topbar .brand .radarmark {width:28px;height:28px}
   .marketCover {min-height:260px;padding:25px 6px;background-position:87% center;justify-items:start;text-align:left;
     background-image:linear-gradient(90deg,#050505e6,#050505bf 48%,transparent 90%),url("/market-desk.webp")}
   .marketHeadline {font-size:clamp(23px,6.9vw,45px);transform:none;margin-left:4%}
@@ -183,7 +172,4 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
   .marketGuide span {font-size:0}
   .marketGuide b {font-size:clamp(10px,2.7vw,13px)}
   .in-app .marketCover {min-height:210px;padding-block:16px}
-}
-@media(forced-colors:active) {
-  .app .brand span {color:CanvasText;background:none}
 }
