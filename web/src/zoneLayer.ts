@@ -95,7 +95,9 @@ export class ZoneLayer {
       if (tiny && w.none) return; // a phone shows only zones where something happens
       const line2 = w.none ? wq : wb + dot + ws;
       const p = hasPos ? f?.pos?.[this.win] : null, sig = zoneSignal(p);
-      const l3 = p ? [`Long ${usd(p.new_long)}`, `Short ${usd(p.new_short)}`, sig?.text ?? ""] : [];
+      const l3 = p ? p.long_pressure != null && p.short_pressure != null
+        ? [`Long pressure ≈${n0(p.long_pressure)}`, `Short pressure ≈${n0(p.short_pressure)}`, ""]
+        : [`Est. long ${usd(p.new_long)}`, `Est. short ${usd(p.new_short)}`, sig?.text ?? ""] : [];
       g.font = f1; const w3 = l3.map((t) => g.measureText(t).width), line3 = l3.length ? w3[0] + w3[1] + w3[2] + 28 : 0;
       const bw = (two ? Math.max(wName + 12 + wRange, line2, line3) : wName + (line2 ? 10 + line2 : 0)) + 20, x = small ? 4 : Math.max(4, W - bw - 8); // a small chart keeps the newest candles clear
       g.fillStyle = tokA("bg", 0.9); g.strokeStyle = col(z, f?.inside ? 1 : 0.6); g.lineWidth = f?.inside ? 2 : 1;

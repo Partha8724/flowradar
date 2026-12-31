@@ -9,7 +9,7 @@ export const PICKS: [Pick, string][] = [["all", "All zones"], ["levels", "Suppor
 export const picked = (p: Pick) => ({ levels: p === "all" || p === "levels", zones: p === "all" || p === "zones", blocks: p === "all" || p === "blocks", gaps: p === "all" || p === "gaps" });
 interface Sum { trades: number; buys: number | null; sells: number | null; buy: number; sell: number }
 /** Estimated futures positions opened and closed in a zone, in dollars. */
-export interface Pos { new_long: number; new_short: number; long_close: number; short_close: number }
+export interface Pos { long_pressure?: number | null; short_pressure?: number | null; new_long: number; new_short: number; long_close: number; short_close: number }
 export type Signal = { text: string; kind: "up" | "down" | "warn" | "plain" };
 
 /** What is happening in a zone right now. It describes the past minutes only; it never says what the price will do. */
@@ -23,7 +23,7 @@ export function zoneSignal(p: Pos | null | undefined): Signal | null {
   return { text: "No clear side", kind: "plain" };
 }
 export interface ZoneFlow { lo: number; hi: number; inside: boolean; win: Record<Win, Sum>; bars: [number, number][]; whales: number; visits: number; last: number | null; markets: Record<string, number>; wait: [number, number] | null; pos?: Record<Win, Pos> | null }
-export interface ZoneAnswer { symbol: string; price: number; minutes: number; now: number; zones: ZoneFlow[]; positions?: "ok" | "none" | "locked" }
+export interface ZoneAnswer { oi_time?: number | null; symbol: string; price: number; minutes: number; now: number; zones: ZoneFlow[]; positions?: "ok" | "none" | "locked" }
 
 const num = (x: number) => (x >= 1 ? x.toFixed(4) : x.toFixed(12)).replace(/\.?0+$/, "");
 export const zoneQuery = (zs: ZoneDef[]) => zs.map((z) => `${num(z.lo)}-${num(z.hi)}`).join(",");
@@ -53,19 +53,22 @@ export function useZoneFlow(symbol: string, zones: ZoneDef[], everyMs = 2000): {
   useEffect(() => {
     if (!q) return;
     let gone = false, busy = false, stop = false;
+    let received = 0;
+    setErr("");
     const load = () => {
+      if (received && Date.now()-received>6000) { received=0; setR(null); }
       if (busy || stop || document.visibilityState === "hidden") return;
       busy = true;
       apiGet<ZoneAnswer>(`/api/zoneflow/${symbol}?z=${q}`)
-        .then((d) => { if (!gone) { setR({ d, q, zones }); setErr(""); } })
-        .catch((e: unknown) => { if (!gone && e instanceof ApiError && (e.status === 402 || e.status === 404)) { setErr(e.status === 402 ? "locked" : "none"); stop = true; } })
+        .then((d) => { if (!gone) { received = Date.now(); setR({ d, q, zones }); setErr(""); } })
+        .catch((e: unknown) => { if (!gone && e instanceof ApiError && (e.status === 402 || e.status === 404)) { setR(null); setErr(e.status === 402 ? "locked" : "none"); stop = true; } })
         .finally(() => { busy = false; });
     };
     load();
     const iv = window.setInterval(load, everyMs);
     return () => { gone = true; window.clearInterval(iv); };
   }, [symbol, q, everyMs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ok = r && r.d.symbol === symbol ? r : null;
+  const ok = r && r.q === q && r.d.symbol === symbol ? r : null;
   return { d: ok?.d ?? null, zones: ok?.zones ?? [], err };
 }
 

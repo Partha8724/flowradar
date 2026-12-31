@@ -4,6 +4,7 @@ import { ApiError, apiGet } from "../api";
 import { Paywall } from "../components/Billing";
 import CoinIcon from "../components/CoinIcon";
 import Footprint from "../components/Footprint";
+import ZoneTape from "../components/ZoneTape";
 import ZonePositions from "../components/ZonePositions";
 import ZoneLive, { zoneSays } from "../components/ZoneLive";
 import { price, usd } from "../format";
@@ -71,7 +72,7 @@ export default function Zones({ parts, base = "#/zones", head }: { parts: string
       {locked ? <div style={{ maxWidth: 640 }}><Paywall feature="learn" title={`Live Zones on ${coin} and every coin`} /></div> : (
         <>
           <ChartCard coin={coin} tf={tf} onTf={(t) => go(coin, t)} px={px} day={d && last ? last : null} ind={ind} paid={paid}>
-            {(view) => (d ? <BigChart id={key} sym={sym} d={d} px={flow.d ? px : 0} flow={flow} win={win} on={ind.on} history={history} tf={tf} {...view} /> : !err && <div className="skel" style={{ height: "60vh" }} />)}
+            {(view) => (d ? <BigChart id={key} sym={sym} d={d} px={flow.d ? px : 0} flow={flow} win={win} setWin={setWin} on={ind.on} history={history} tf={tf} {...view} /> : !err && <div className="skel" style={{ height: "60vh" }} />)}
           </ChartCard>
           {err && <p className="small warnline">{err}</p>}
           <section className="card zbig">
@@ -164,7 +165,7 @@ function Now({ flow, win }: { flow: ReturnType<typeof useZoneFlow>; win: Win }) 
   );
 }
 
-function BigChart({ id, sym, d, px, flow, win, on, history, tf, kind, tool, drawings, addDrawing, reset }: { id: string; sym: string; d: Data; px: number; flow: ReturnType<typeof useZoneFlow>; win: Win; on: Set<Id>; history: Bar[]; tf: string } & View) {
+function BigChart({ id, sym, d, px, flow, win, setWin, on, history, tf, kind, tool, drawings, addDrawing, reset }: { id: string; sym: string; d: Data; px: number; flow: ReturnType<typeof useZoneFlow>; win: Win; setWin:(w:Win)=>void; on: Set<Id>; history: Bar[]; tf: string } & View) {
   const [pa] = useState(() => new PaLayer());
   const [chart, setChart] = useState<IChartApi | null>(null);
   const lines = useRef<ISeriesApi<"Line">[]>([]);
@@ -295,6 +296,7 @@ function BigChart({ id, sym, d, px, flow, win, on, history, tf, kind, tool, draw
   useEffect(() => { layer.set(flow.zones, flow.d, win); }, [layer, flow.zones, flow.d, win, ready]);
   return (
     <div className="zstack">
+      <ZoneTape key={id} data={flow.d} zones={flow.zones} win={win} change={setWin}/>
       <div className="zwrap">
         <Legend bars={long} at={hover} />
         <div ref={box} className={`zchart ${tool ? "drawing" : ""}`} role="img"

@@ -71,3 +71,17 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#101a26
   .app .paneprice button,.app .chartbar button {min-height:38px}
 }
 @media(prefers-reduced-motion:reduce){.app *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+.zoneTape{--buy:#4de294;--sell:#ff6977;padding:10px 12px;background:#0c141f;border:1px solid #263548;border-radius:9px;font-size:12px;font-variant-numeric:tabular-nums;container-type:inline-size}
+.ztTop,.ztCells{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.ztTop select{flex:1;min-width:0;max-width:410px;font-weight:600}
+.ztCells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0;color:var(--buy)}
+.ztCells>div:nth-child(even){color:var(--sell)}
+.ztCells strong{font-size:clamp(17px,2.2cqw,24px);font-weight:650;display:block;line-height:1.25;overflow-wrap:anywhere}
+.ztCells small,.zoneTape details,.ztUnavailable{color:#b2bfd1;font-size:12px}
+.ztUnavailable{grid-column:span 2}
+.ztRatio{height:4px;border-radius:4px;overflow:hidden;background:var(--sell);margin-bottom:6px}
+.ztRatio>div{height:100%;background:var(--buy)}
+.zoneTape summary{cursor:pointer}
+.chartcard.full .zstack .zchart{height:calc(100dvh - 345px)}
+@container(max-width:510px){.ztCells{grid-template-columns:1fr 1fr}.ztTop{flex-wrap:wrap}.ztTop select{flex-basis:100%}.ztCells strong{display:inline-block;margin:0 4px}.ztCells small{display:block}}
