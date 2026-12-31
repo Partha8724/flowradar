@@ -27,6 +27,7 @@ from .collector import MarketCollector
 from .config import Settings, settings
 from .engine import WINDOWS
 from .backup import from_env as backup_from_env
+from .alert_inbox import AlertInbox
 from .payments import ALL_FEATURES, Access, Payments
 from .positions import PositionTracker
 from .bigtraders import BigTradersBoard
@@ -68,7 +69,7 @@ HYPERLIQUID_INFO = "https://api.hyperliquid.xyz"  # the trader card reads it fro
 log = logging.getLogger("flowradar.server")
 
 VERSION = "1.0.0"
-TERMS_VERSION = "2026-12-31"  # bump when the Terms & Conditions text in web/src/pages/Terms.tsx changes
+TERMS_VERSION = "2026-12-31.2"  # bump when the Terms & Conditions text in web/src/pages/Terms.tsx changes
 
 
 class Client:
@@ -187,6 +188,7 @@ class FlowRadar:
     def __init__(self, cfg: Settings) -> None:
         self.cfg = cfg
         self.collectors: dict[str, MarketCollector] = {}
+        self.external_alerts = AlertInbox()
         self.clients: "weakref.WeakSet[Client]" = weakref.WeakSet()
         self.whales: deque[dict] = deque(maxlen=500)
         self.whales_delayed: deque[dict] = deque(maxlen=5000)  # longer memory so a 15-minute-old preview always exists
@@ -457,6 +459,8 @@ class FlowRadar:
                 await self._broadcast_scanner()
                 await self._broadcast_metals()
                 self._ticks += 1
+                if self._ticks % 30 == 0:
+                    self.external_alerts.purge()
                 if self._ticks % 5 == 0:
                     await self._broadcast_today()
                 if self._ticks % 2 == 0:
@@ -1426,6 +1430,21 @@ class FlowRadar:
         if rng not in LIQMAP_RANGES:
             raise web.HTTPBadRequest(text="range must be one of " + ", ".join(LIQMAP_RANGES))
         return web.json_response(await self._liqmap().get(sym, rng), dumps=dumps)
+
+    async def alert_inbox_api(self, request: web.Request) -> web.Response:
+        if not self.cfg.public_view:
+            return web.json_response({"error": "External alerts require a public server."}, status=403)
+        body = await _json(request)
+        return self.external_alerts.control(self._access(request), body.get("action"))
+
+    async def external_alert_api(self, request: web.Request) -> web.Response:
+        if not self.cfg.public_view:
+            return web.Response(status=404)
+        if request.content_length is None or request.content_length > 256:
+            return web.Response(status=413)
+        if request.content_type != "application/json":
+            return web.Response(status=415)
+        return self.external_alerts.receive(request.match_info["address"], await _json(request), self._alert_price)
 
     def _alert_price(self, sym: str) -> dict:
         cfg = self.cfg
@@ -2652,6 +2671,8 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_post("/api/mt5/stop", fr.mt5_stop_api)
     app.router.add_post("/api/mt5/start", fr.mt5_start_api)
     app.router.add_get("/api/liqmap/{symbol}", fr.liqmap_api)
+    app.router.add_post("/api/alerts/inbox", fr.alert_inbox_api)
+    app.router.add_post("/api/alerts/external/{address}", fr.external_alert_api)
     app.router.add_get("/api/alerts/feed", fr.alerts_feed_api)
     app.router.add_get("/api/telegram", fr.telegram_api)
     app.router.add_post("/api/telegram/{action}", fr.telegram_api)

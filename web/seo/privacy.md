@@ -15,6 +15,7 @@ related: /terms, /about, /pricing
 - **License key:** kept in your own browser (local storage) so the site knows your plan.
 - **If you connect Telegram:** the number of your chat with our bot, your alert list, and whether you want the daily summary, so alerts can reach you while the site is closed. Disconnecting (on the Alerts page, or /stop in Telegram) deletes them. Messages pass through Telegram.
 - **Visitor count:** we count how many different people open the site each day, without cookies. For that day we keep a scrambled code made from the IP address and browser; it is deleted when the next day starts and only the number stays.
+- Optional webhook inboxes store up to 40 symbol events, receipt times, market snapshots and a license identifier in server memory for up to 24 hours. Remove the inbox from Alerts to erase it earlier.
 - **Your local journal, watchlist, lesson progress and whether you saw the tour:** kept only in your own browser.
 - **Binance API keys** (only if you connect one): the secret is stored **encrypted** on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.
 - **IP address:** used for a short time, in memory, to stop abuse (too many wrong passwords, too many free trials). It is not sold or shared.

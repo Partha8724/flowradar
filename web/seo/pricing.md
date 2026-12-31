@@ -15,7 +15,7 @@ related: /about, /terms, /learn
 
 ## Which plan fits me?
 
-Lite includes the momentum scanner, large-trade rankings and downloadable market cards. Pro adds historical candle replay and a trading journal stored in this browser. [Open market radar](/#/radar).
+Lite includes the rule builder, alert review, a temporary TradingView inbox, the momentum scanner, large-trade rankings and downloadable market cards. Pro adds spot and futures comparisons, in-tab rule monitoring, historical candle replay and a trading journal stored in this browser. [Open market radar](/#/radar).
 
 ## How paying works
 

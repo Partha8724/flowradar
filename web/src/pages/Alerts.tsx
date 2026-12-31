@@ -4,6 +4,7 @@ import { addRule, base, cannotAdd, clearLog, deleteRule, describe, DIR_LABEL, KI
 import { updateSettings, useAlertSettings } from "../alerts";
 import { TrialOrPro, useAccess, useBilling } from "../components/Billing";
 import { SoundSettings } from "../components/AlertCenter";
+import AlertReview, { Review } from "../components/AlertReview";
 import TelegramCard from "../components/TelegramCard";
 import { price, time } from "../format";
 import { inApp } from "../native";
@@ -71,6 +72,7 @@ export default function Alerts() {
           : <>If FlowRadar is closed, nothing checks your alerts{tg?.ready ? " unless you connect Telegram" : ""}. Your alerts are saved in this {inApp() ? "app" : "browser"} only.</>}
       </div>
       <TelegramCard />
+      {paid && access?.id && <AlertReview key={access.id} />}
 
       <section className="card alertform">
         <div className="row between wrap">
@@ -142,6 +144,7 @@ export default function Alerts() {
             {log.map((f) => (
               <li key={f.id} className={`fired ${f.kind}`}>
                 <a href={f.href}><b>{f.title}</b> <span className="muted small">{time(f.time)}</span><br /><span className="small">{f.body}</span></a>
+                {paid && <Review href={f.href} time={f.time}/>}
               </li>
             ))}
           </ul>

@@ -86,7 +86,7 @@ describe("Charts page", () => {
     expect((screen.getByRole("button", { name: "4 charts" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByLabelText("Coin")).toHaveLength(2);
     expect(screen.getByText("XRP charts are in Lite and Pro.")).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/in view/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/across loaded bars/)).toBeTruthy());
   });
   it("a refresh only updates the newest bars, so the chart keeps updating", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
