@@ -1,3 +1,4 @@
+import StrategyBots from "./StrategyBots";
 import ZoneLive from "../components/ZoneLive";
 import { useZoneFlow, type ZoneDef } from "../zones";
 import { useEffect, useRef, useState } from "react";
@@ -77,10 +78,11 @@ export default function Signals() {
       <div className="pagehead">
         <div>
           <h1>Signals</h1>
-          {d?.paused && <p><b>Paused since {d.paused_since}.</b> None of our signal setups made money after fees in an {d.test?.months ?? 18}-month test, so we stopped showing new ones. Every signal we showed before stays in the <a href="#/signals/record">public record</a>, results included.</p>}
+          {d?.paused && <p><b>Paused since {d.paused_since}.</b> None of our original signal setups made money after fees in an {d.test?.months ?? 18}-month test, so we stopped showing new ones. Every signal we showed before stays in the <a href="#/signals/record">public record</a>, results included.</p>}
           {!d?.paused && <p>Trade ideas from support and resistance, demand and supply zones, fair value gaps and real buying and selling, on the top {d?.coins || 30} coins. Every signal shows why, its stop and targets, and how often the same setup won before.</p>}
         </div>
       </div>
+      <StrategyBots compact />
       {v === "error" && <p className="muted">Signals could not load. Try again in a minute.</p>}
       {d?.error && <p className="small warnline">{d.error}</p>}
       {d?.paused && d.test && (

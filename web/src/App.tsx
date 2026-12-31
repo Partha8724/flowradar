@@ -25,6 +25,7 @@ const Strategies = lazy(() => import("./pages/Strategies"));
 const Learn = lazy(() => import("./pages/Learn"));
 const Zones = lazy(() => import("./pages/Zones"));
 const Truth = lazy(() => import("./pages/Truth"));
+const StrategyBots = lazy(() => import("./pages/StrategyBots"));
 const Signals = lazy(() => import("./pages/Signals"));
 const SignalRecord = lazy(() => import("./pages/Record"));
 const Alerts = lazy(() => import("./pages/Alerts"));
@@ -319,7 +320,7 @@ export default function App() {
     page = <Terms />;
     active = "";
   } else if (parts[0] === "signals") {
-    page = parts[1] === "record" ? <SignalRecord /> : <Signals />;
+    page = parts[1] === "record" ? <SignalRecord /> : parts[1] === "bots" ? <StrategyBots /> : <Signals />;
     active = "signals";
   } else if (parts[0] === "learn") {
     page = <Learn parts={parts.slice(1)} />;

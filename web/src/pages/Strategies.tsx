@@ -134,6 +134,7 @@ function Board() {
           <p>Ten rule-based strategies, long only, on closed daily and 4-hour candles. The board shows the top coins right now; pick any other coin below.</p>
         </div>
       </div>
+      <a className="card stcta" href="#/signals/bots"><span><b>Strategy bots</b><small>Compare market tests, signals and automatic paper fills</small></span><span className="btn-white">Explore</span></a>
       <a className="card stcta" href="#/strategies/test"><span><b>Test your own strategy</b><small className="muted">Pick when to buy and sell, and see what it would have done on real past prices.</small></span><span className="btn-white">Start</span></a>
       <p className="small"><a href="#/bot/arena">AI bots tested live</a></p>
       <CoinPicker />
