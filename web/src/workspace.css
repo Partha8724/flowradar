@@ -20,8 +20,6 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
 .app .page .card:not(.full),.app .tablewrap {border-radius:12px}
 .app .card:not(.full):not(.card .card) {background:linear-gradient(176deg,#ffffff03,transparent 130px),var(--surface);border-color:var(--hair);box-shadow:inset 0 1px #ffffff05,0 4px 18px #00000012}
 .app .topbar {background:#090909f5;border-bottom:1px solid var(--hair)}
-.app .topbar nav a.on {background:var(--surface-3);color:var(--text)}
-.app .topbar nav a.on:after {background:var(--accent)}
 .app .topbar .brand {letter-spacing:-.045em}
 .app button,.app select,.app input {font-variant-numeric:tabular-nums}
 .app :is(button,input,select,a,summary):focus-visible {outline:2px solid var(--accent);outline-offset:3px}
@@ -91,21 +89,51 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
 
 /* Brand, navigation and shared controls. Keep the market direction colours separate. */
 .app .topbar {background:#080808;border-color:#343434}
-.app .topbar nav {overflow-x:auto;min-width:0;scrollbar-width:thin;scrollbar-color:#595959 transparent}
-.app .topbar nav a {
-  height:100%;border-radius:0;font-size:12px;font-weight:690;
-  letter-spacing:.025em;text-transform:uppercase;color:#ddd;
+/* Instrument panel. Reserve space for the pointer inside the scrolling strip. */
+.app .topbar nav {
+  min-width:0;overflow-x:auto;overflow-y:hidden;gap:1px;padding-block:4px 7px;
+  scrollbar-width:thin;scrollbar-color:#686868 #101010;
 }
-.app .topbar nav a:is(.on,:hover) {color:var(--accent);background:#ff9e1609}
-.app .topbar nav a.on::after {content:"";height:3px;bottom:0;left:6px;right:6px}
+.app .topbar nav::-webkit-scrollbar {height:4px}
+.app .topbar nav::-webkit-scrollbar-thumb {background:#686868}
+.app .topbar nav a {
+  flex:1 0 auto;justify-content:center;height:100%;padding-inline:clamp(9px,.85vw,16px);
+  font-size:12px;font-weight:760;letter-spacing:.025em;text-transform:uppercase;
+}
+.app :is(.topbar nav a,.tabbar>a,.tabbar>button) {
+  position:relative;border-radius:3px;color:#f4f4f4;
+  background:linear-gradient(#303030,#202020 48%,#171717);
+  box-shadow:inset 0 1px #ffffff59,inset 0 -1px #ffffff24,inset 1px 0 #ffffff0b;
+  text-shadow:0 1px 2px #000;
+}
+@media (hover:hover) {
+  .app :is(.topbar nav a,.tabbar>a,.tabbar>button):hover {
+    background:linear-gradient(#414141,#262626);color:#fff;
+  }
+}
+.app :is(.topbar nav a,.tabbar>a,.tabbar>button).on {
+  background:linear-gradient(#ffb62e,#ffa10c 60%,#f79000);color:#150e03;
+  box-shadow:inset 0 1px #ffdd8c,inset 1px 0 #ffbe42;text-shadow:none;
+}
+.app .topbar nav a.on::after {
+  content:"";position:absolute;inset:auto auto -6px 50%;transform:translateX(-50%);
+  width:14px;height:7px;background:#f79000;clip-path:polygon(0 0,100% 0,50% 100%);
+}
+.app :is(.topbar nav a,.tabbar>a,.tabbar>button):focus-visible {
+  outline:2px solid #fff;outline-offset:-3px
+}
+.app :is(.topbar nav a,.tabbar>a,.tabbar>button).on:focus-visible {outline-color:#181818}
+@media(forced-colors:active) {
+  .app :is(.topbar nav a,.tabbar>a,.tabbar>button).on {border:2px solid Highlight}
+}
 @media(min-width:761px) {
   .app .topbar:has(~ main .marketCover) {
     display:grid;grid-template-columns:auto minmax(0,1fr);
-    grid-template-rows:62px 44px;height:auto;gap:0;
-    background:linear-gradient(#080808 62px,#1c1c1c 62px);
+    grid-template-rows:62px 56px;height:auto;gap:0;
+    background:linear-gradient(#080808 62px,#101010 62px);
   }
   .app .topbar:has(~ main .marketCover) nav {
-    grid-row:2;grid-column:1/-1;justify-content:safe center;margin:0;gap:3px;
+    grid-row:2;grid-column:1/-1;justify-content:safe center;margin:0;gap:1px;
   }
   .app .topbar:has(~ main .marketCover) .right {justify-self:end}
   .app .topbar:has(~ main .marketCover) .brand span {display:inline}
@@ -123,8 +151,12 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
 .app .grid th {background:#1b1b1b;letter-spacing:.025em;font-weight:670}
 .app .grid th.sorted,.app .termbar button.on {color:var(--accent)}
 .app .tabbar,.app .sheet {background:#111;border-color:var(--hair-2)}
-.app .tabbar :is(a,button).on {color:var(--accent)}
-.app .tabbar :is(a,button).on i {background:var(--accent-soft)}
+.app .tabbar {gap:1px}
+.app .tabbar :is(a,button).on i {background:transparent}
+.app .tabbar :is(a,button).on::before {
+  content:"";position:absolute;top:-4px;left:50%;transform:translateX(-50%);
+  width:12px;height:5px;background:#ffb62e;clip-path:polygon(50% 0,100% 100%,0 100%);
+}
 .app .sitefoot {background:#080808;border-top:1px solid var(--hair)}
 .app .sitefoot nav a:hover {color:var(--accent)}
 
