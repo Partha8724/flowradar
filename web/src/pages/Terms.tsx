@@ -1,6 +1,6 @@
 import { type Billing, trialLength, useBilling } from "../components/Billing";
 import { SUPPORT_EMAIL } from "../contact";
-export const TERMS_VERSION = "2026-12-31"; // must match TERMS_VERSION in backend/flowradar/server.py
+export const TERMS_VERSION = "2026-12-31.2"; // must match TERMS_VERSION in backend/flowradar/server.py
 
 /** Terms & Conditions for real-money trading. Shown in full on #/terms and inside the connect form. */
 export function TermsText() {
@@ -134,6 +134,7 @@ export function Privacy({ b }: { b: Billing | null }) {
         <li><b>License key</b>: kept in your own browser (local storage) so the site knows your plan.</li>
         <li><b>If you connect Telegram</b>: the number of your chat with our bot, your alert list and your daily summary choice, so alerts can reach you while the site is closed. Disconnecting deletes them. Messages pass through Telegram.</li>
         <li><b>Visitor count</b>: how many different people open the site each day, without cookies. A scrambled code made from the IP address and browser is kept for that day only; after that only the number stays.</li>
+        <li>Optional webhook inboxes store up to 40 symbol events, receipt times, market snapshots and a license identifier in server memory for up to 24 hours. Remove the inbox from Alerts to erase it earlier.</li>
         <li><b>Your local journal, watchlist, lesson progress and whether you saw the tour</b>: kept only in your own browser.</li>
         <li><b>Binance API keys</b> (only if you connect one): the secret is stored <b>encrypted</b> on this server and used only to place the orders you confirm. Disconnecting deletes it. Keys that can withdraw money are refused.</li>
         <li><b>IP address</b>: used for a short time, in memory, to stop abuse (too many wrong passwords, too many free trials). It is not sold or shared.</li>

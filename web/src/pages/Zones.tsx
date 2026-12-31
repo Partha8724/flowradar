@@ -193,8 +193,8 @@ function BigChart({ id, sym, d, px, flow, win, on, history, tf, kind, tool, draw
     let gone = false;
     import("lightweight-charts").then((lc) => {
       if (gone) return;
-      const ch = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-2"), fontSize: 12, fontFamily: "Inter, sans-serif", attributionLogo: false },
-        grid: { vertLines: { color: tokA("text", 0.04) }, horzLines: { color: tokA("text", 0.04) } }, crosshair: { mode: 0 }, // the crosshair follows the pointer freely
+      const ch = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-2"), fontSize: 12, fontFamily: "Inter Variable, system-ui, sans-serif", attributionLogo: false },
+        grid: { vertLines: { color: tokA("text", 0.04) }, horzLines: { color: tokA("text", 0.067) } }, crosshair: { mode: 0, vertLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")}, horzLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")} }, // the crosshair follows the pointer freely
          rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.18 }, minimumWidth: el.clientWidth < 560 ? 58 : 84 },
         timeScale: { borderColor: tok("hair"), timeVisible: true, rightOffset: el.clientWidth < 560 ? 3 : 12, minBarSpacing: 2 }, localization: { priceFormatter: (p: number) => price(p) } });
       const s = ch.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });

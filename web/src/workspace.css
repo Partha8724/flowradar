@@ -1,0 +1,73 @@
+/* The chart and the scanner share a neutral graphite canvas. */
+:root {
+  --bg:#090e14; --surface:#101721; --surface-2:#151f2c; --surface-3:#1d2b3b;
+  --row-hover:#1a2736; --hair:#202d3a; --hair-2:#314256; --text:#edf3fa;
+  --text-2:#b1bfd0; --text-3:#92a3b9; --up:#35ccaa; --down:#ff7883;
+  --up-hi:#69ddc1; --accent:#91baff; --accent-fill:#295fba; --warn:#f1bf71;
+  --card-top:#141e2a; --card-edge:#283646; --r-xl:13px;
+}
+body {background-color:var(--bg);background-image:linear-gradient(165deg,#101a26 0,transparent 420px);background-repeat:no-repeat}
+.app {font-variant-numeric:tabular-nums}
+.app .pagehead h1,.app .page h1.display,.app .radar h1,.app .page h2,.app .card h3 {
+  font-family:"Inter Variable",system-ui,sans-serif;letter-spacing:-.035em;font-weight:640;line-height:1.17
+}
+.app .pagehead h1,.app .radar h1 {font-size:clamp(25px,2.3vw,36px)}
+.app .page h2 {font-size:clamp(18px,1.5vw,23px)}
+.app .card h3 {font-size:17px}
+.app .page .card:not(.full),.app .tablewrap {border-radius:12px}
+.app .card:not(.full):not(.card .card) {background:linear-gradient(176deg,#ffffff03,transparent 130px),var(--surface);border-color:var(--hair);box-shadow:inset 0 1px #ffffff05,0 4px 18px #00000012}
+.app .topbar {background:#0b111bf5;border-bottom:1px solid var(--hair)}
+.app .topbar nav a.on {background:var(--surface-3);color:var(--text)}
+.app .topbar nav a.on:after {background:var(--accent)}
+.app .topbar .brand {letter-spacing:-.045em}
+.app button,.app select,.app input {font-variant-numeric:tabular-nums}
+.app :is(button,input,select,a,summary):focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+.app .seg button.on {background:#293c52;color:#f2f7ff;box-shadow:inset 0 0 0 1px #415a73}
+.app .seg button:not(.on) {color:var(--text-2)}
+.app .seg {background:#0c131c;border-radius:9px}
+.app .scannerPage .hero.hero3d {padding:6px 0 14px;text-align:left;overflow:visible}
+.scannerPage .hero3d:before,.scannerPage .hero3d:after {display:none}
+.scannerPage .hero3d .herotext {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;max-width:none;margin:0}
+.scannerPage .hero3d h1.display {font-size:clamp(26px,2.55vw,38px);margin:5px 0 0}
+.marketKicker {font-size:11px;color:var(--text-3);font-weight:660;letter-spacing:.14em}
+.scannerPage .hero3d .herocta {margin:0;justify-content:flex-start;align-items:center;gap:16px}
+.scannerPage .herocta .btn-white {padding:10px 15px;font-size:13px;min-height:38px;border-radius:8px;background:#d5e6ff;color:#0c1a2c}
+.deskTip {font-size:14px;line-height:1.65;color:var(--text-2);margin:14px 0}
+.deskTip a,.chartOpen,.app .radar .toolbar a {color:var(--accent);font-weight:540}
+.scannerPage .stage3d {max-width:none;perspective:none;margin:18px 0 0;animation:none}
+.scannerPage .terminal {transform:none;will-change:auto;border-radius:14px;border:1px solid var(--hair-2);box-shadow:0 8px 24px #0002}
+.scannerPage .termbar {flex-wrap:wrap;gap:10px;background:#111b27}
+.miniFrames {margin-left:auto}
+.chartOpen {font-size:13px;white-space:nowrap}
+.scannerPage .termprice {font-family:"Inter Variable",sans-serif;letter-spacing:-.035em;font-size:clamp(21px,2vw,32px);font-weight:610}
+.app .chartReadout {font:12px/1.5 ui-monospace,monospace;letter-spacing:-.02em;color:var(--text-2);padding:4px 0;min-height:26px;white-space:pre-wrap;overflow-wrap:anywhere}
+.scannerPage .termcanvas .chartReadout {padding:2px 16px}
+.scannerPage .termplot {top:30px}
+.app .chartpane,.app .chartcard {background-color:var(--surface)}
+.app .chartbar {border-block:1px solid var(--hair);padding-block:10px;gap:7px}
+.app .chartbar button,.app .paneprice button {min-height:32px}
+.app .minichart,.app .termcanvas {background:linear-gradient(180deg,#101923,#0c131c)}
+.app .chartpane .minichart {border-radius:8px;padding:8px;min-width:0}
+.app .depth {animation:none;opacity:1;transform:none}
+.app .scannerPage .stat .value {font-family:"Inter Variable",system-ui,sans-serif;letter-spacing:-.04em;font-weight:620}
+.app .grid th {font-weight:560;color:var(--text-2)}
+.scannerPage.guided .grid tr>:nth-child(n+10):not([colspan]) {display:none}
+.scannerPage.guided .grid .pill {display:none}
+.app .radar .radarList button {border-radius:8px}
+@media(max-width:760px){
+  .app .scannerPage {padding-top:14px}
+  .scannerPage .hero3d .herocta {gap:9px;width:100%;justify-content:space-between}
+  .scannerPage .herocta .btn-white {font-size:12px;padding:9px 10px}
+  .scannerPage .herocta .chartOpen {display:none}
+  .scannerPage .termplot {top:52px}
+  .scannerPage .termbar {padding:9px;gap:6px}
+  .scannerPage .termbar .chartOpen {margin-left:auto}
+  .scannerPage .termbar button {min-height:34px;padding:5px 8px}
+  .scannerPage .termcanvas {min-height:294px}
+  .scannerPage.guided .grid tr>:nth-child(n+5):not([colspan]) {display:none}
+  .scannerPage.guided .grid {min-width:0;width:100%}
+  .scannerPage.guided .grid :is(th,td) {padding-inline:6px}
+  .deskTip {font-size:13px}
+  .app .paneprice button,.app .chartbar button {min-height:38px}
+}
+@media(prefers-reduced-motion:reduce){.app *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}

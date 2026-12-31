@@ -77,8 +77,9 @@ function Desk({ pro, account }: { pro: boolean; account: string }) {
         </details>
         <div className="toolbar">
           <a href={"#/coin/"+market+"/"+symbol}>Order book</a><a href={"#/alerts/"+symbol}>Create alert</a>
-          <a href={"#/liquidations/"+symbol}>Liquidation map</a>
+          <a href={"#/study/"+symbol}>Study breakout</a><a href={"#/liquidations/"+symbol}>Liquidation map</a>
           <button onClick={() => download(selected, market, win, data.ts)}>Download snapshot</button>
+          <button onClick={() => download(selected, market, win, data.ts,true)}>Story PNG · 9:16</button>
         </div>
       </> : <p>Select a coin with current data.</p>}
     </section>
@@ -89,12 +90,39 @@ function Desk({ pro, account }: { pro: boolean; account: string }) {
   </>;
 }
 
-function download(r: ScannerRow, market: Market, win: WindowKey, ts: number) {
+function download(r: ScannerRow, market: Market, win: WindowKey, ts: number, story=false) {
   if (snapshotAge(ts, Date.now()).warning) return;
   const c = document.createElement("canvas");
-  c.width = 1080; c.height = 1080;
+  c.width = 1080; c.height = story?1920:1080;
   const ctx = c.getContext("2d");
   if (!ctx) return;
+  if(story){
+    const ink="#edf4ff",muted="#9caec5",green="#56dfba",red="#ff887f";
+    const bg=ctx.createLinearGradient(0,0,1080,1920);
+    bg.addColorStop(0,"#172c40");bg.addColorStop(.52,"#0c1725");bg.addColorStop(1,"#09111b");
+    ctx.fillStyle=bg;ctx.fillRect(0,0,1080,1920);
+    const write=(s:string,y:number,size:number,color=ink,x=84,width=900)=>{
+      ctx.fillStyle=color;ctx.font=(size>=48?"600 ":"400 ")+size+"px sans-serif";ctx.fillText(s,x,y,width);
+    };
+    const line=(y:number)=>{ctx.fillStyle="#304153";ctx.fillRect(84,y,904,2);};
+    write("FlowRadar",232,52,green);write("BINANCE   /   "+market.toUpperCase(),230,30,muted,554,425);
+    line(286);
+    write(r.symbol,495,126);
+    write(price(r.price)+" USDT",596,64);
+    write(win+" trade flow"+(r.collecting?.[win]?" · partial window":""),745,36,muted);
+    write(flowSummary(r.buy_usd,r.sell_usd),837,56);
+    const total=r.buy_usd+r.sell_usd;
+    ctx.fillStyle=total>0?red:"#304153";ctx.fillRect(84,903,904,22);
+    if(total>0){ctx.fillStyle=green;ctx.fillRect(84,903,904*r.buy_usd/total,22);}
+    [[84,"Market buys",r.buy_usd,r.whale_buy_usd,green],[554,"Market sells",r.sell_usd,r.whale_sell_usd,red]].forEach(([x,title,v,w,color])=>{
+      write(String(title),1024,36,String(color),Number(x),415);
+      write(usd(Number(v)),1105,56,ink,Number(x),415);
+      write("Large trades",1250,36,muted,Number(x),415);
+      write(usd(Number(w)),1332,56,ink,Number(x),415);
+    });
+    line(1435);write("Historical snapshot  /  "+new Date(ts).toUTCString(),1524,34,muted);
+    write(location.hostname,1640,48);
+  }else{
   ctx.fillStyle = "#0a1220"; ctx.fillRect(0,0,1080,1080);
   const lines = ["FlowRadar   /   BINANCE", r.symbol, price(r.price)+" USDT",
     market+" · "+win+(r.collecting?.[win] ? " · partial" : ""), flowSummary(r.buy_usd,r.sell_usd),
@@ -105,7 +133,8 @@ function download(r: ScannerRow, market: Market, win: WindowKey, ts: number) {
     ctx.font = (i===1 ? "bold 92" : i>6 ? "34" : "46")+"px sans-serif";
     ctx.fillText(line,72,105+i*109,930);
   });
-  const link=document.createElement("a"); link.download="FlowRadar-"+r.symbol+"-"+ts+".png";
+  }
+  const link=document.createElement("a"); link.download=(story?"FlowRadar-Story-":"FlowRadar-")+r.symbol+"-"+ts+".png";
   link.href=c.toDataURL("image/png"); link.click();
 }
 
@@ -159,6 +188,8 @@ function Journal({storageKey,symbol}:{storageKey:string;symbol:string}) {
   const [entries,save]=useState<Entry[]>(()=>{try{return JSON.parse(localStorage.getItem(storageKey) || "[]");}catch{return [];}});
   const [error,show]=useState("");
   const stats=journalStats(entries);
+  const afterLoss=entries.filter((_,i)=>i>=2 && entries[i-1].pnl<0 && entries[i-2].pnl<0);
+  const average=(list:Entry[])=>list.length?(list.reduce((s,x)=>s+x.pnl,0)/list.length).toFixed(2):"—";
   function change(next:Entry[]){
     try {localStorage.setItem(storageKey,JSON.stringify(next));save(next);show("");}
     catch {show("Could not save in this browser.");}
@@ -166,6 +197,10 @@ function Journal({storageKey,symbol}:{storageKey:string;symbol:string}) {
   return <section className="card"><h2>Trading journal</h2>
     <p className="muted small">Saved in this browser for the current license. Anyone using this browser may be able to read it. Export before changing plans.</p>
     <p>Net {stats.net.toFixed(2)} USDT · Win rate {stats.winRate === null ? "—" : stats.winRate+"%"} · Max drawdown {stats.drawdown.toFixed(2)} USDT</p>
+    <details><summary>Review loss streaks</summary>
+      <p>Average net per entry {average(entries)} USDT · After two losses {average(afterLoss)} USDT ({afterLoss.length} entries).</p>
+      <p>Uses entry order. A small sample may reflect chance. Review your notes for repeated decisions.</p>
+    </details>
     <form className="toolbar" onSubmit={e=>{
       e.preventDefault();const f=new FormData(e.currentTarget);const pnl=Number(f.get("pnl"));
       if(!Number.isFinite(pnl))return;

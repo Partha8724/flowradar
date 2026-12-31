@@ -16,7 +16,7 @@ vi.mock("lightweight-charts", () => {
   const update = (b: { time: number }) => { if (b.time < last) throw new Error("Cannot update oldest data"); last = b.time; updates.push(b.time); };
   const setData = (rows: { time: number }[]) => { last = rows.length ? rows[rows.length - 1].time : 0; };
   const series = { setData, update, applyOptions: vi.fn() };
-  const chart = { addCandlestickSeries: () => Object.assign(series, { attachPrimitive: () => undefined }), addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
+  const chart = { subscribeCrosshairMove: vi.fn(), timeScale: () => ({ setVisibleLogicalRange: vi.fn(), scrollToRealTime: vi.fn(), fitContent: vi.fn() }), addCandlestickSeries: () => Object.assign(series, { attachPrimitive: () => undefined }), addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
   return { createChart: () => chart, ColorType: { Solid: "solid" } };
 });
 
@@ -86,7 +86,7 @@ describe("Charts page", () => {
     expect((screen.getByRole("button", { name: "4 charts" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByLabelText("Coin")).toHaveLength(2);
     expect(screen.getByText("XRP charts are in Lite and Pro.")).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/in view/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/across loaded bars/)).toBeTruthy());
   });
   it("a refresh only updates the newest bars, so the chart keeps updating", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
