@@ -142,11 +142,11 @@ export default function Scanner() {
             <div className="seg" role="group" aria-label="Scanner detail">
               {["Guided","Advanced"].map((name,i)=><button key={name} aria-pressed={simple===(i===0)} className={simple===(i===0)?"on":""} onClick={()=>{changeView(i===0);save("fr.guided",i===0);}}>{name}</button>)}
             </div>
-            <a href="#/charts" className="chartOpen">Charts</a>
+            <a href="#/study" className="chartOpen">Study a move</a>
             <a className="btn-white" href="#/radar">Market radar ↗</a>
           </div>
         </div>
-        {simple && <p className="deskTip">Choose a coin above the chart. A green candle closed higher than it opened. The bars below show trading volume. <a href="#/learn">Chart basics ↗</a></p>}
+        {simple && <p className="deskTip">Choose a coin above the chart. A green candle closed higher than it opened. The bars below show trading volume. <a href="#/learn">Chart basics ↗</a> · <a href="#/study">Study a move ↗</a></p>}
         <HeroTerminal rows={rows} market={effMarket} win={win} locked={loaded ? locked : 0} />
       </section>
       {!simple && <div className="depth mfdash"><MoneyFlow compact /></div>}

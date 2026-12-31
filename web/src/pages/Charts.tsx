@@ -202,11 +202,25 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
         const tail=latest[latest.length-1];
         if (prev && venue===source && tail[0]<prev[0]) throw new Error("Older snapshot");
         const reset=!prev || source!==venue;
-        const rows=cleanBars([...(reset || full ? [] : history),...latest]).slice(-300);
+        const combined=cleanBars([...(reset ? [] : history),...latest]);
+        const rows=combined.slice(-300);
+        const amended=!reset && latest.some(next=>{
+          if(next[0]>=prev[0]) return false;
+          const old=history.find(b=>b[0]===next[0]);
+          return !old || next.some((v,i)=>v!==old[i]);
+        });
         if (reset) inspect("");
         history=rows; source=venue;
+        if(!reset && !amended && combined.length<=300) {
+          for(const [t,o,h,l,c,v] of latest) {
+            if(t<prev[0])continue;
+            candles.update({time:t as UTCTimestamp,open:o,high:h,low:l,close:c});
+            vol.update({time:t as UTCTimestamp,value:v,color:c>=o?tokA("up",0.36):tokA("down",0.36)});
+          }
+        } else {
         candles.setData(rows.map(([t,o,h,l,c])=>({time:t as UTCTimestamp,open:o,high:h,low:l,close:c})));
         vol.setData(rows.map(([t,o,,,c,v])=>({time:t as UTCTimestamp,value:v,color:c>=o?tokA("up",0.36):tokA("down",0.36)})));
+        }
         if (reset) chart.timeScale().setVisibleLogicalRange({from:Math.max(0,rows.length-Math.max(26,Math.floor(el.clientWidth/9))),to:rows.length+3});
         setChg((tail[4]/rows[0][1]-1)*100);
         setLast(tail[4]);

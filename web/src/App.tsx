@@ -10,6 +10,7 @@ import Scanner from "./pages/Scanner";
 import Login from "./pages/Login";
 
 // heavy pages load only when opened -> first screen appears faster
+const Research = lazy(() => import("./pages/Research"));
 const Radar = lazy(() => import("./pages/Radar"));
 const Coin = lazy(() => import("./pages/Coin"));
 const Whales = lazy(() => import("./pages/Whales"));
@@ -188,6 +189,7 @@ function LogoutButton() {
 }
 
 const TITLES: Record<string, string> = {
+  study: "Market study and rule builder",
   radar: "Market radar, replay and journal",
   "": "Live Crypto Order Flow and Whale Alerts", scanner: "Live order flow scanner", today: "Today's money flow", whales: "Whales & big orders",
   metals: "Forex & gold", forex: "Forex & gold", bot: "AI trading bots", account: "Trade", pricing: "Pricing", terms: "Terms, payments & privacy", help: "Help, 24/7", support: "Help, 24/7", privacy: "Privacy", refunds: "Refunds", app: "Android app", signin: "Sign in", signup: "Create account", forgot: "Reset password", me: "Your account", signals: "Signals", strategies: "Strategies on every coin", learn: "Chart school: candle patterns, support, resistance and liquidity",
@@ -236,7 +238,7 @@ function SiteFooter() {
         </div>
         <nav aria-label="Product">
           <h3>Product</h3>
-          <a href="#/">Scanner</a><a href="#/radar">Market radar</a><a href="#/signals">Signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/zones">Live Zones</a><a href="#/charts">Charts</a><a href="#/liquidations">Liquidation map</a><a href="#/alerts">Alerts</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/learn">Chart school</a><a href="#/truth">Truth Check</a><a href="#/account">Trade</a>
+          <a href="#/">Scanner</a><a href="#/radar">Market radar</a><a href="#/study">Study</a><a href="#/signals">Signals</a><a href="#/today">Today</a><a href="#/whales">Whales</a><a href="#/zones">Live Zones</a><a href="#/charts">Charts</a><a href="#/liquidations">Liquidation map</a><a href="#/alerts">Alerts</a><a href="#/forex">Forex &amp; gold</a><a href="#/bot/arena">AI bots</a><a href="#/strategies">Strategies</a><a href="#/learn">Chart school</a><a href="#/truth">Truth Check</a><a href="#/account">Trade</a>
         </nav>
         <nav aria-label="Plans">
           <h3>Plans</h3>
@@ -301,6 +303,9 @@ export default function App() {
   if (parts[0] === "coin" && parts[1] && parts[2]) {
     page = <Coin key={hash} market={parts[1] as Market} symbol={parts[2].toUpperCase()} />;
     active = "";
+  } else if (parts[0] === "study") {
+    page = <Research key={hash} initial={parts[1]} />;
+    active = "study";
   } else if (parts[0] === "radar") {
     page = <Radar />;
     active = "radar";
@@ -389,7 +394,7 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
-          {[...NAV.slice(0, 2), ["radar", "#/radar", "Radar"] as [string,string,string], ...NAV.slice(2,4), ["zones", "#/zones", "Live Zones"] as [string, string, string], ["charts", "#/charts", "Charts"] as [string, string, string], ...NAV.slice(4, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ["truth", "#/truth", "Truth Check"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
+          {[...NAV.slice(0, 2), ["radar", "#/radar", "Radar"] as [string,string,string], ["study", "#/study", "Study"] as [string,string,string], ...NAV.slice(2,4), ["zones", "#/zones", "Live Zones"] as [string, string, string], ["charts", "#/charts", "Charts"] as [string, string, string], ...NAV.slice(4, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ["truth", "#/truth", "Truth Check"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
             <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
           ))}
           {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}

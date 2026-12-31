@@ -16,7 +16,7 @@ vi.mock("lightweight-charts", () => {
   const update = (b: { time: number }) => { if (b.time < last) throw new Error("Cannot update oldest data"); last = b.time; updates.push(b.time); };
   const setData = (rows: { time: number }[]) => { last = rows.length ? rows[rows.length - 1].time : 0; };
   const series = { setData, update, applyOptions: vi.fn() };
-  const chart = { addCandlestickSeries: () => Object.assign(series, { attachPrimitive: () => undefined }), addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
+  const chart = { subscribeCrosshairMove: vi.fn(), timeScale: () => ({ setVisibleLogicalRange: vi.fn(), scrollToRealTime: vi.fn(), fitContent: vi.fn() }), addCandlestickSeries: () => Object.assign(series, { attachPrimitive: () => undefined }), addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
   return { createChart: () => chart, ColorType: { Solid: "solid" } };
 });
 

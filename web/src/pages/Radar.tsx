@@ -77,7 +77,7 @@ function Desk({ pro, account }: { pro: boolean; account: string }) {
         </details>
         <div className="toolbar">
           <a href={"#/coin/"+market+"/"+symbol}>Order book</a><a href={"#/alerts/"+symbol}>Create alert</a>
-          <a href={"#/liquidations/"+symbol}>Liquidation map</a>
+          <a href={"#/study/"+symbol}>Study breakout</a><a href={"#/liquidations/"+symbol}>Liquidation map</a>
           <button onClick={() => download(selected, market, win, data.ts)}>Download snapshot</button>
         </div>
       </> : <p>Select a coin with current data.</p>}
@@ -159,6 +159,8 @@ function Journal({storageKey,symbol}:{storageKey:string;symbol:string}) {
   const [entries,save]=useState<Entry[]>(()=>{try{return JSON.parse(localStorage.getItem(storageKey) || "[]");}catch{return [];}});
   const [error,show]=useState("");
   const stats=journalStats(entries);
+  const afterLoss=entries.filter((_,i)=>i>=2 && entries[i-1].pnl<0 && entries[i-2].pnl<0);
+  const average=(list:Entry[])=>list.length?(list.reduce((s,x)=>s+x.pnl,0)/list.length).toFixed(2):"—";
   function change(next:Entry[]){
     try {localStorage.setItem(storageKey,JSON.stringify(next));save(next);show("");}
     catch {show("Could not save in this browser.");}
@@ -166,6 +168,10 @@ function Journal({storageKey,symbol}:{storageKey:string;symbol:string}) {
   return <section className="card"><h2>Trading journal</h2>
     <p className="muted small">Saved in this browser for the current license. Anyone using this browser may be able to read it. Export before changing plans.</p>
     <p>Net {stats.net.toFixed(2)} USDT · Win rate {stats.winRate === null ? "—" : stats.winRate+"%"} · Max drawdown {stats.drawdown.toFixed(2)} USDT</p>
+    <details><summary>Review loss streaks</summary>
+      <p>Average net per entry {average(entries)} USDT · After two losses {average(afterLoss)} USDT ({afterLoss.length} entries).</p>
+      <p>Uses entry order. A small sample may reflect chance. Review your notes for repeated decisions.</p>
+    </details>
     <form className="toolbar" onSubmit={e=>{
       e.preventDefault();const f=new FormData(e.currentTarget);const pnl=Number(f.get("pnl"));
       if(!Number.isFinite(pnl))return;
