@@ -278,6 +278,7 @@ class FlowRadar:
         self._note: tuple[float, dict] | None = None
         # price history with backups (OKX, Gate.io) for when Binance refuses this server's address
         self.feed = CandleFeed(self.rest["spot"], self.session) if "spot" in self.rest else None
+        self._venue_limit = asyncio.Semaphore(4)
         self._backup_charts: dict[tuple, tuple[float, list, str]] = {}
         self.onchain = OnchainWhales(
             self.session, self._spot_price, self._on_chain, min_usd=self.cfg.onchain_min_usd, eth_rpc=self.cfg.onchain_eth_rpc,
@@ -1257,6 +1258,28 @@ class FlowRadar:
             raise web.HTTPBadRequest(text="unknown market/symbol or interval")
         if not self._access(request).has("data") and sym not in self.payments.free_coins:
             return self._locked("data")
+        venue = request.query.get("venue")
+        if venue is not None:
+            if venue not in ("okx", "gate") or m != "spot" or interval not in STEP_MS or end:
+                raise web.HTTPBadRequest(text="unsupported comparison")
+            if not self._access(request).has("signals"):
+                return self._locked("signals")
+            key = (venue, sym, interval, "comparison")
+            async with self._venue_limit:
+                cached = self._backup_charts.get(key)
+                if cached is None or time.time() - cached[0] >= 30:
+                    feed = CandleFeed(None, self.session, backups=(venue,))
+                    try:
+                        ks = await asyncio.wait_for(feed.klines(sym, interval, limit=30), timeout=8)
+                        recent = [[int(k[0]) // 1000, *k[1:5], round(k[6]), -1] for k in ks]
+                    except Exception:
+                        recent = []
+                    if len(self._backup_charts) >= 300:
+                        self._backup_charts.clear()
+                    cached = (time.time(), recent, venue)
+                    self._backup_charts[key] = cached
+            return web.json_response({"symbol": sym, "interval": interval, "source": venue,
+                                      "candles": cached[1][-limit:]}, dumps=dumps)
         try:
             rows = await self.klines.get(m, sym, interval, limit, end)
             source = "binance"

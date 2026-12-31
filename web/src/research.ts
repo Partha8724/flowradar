@@ -49,3 +49,15 @@ export function outcomes(bars:number[][], t:number) {
   return [5,15,60].map(n=>i<0 || i+n>bars.length || gaps(bars.slice(i,i+n),60)
     ? null : (bars[i+n-1][4]/bars[i][1]-1)*100);
 }
+
+export function simulateINR(events:{net:number}[], capital:number){
+  let cash=capital, peak=cash, drawdown=0, count=0;
+  for(const event of events){
+    if(cash<=0)break;
+    cash=Math.max(0,cash*(1+event.net/100));
+    peak=Math.max(peak,cash);
+    drawdown=Math.max(drawdown,100*(1-cash/peak));
+    count++;
+  }
+  return {cash,drawdown,count};
+}

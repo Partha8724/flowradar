@@ -6,7 +6,7 @@ import Replay from "../components/Replay";
 import { price, pct } from "../format";
 import { cleanBars, spacing, chartTime } from "../marketBars";
 import { normSymbol } from "../alertRules";
-import { baseline, evaluateRule, matches, statsAt, type Rule } from "../research";
+import { simulateINR, baseline, evaluateRule, matches, statsAt, type Rule } from "../research";
 import "./Research.css";
 
 type History={ candles:number[][]; source:string };
@@ -82,7 +82,11 @@ function Study({market,symbol,tf,save,copy,paid,pro}:{market:Market;symbol:strin
   const rows=series?.candles??[],i=rows.length-1,b=rows[i],s=statsAt(rows,i,step);
   const otherIndex=other && b?other.candles.findIndex(x=>x[0]===b[0]):-1;
   const alt=other && other.source===series?.source ?statsAt(other.candles,otherIndex,step):null;
+  const [capital,fund]=useState("10000");
+  const [reset,resetFields]=useState(0);
   const results=evaluateRule(rows,step,rule);
+  const sim=results.length && Number(capital)>=1 && Number(capital)<=100000000 ? simulateINR(results,Number(capital)):null;
+  const inr=(n:number)=>n.toLocaleString("en-IN",{style:"currency",currency:"INR"});
   useEffect(()=>notify(""),[rule]);
   const matched=!!s && !error && matches(rows,i,step,rule);
   useEffect(()=>{
@@ -91,7 +95,7 @@ function Study({market,symbol,tf,save,copy,paid,pro}:{market:Market;symbol:strin
     notify(note);
   },[monitor,matched,b,symbol,tf,step,rule]);
   const number=(key:"multiple"|"pressure"|"streak"|"start"|"end"|"horizon"|"costs",name:string,min:number,max:number,inc=1)=>
-    <label>{name}<input type="number" min={min} max={max} step={inc} value={rule[key]} onChange={e=>{
+    <label key={key+reset}>{name}<input type="number" min={min} max={max} step={inc} defaultValue={rule[key]} onBlur={e=>{e.target.value=String(rule[key]);}} onChange={e=>{
       const v=e.target.valueAsNumber;
       if(Number.isFinite(v))configure({...rule,[key]:Math.max(min,Math.min(max,inc===1?Math.round(v):v))});
     }}/></label>;
@@ -109,6 +113,8 @@ function Study({market,symbol,tf,save,copy,paid,pro}:{market:Market;symbol:strin
         <div>{copy[8]}<b>{s.multiple?s.multiple.toFixed(2)+"×":"—"}</b></div>
         {pro&&!save&&<div>{second} · same close<b>{alt?pct(alt.change):"Unavailable"}</b></div>}
       </div>
+      {pro && !save && market==="spot" && series?.source==="binance" &&
+        <VenueCheck key={b[0]} symbol={symbol} tf={tf} bar={b}/>}
       <details><summary>How to read this</summary><p>We compare the last completed candle with the previous 20. A close beyond that range counts as a breakout. Support requires at least 1.5× average volume and 60% aggressive trading in that direction. These are descriptive thresholds. Price can reverse.</p>
         <p>Pro compares the same coin on spot and futures using a shared source and closing time. Data saver loads 120 candles on demand and skips the comparison.</p></details>
       <div className="studyStrip" aria-label="Last 40 closed candles, percentage change">
@@ -132,7 +138,7 @@ function Study({market,symbol,tf,save,copy,paid,pro}:{market:Market;symbol:strin
       </div>
       <div className="toolbar wrap">
         <label className="chk"><input type="checkbox" checked={rule.breakout} onChange={e=>configure({...rule,breakout:e.target.checked})}/>Require a 20-bar breakout</label>
-        <button onClick={()=>configure(baseline)}>Reset rule</button>
+        <button onClick={()=>{configure(baseline);resetFields(reset+1);}}>Reset rule</button>
         {pro && !save && <button aria-pressed={monitor} onClick={()=>{watch(!monitor);notify("");}}>{monitor?"Stop monitoring":"Monitor in this tab"}</button>}
       </div>
       {monitor && <p role="status">{message || "Watching the latest close while this page stays open."}</p>}
@@ -144,8 +150,37 @@ function Study({market,symbol,tf,save,copy,paid,pro}:{market:Market;symbol:strin
         <div>Worst result<b>{results.length?pct(Math.min(...results.map(x=>x.net))):"—"}</b></div>
       </div>
       <p className="muted small">Hypothetical results enter at the next open and exit at the chosen close. Overlapping trades and gaps are skipped. Costs are an assumption. Funding and liquidation are excluded. Small samples and repeated tuning can mislead.</p>
+      <h3>Rupee simulation</h3>
+      <div className="studyGrid">
+        <label>Starting balance · ₹<input type="number" min="1" max="100000000" value={capital} onChange={e=>fund(e.target.value)}/></label>
+        <div>Ending balance<b>{sim?inr(sim.cash):"—"}</b></div>
+        <div>Net change<b>{sim?inr(sim.cash-Number(capital)):"—"}</b></div>
+        <div>Largest drawdown<b>{sim?sim.drawdown.toFixed(2)+"%":"—"}</b></div>
+      </div>
+      <p className="muted small">{!results.length?"No completed matches. ":!sim?"Enter ₹1 to ₹10 crore. ":sim.count+" simulated trades. "}Each trade uses the full remaining balance. Drawdown measures the largest decline from a previous peak at trade closes. Assumes constant exchange rates. No real money is used.</p>
       {results.length>0 && <details><summary>Review outcomes</summary>{results.slice(-30).reverse().map(r=><p key={r.time}>{chartTime(r.time)} · Price {pct(r.change)} · Net {pct(r.net)}</p>)}</details>}
     </section>}
     </>}
   </>;
+}
+
+function VenueCheck({symbol,tf,bar}:{symbol:string;tf:string;bar:number[]}){
+  const [busy,wait]=useState(false);
+  const [quotes,display]=useState<string[]>([]);
+  async function compare(){
+    wait(true);
+    const results=await Promise.all(["okx","gate"].map(async venue=>{
+      const name=venue==="gate"?"Gate.io":"OKX";
+      try{
+        const data=await apiGet<History>("/api/klines/spot/"+symbol+"?limit=30&interval="+tf+"&venue="+venue);
+        const same=data.source===venue && cleanBars(data.candles).find(x=>x[0]===bar[0]);
+        if(same)return name+" · "+price(same[4])+" USDT ("+pct(100*(same[4]/bar[4]-1))+")";
+      }catch{}
+      return name+" · matching close unavailable";
+    }));
+    display(results);wait(false);
+  }
+  return <div><button disabled={busy} onClick={compare}>{busy?"Checking venues…":"Compare OKX and Gate.io"}</button>
+    {quotes.length>0 && <p role="status">Spot closes vs Binance at {chartTime(bar[0]+spacing[tf])}<br/>{quotes.map(q=><span key={q}>{q}<br/></span>)}</p>}
+  </div>;
 }
