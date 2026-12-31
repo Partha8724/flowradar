@@ -15,7 +15,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-ROUTES = ["zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "radar", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001"]
+ROUTES = ["zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001", "radar"]
 BASE = "http://127.0.0.1:8090"
 
 
@@ -52,6 +52,9 @@ async def run() -> int:
                     if await skip.is_visible():
                         await skip.click()
                     desk = pg.locator(".page.radar")
+                    # Exercise the real trial on the local fake market, after the free-tier routes.
+                    assert not await desk.get_by_text("Load two hours", exact=True).count()
+                    await desk.get_by_role("button", name="Start 7-day free trial").click(timeout=10000)
                     await desk.get_by_text("Load two hours", exact=True).click(timeout=10000)
                     await desk.get_by_label("Replay minute").wait_for(timeout=10000)
                     await desk.get_by_label("Net result after fees").fill("12.50")
