@@ -160,6 +160,7 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
   const [err, setErr] = useState<string | null>(null);
   const [last, setLast] = useState<number | null>(null);
   const [chg, setChg] = useState<number | null>(null);
+  const [venueName,changeVenue]=useState("");
   const [info,setInfo] = useState("Loading candles…");
   const [hover,inspect] = useState("");
   const current = useRef<IChartApi | null>(null);
@@ -224,6 +225,7 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
         if (reset) chart.timeScale().setVisibleLogicalRange({from:Math.max(0,rows.length-Math.max(26,Math.floor(el.clientWidth/9))),to:rows.length+3});
         setChg((tail[4]/rows[0][1]-1)*100);
         setLast(tail[4]);
+        changeVenue(venue);
         setInfo(venue.toUpperCase()+" · "+rows.length+" bars · last open "+chartTime(tail[0]));
         setErr(Date.now()/1000-tail[0]>step+30?"Delayed candles":gaps(rows,step)?"History contains gaps":null);
       } catch (e) {
@@ -252,10 +254,11 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
         <span className="grow" />
         <button className="small" onClick={()=>current.current?.timeScale().scrollToRealTime()}>Latest</button>
         <button className="small" onClick={()=>current.current?.timeScale().fitContent()}>Fit</button>
-        <ZonePick layer={layer} symbol={symbol} tf={interval} />
+
       </div>
       <div className="chartReadout">{hover || info}</div>
       <div ref={box} role="img" aria-label={symbol+" "+interval+" candle chart, "+info} style={{ height: tall ? 520 : 300, width: "100%" }} />
+      <ZonePick layer={layer} symbol={symbol} tf={interval} market={market} paused={!!err||!["binance","live"].includes(venueName)}/>
     </div>
   );
 }

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
+import { structuralBands } from "./levelMap";
 import { ApiError, apiGet } from "./api";
 
 export type Win = "1m" | "5m" | "1h";
-export interface ZoneDef { key: string; label: string; kind: "up" | "down" | "warn" | "plain"; lo: number; hi: number; t?: number }
+export interface ZoneDef { anchor?: [number, number, number]; key: string; label: string; kind: "up" | "down" | "warn" | "plain"; lo: number; hi: number; t?: number }
 /** What a trader wants to see: everything, or only the kind of zone they trade. */
-export type Pick = "all" | "levels" | "zones" | "blocks" | "gaps";
-export const PICKS: [Pick, string][] = [["all", "All zones"], ["levels", "Support & resistance"], ["zones", "Demand & supply"], ["blocks", "Order blocks"], ["gaps", "Gaps"]];
-export const picked = (p: Pick) => ({ levels: p === "all" || p === "levels", zones: p === "all" || p === "zones", blocks: p === "all" || p === "blocks", gaps: p === "all" || p === "gaps" });
+export type Pick = "all" | "levels" | "zones" | "blocks" | "gaps" | "trend" | "liquidity";
+export const PICKS: [Pick, string][] = [["all", "All zones"], ["levels", "Support & resistance"], ["zones", "Demand & supply"], ["blocks", "Order blocks"], ["gaps", "Gaps"], ["trend","Trendlines"], ["liquidity","Liquidity"]];
+export const picked = (p: Pick) => ({ trend:p==="all"||p==="trend", liquidity:p==="all"||p==="liquidity", levels: p === "all" || p === "levels", zones: p === "all" || p === "zones", blocks: p === "all" || p === "blocks", gaps: p === "all" || p === "gaps" });
 interface Sum { trades: number; buys: number | null; sells: number | null; buy: number; sell: number }
 /** Estimated futures positions opened and closed in a zone, in dollars. */
 export interface Pos { long_pressure?: number | null; short_pressure?: number | null; new_long: number; new_short: number; long_close: number; short_close: number }
@@ -22,16 +23,16 @@ export function zoneSignal(p: Pos | null | undefined): Signal | null {
   if (p.new_short >= all * 0.5 && p.new_short >= p.new_long * 1.5) return { text: "Shorts are entering", kind: "down" };
   return { text: "No clear side", kind: "plain" };
 }
-export interface ZoneFlow { lo: number; hi: number; inside: boolean; win: Record<Win, Sum>; bars: [number, number][]; whales: number; visits: number; last: number | null; markets: Record<string, number>; wait: [number, number] | null; pos?: Record<Win, Pos> | null }
-export interface ZoneAnswer { oi_time?: number | null; symbol: string; price: number; minutes: number; now: number; zones: ZoneFlow[]; positions?: "ok" | "none" | "locked" }
+export interface ZoneFlow { large?: Record<Win,[number,number]>; lo: number; hi: number; inside: boolean; win: Record<Win, Sum>; bars: [number, number][]; whales: number; visits: number; last: number | null; markets: Record<string, number>; wait: [number, number] | null; pos?: Record<Win, Pos> | null }
+export interface ZoneAnswer { quotes?:Record<string,number>; ticks?:Record<string,number|null>; oi_time?: number | null; symbol: string; price: number; minutes: number; now: number; zones: ZoneFlow[]; positions?: "ok" | "none" | "locked" }
 
 const num = (x: number) => (x >= 1 ? x.toFixed(4) : x.toFixed(12)).replace(/\.?0+$/, "");
 export const zoneQuery = (zs: ZoneDef[]) => zs.map((z) => `${num(z.lo)}-${num(z.hi)}`).join(",");
 
 interface Area { kind: string; lo: number; hi: number; t?: number }
-export interface Levels { support: number[]; resistance: number[]; zones: Area[]; gaps: Area[]; blocks?: Area[]; atr: number; limited?: boolean; price?: number }
+export interface Levels { candles?:number[][]; tf?:string; support: number[]; resistance: number[]; zones: Area[]; gaps: Area[]; blocks?: Area[]; atr: number; limited?: boolean; price?: number }
 /** The zones of a chart. A support or resistance is one price, so a thin band around it is measured (a quarter of a normal candle). */
-export function zonesOf(d: Levels, price: number, show: { levels: boolean; zones: boolean; gaps: boolean; blocks?: boolean }): ZoneDef[] {
+export function zonesOf(d: Levels, price: number, show: { trend?:boolean; liquidity?:boolean; levels: boolean; zones: boolean; gaps: boolean; blocks?: boolean }): ZoneDef[] {
   const half = Math.min(Math.max((d.atr || 0) * 0.25, price * 0.0003), price * 0.004);
   const out: ZoneDef[] = [];
   if (show.levels) {
@@ -41,8 +42,9 @@ export function zonesOf(d: Levels, price: number, show: { levels: boolean; zones
   if (show.zones) (d.zones ?? []).forEach((z) => out.push({ key: `z${z.lo}`, label: z.kind === "DZ" ? "Demand zone" : "Supply zone", kind: z.kind === "DZ" ? "up" : "down", lo: z.lo, hi: z.hi, t: z.t }));
   if (show.blocks) (d.blocks ?? []).forEach((z) => out.push({ key: `b${z.lo}`, label: z.kind === "BOB" ? "Order block (buy)" : "Order block (sell)", kind: z.kind === "BOB" ? "up" : "down", lo: z.lo, hi: z.hi, t: z.t }));
   if (show.gaps) (d.gaps ?? []).forEach((z) => out.push({ key: `g${z.lo}`, label: "Gap", kind: "warn", lo: z.lo, hi: z.hi, t: z.t }));
+  if (!d.limited && d.candles && (show.trend || show.liquidity)) out.push(...structuralBands(d.candles,half,show));
   const far = (z: ZoneDef) => (price < z.lo ? z.lo - price : price > z.hi ? price - z.hi : 0);
-  return out.filter((z) => z.lo > 0 && z.hi > z.lo).sort((a, b) => far(a) - far(b)).slice(0, 14);
+  return out.filter((z) => z.lo > 0 && z.hi > z.lo).sort((a, b) => far(a) - far(b)).slice(0, 16);
 }
 
 /** Live trading inside the zones, every 2 seconds while the page is visible. */
@@ -68,8 +70,8 @@ export function useZoneFlow(symbol: string, zones: ZoneDef[], everyMs = 2000): {
     const iv = window.setInterval(load, everyMs);
     return () => { gone = true; window.clearInterval(iv); };
   }, [symbol, q, everyMs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ok = r && r.q === q && r.d.symbol === symbol ? r : null;
-  return { d: ok?.d ?? null, zones: ok?.zones ?? [], err };
+  const ok = r && q && r.q === q && r.d.symbol === symbol ? r : null;
+  return { d: ok?.d ?? null, zones: ok ? zones : [], err };
 }
 
 /** The zones of one coin and time frame from the server, refreshed every half minute. */
@@ -80,7 +82,7 @@ export function useZones(symbol: string, tf: string, on = true): { v: Levels | n
   useEffect(() => {
     if (!on || !symbol) return;
     let gone = false;
-    const load = () => apiGet<Levels>(`/api/zones/${symbol}?tf=${tf}`).then((v) => { if (!gone) { setR({ k, v }); setErr(""); } })
+    const load = () => apiGet<Levels>(`/api/zones/${symbol}?tf=${tf}&structure=1`).then((v) => { if (!gone) { setR({ k, v }); setErr(""); } })
       .catch((e: unknown) => { if (!gone && e instanceof ApiError) setErr(e.status === 402 ? "locked" : "none"); });
     void load();
     const iv = window.setInterval(load, 30_000);

@@ -45,7 +45,7 @@ def _share(lo: float, hi: float, a: float, b: float) -> float:
 
 def zone_stats(flow: Any, zones: list[tuple[float, float]], now: int, scale: float = 1.0) -> list[dict]:
     """flow = a SymbolFlow. scale turns this market's prices into the zone's prices."""
-    out = [{"win": {k: [0.0, 0.0, 0.0, 0.0, 0.0] for k in WINDOWS}, "bars": [[0.0, 0.0] for _ in range(BARS)], "whales": 0.0, "visits": 0, "seconds": 0, "last": 0}
+    out = [{"large": {k: [0.0, 0.0] for k in WINDOWS}, "win": {k: [0.0, 0.0, 0.0, 0.0, 0.0] for k in WINDOWS}, "bars": [[0.0, 0.0] for _ in range(BARS)], "whales": 0.0, "visits": 0, "seconds": 0, "last": 0}
            for _ in zones]
     first = now - 3600
     edge_lo, edge_hi = min(z[0] for z in zones), max(z[1] for z in zones)
@@ -65,6 +65,9 @@ def zone_stats(flow: Any, zones: list[tuple[float, float]], now: int, scale: flo
             for k, w in WINDOWS.items():
                 if age < w:
                     t = o["win"][k]
+                    if whales:
+                        o["large"][k][0] += b.whale_buy_q * s
+                        o["large"][k][1] += b.whale_sell_q * s
                     t[0] += n * s
                     t[1] += buy * s
                     t[2] += sell * s
@@ -101,7 +104,7 @@ def build(collectors: dict, symbol: str, zones: list[tuple[float, float]], now: 
     if not flows:
         return None
     ref = flows.get("spot") or next(iter(flows.values()))
-    total = [{"win": {k: {"trades": 0, "buys": 0, "unknown": 0, "buy": 0, "sell": 0} for k in WINDOWS}, "bars": [[0, 0] for _ in range(BARS)], "whales": 0, "visits": 0,
+    total = [{"large": {k: [0, 0] for k in WINDOWS}, "win": {k: {"trades": 0, "buys": 0, "unknown": 0, "buy": 0, "sell": 0} for k in WINDOWS}, "bars": [[0, 0] for _ in range(BARS)], "whales": 0, "visits": 0,
               "last": None, "markets": {}, "wait": None} for _ in zones]
     for m, f in flows.items():
         scale = ref.last_price / f.last_price
@@ -112,6 +115,7 @@ def build(collectors: dict, symbol: str, zones: list[tuple[float, float]], now: 
         rest = waiting(books.books.get(symbol) if books else None, zones, scale)
         for t, s, w in zip(total, stats, rest):
             for k, (n, buy, sell, buys, unknown) in s["win"].items():
+                t["large"][k] = [round(old + new) for old, new in zip(t["large"][k], s["large"][k])]
                 x = t["win"][k]
                 x["trades"], x["buy"], x["sell"] = round(x["trades"] + n), round(x["buy"] + buy), round(x["sell"] + sell)
                 x["buys"], x["unknown"] = x["buys"] + buys, x["unknown"] + unknown
@@ -131,7 +135,8 @@ def build(collectors: dict, symbol: str, zones: list[tuple[float, float]], now: 
             buys = min(x["trades"], round(x.pop("buys")))
             x["buys"], x["sells"] = (buys, x["trades"] - buys) if known else (None, None)
     since = max(now - 3600, int(min(f.data_since for f in flows.values())))
-    return {"symbol": symbol, "price": ref.last_price, "minutes": max(1, min(60, round((now - since) / 60))), "now": now * 1000,
+    return {"symbol": symbol, "price": ref.last_price, "quotes": {m: f.last_price for m, f in flows.items()},
+            "ticks": {m: f.recent_trades[-1][0] if f.recent_trades else None for m, f in flows.items()}, "minutes": max(1, min(60, round((now - since) / 60))), "now": now * 1000,
             "zones": [{"lo": a, "hi": b, "inside": a <= ref.last_price <= b, **t} for (a, b), t in zip(zones, total)]}
 
 
