@@ -137,3 +137,15 @@ def test_longs_and_shorts_are_estimated_only_from_real_readings():
     assert zone_positions(f, [], [(99, 101)], NOW) is None
     a = build({"futures": Col(f)}, "BTCUSDT", [(99, 101)], NOW)
     assert add_positions(a, {"futures": Col(f)}, None, NOW)["positions"] == "none" and "pos" not in a["zones"][0]
+
+
+def test_zone_pressure_uses_only_rising_intervals_and_in_window_trades():
+    f = flow("futures", [(75, 100, 100, True), (42, 100, 200, True), (40, 100, 80, False),
+                         (38, 100, 70, False), (35, 110, 200, True), (5, 100, 300, True)])
+    oi = [(NOW - 90, 50), (NOW - 20, 55), (NOW - 2, 48)]
+    a, b = zone_positions(f, oi, [(99, 101), (109, 111)], NOW)
+    assert (a["1m"]["long_pressure"], a["1m"]["short_pressure"]) == (1, 2)
+    assert a["5m"]["long_pressure"] == 2
+    assert b["1m"]["long_pressure"] == 1
+    assert zone_positions(f, oi, [(99, 101)], NOW + 200) is None
+    assert zone_positions(f, oi[:2], [(99, 101)], NOW + 50)[0]["1m"]["long_pressure"] is None

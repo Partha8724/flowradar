@@ -144,14 +144,19 @@ def zone_positions(flow: Any, oi: Any, zones: list[tuple[float, float]], now: in
     Between two real open-interest readings, the change is new longs (rose while buyers pushed), new shorts (rose while
     sellers pushed) or positions closing (fell). A zone gets the share of that change equal to the share of the trades in
     that stretch that happened inside it. None when there are no readings (never guessed)."""
-    pts = [p for p in list(oi or []) if p[0] > now - 3600 - 180]
-    if len(pts) < 2 or flow.last_price <= 0:
+    pts = [p for p in list(oi or []) if now - 3600 - 180 < p[0] <= now]
+    if len(pts) < 2 or now - pts[-1][0] > 180 or flow.last_price <= 0:
         return None
-    secs = [(b.sec, b.low * scale, b.high * scale, b.trades, b.buy_q - b.sell_q) for b in list(flow.windows["1h"].buckets) if b.trades > 0 and b.high > 0]
+    secs = [(b.sec, b.low * scale, b.high * scale, b.trades, b.buy_q - b.sell_q, b.buys) for b in list(flow.windows["1h"].buckets) if b.trades > 0 and b.high > 0]
     times = [s[0] for s in secs]
     out = [{k: dict.fromkeys(_POS_KEY.values(), 0.0) for k in WINDOWS} for _ in zones]
+    # Taker sides while open interest grows are pressure proxies only.
+    covered = set()
     for (t0, c0), (t1, c1) in zip(pts, pts[1:]):
-        if c1 == c0 or t1 - t0 > 180 or t1 <= now - 3600:
+        if not 0 < t1 - t0 <= 180 or t1 <= now - 3600:
+            continue
+        covered.update(k for k, w in WINDOWS.items() if now - t1 < w)
+        if c1 == c0:
             continue
         part = secs[bisect_right(times, t0):bisect_right(times, t1)]
         trades = sum(s[3] for s in part)
@@ -160,13 +165,34 @@ def zone_positions(flow: Any, oi: Any, zones: list[tuple[float, float]], now: in
         key = _POS_KEY[classify(c1 - c0, sum(s[4] for s in part))]
         usd = abs(c1 - c0) * flow.last_price
         for (zlo, zhi), o in zip(zones, out):
-            share = sum(s[3] * _share(zlo, zhi, s[1], s[2]) for s in part) / trades
+            weighted = [(s, _share(zlo, zhi, s[1], s[2])) for s in part]
+            share = sum(s[3] * frac for s, frac in weighted) / trades
             if share <= 0:
                 continue
             for k, w in WINDOWS.items():
                 if now - t1 < w:
                     o[k][key] += usd * share
-    return [{k: {n: round(v) for n, v in x.items()} for k, x in o.items()} for o in out]
+            if c1 > c0:
+                for s, frac in weighted:
+                    if frac <= 0:
+                        continue
+                    for k, w in WINDOWS.items():
+                        if now - s[0] >= w:
+                            continue
+                        x = o[k]
+                        if not 0 <= s[5] <= s[3]:
+                            x["missing"] = True
+                        else:
+                            x["long_pressure"] = x.get("long_pressure", 0) + s[5] * frac
+                            x["short_pressure"] = x.get("short_pressure", 0) + (s[3] - s[5]) * frac
+    for o in out:
+        for k, x in o.items():
+            unknown = x.pop("missing", False) or k not in covered
+            for name in ("long_pressure", "short_pressure"):
+                x[name] = None if unknown else round(x.get(name, 0))
+            for name in _POS_KEY.values():
+                x[name] = round(x[name])
+    return out
 
 
 def add_positions(answer: dict, collectors: dict, oi: Any, now: int | None = None) -> dict:
@@ -178,7 +204,7 @@ def add_positions(answer: dict, collectors: dict, oi: Any, now: int | None = Non
     if f is not None and f.last_price > 0:
         scale = answer["price"] / f.last_price
         stats = zone_positions(f, oi, [(z["lo"], z["hi"]) for z in answer["zones"]], now, scale if 0.97 < scale < 1.03 else 1.0)
-    return {**answer, "positions": "ok" if stats else "none",
+    return {**answer, "positions": "ok" if stats else "none", "oi_time": int(oi[-1][0]) * 1000 if stats else None,
             "zones": [{**z, "pos": p} for z, p in zip(answer["zones"], stats or [None] * len(answer["zones"]))]}
 
 
