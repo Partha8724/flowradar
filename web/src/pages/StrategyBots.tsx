@@ -5,7 +5,7 @@ import { price } from "../format";
 import "./strategyBots.css";
 
 type Bar = [number, number, number, number, number, number];
-type Mark = { time:number; kind:"BUY"|"SELL"; reason:string; price:number };
+type Mark = { time:number; kind:"BUY"|"SELL"; checks?:[string,boolean][]; stop?:number; target?:number; reason:string; price:number };
 type ChartData = { id:string; candles:Bar[]; events:Mark[] };
 type State = { in_trade:boolean; entry_price?:number; take_profit?:number; stop_loss?:number; stop_level?:number; channel_exit?:number };
 type Stats = { from:number; to:number; win_rate:number|null; trades:number; dollar_became:number; max_drawdown:number; full_drawdown:number; profit_factor:number|null; split:null|{recent:{change:number|null; trades:number; win_rate:number|null}} };
@@ -21,7 +21,12 @@ const stop = (s?:State) => s?.stop_level ?? s?.stop_loss ?? s?.channel_exit;
 
 function Chart({data, model}:{data:ChartData;model:Model}) {
   const ref = useRef<HTMLDivElement>(null);
-  const entry=model.state?.entry_price, target=model.state?.take_profit, sl=stop(model.state);
+  const [at,pick]=useState(0);
+  const buys=data.events.filter(e=>e.kind==="BUY").reverse();
+  const replay=buys.find(e=>e.time===at);
+  const entry=replay?replay.price:model.state?.entry_price, target=replay?replay.target:model.state?.take_profit, sl=replay?replay.stop:stop(model.state);
+  const trail=/Lock/.test(model.name);
+  const end=replay?data.events.find(e=>e.kind==="SELL"&&e.time>replay.time):null;
   useEffect(()=>{
     if (!ref.current) return;
     const chart=createChart(ref.current,{autoSize:true,layout:{background:{color:"#101010"},textColor:"#c7c7c7"},
@@ -34,11 +39,25 @@ function Chart({data, model}:{data:ChartData;model:Model}) {
     const level=(n:number|undefined,title:string,color:string)=>{
       if(n) bars.createPriceLine({price:n,title,color,lineWidth:1,lineStyle:2,axisLabelVisible:true});
     };
-    level(entry,"Entry","#ffb62e");level(target,"Target","#39d98b");level(sl,"Stop","#ff7278");
-    chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.candles.length-110),to:data.candles.length+4});
+    level(entry,"Entry","#ffb62e");level(target,trail?"Trail trigger":"Target","#39d98b");level(sl,"Stop","#ff7278");
+    const i=replay?data.candles.findIndex(c=>c[0]===replay.time):-1;
+    chart.timeScale().setVisibleLogicalRange(i<0?{from:Math.max(0,data.candles.length-110),to:data.candles.length+4}:{from:i-30,to:i+45});
     return ()=>chart.remove();
-  },[data,entry,target,sl]);
-  return <div ref={ref} style={{height:"clamp(260px,40vh,460px)"}} />;
+  },[data,entry,target,sl,replay,trail]);
+  return <>
+    <label className="sbReplay">Chart view
+      <select value={replay?.time??0} onChange={e=>pick(Number(e.target.value))}>
+        <option value={0}>Latest candles</option>
+        {buys.map(b=><option key={b.time} value={b.time}>Replay · {date(b.time+step(model))}</option>)}
+      </select>
+    </label>
+    {replay&&<div className="sbPast">
+      <b>Historical entry · {price(entry)}</b> · Initial stop {price(sl)} · {trail?"Trail trigger":"Target"} {target?price(target):"Channel exit"}
+      <p>{replay.checks?.filter(x=>x[1]).map(x=>x[0]).join(" · ")}</p>
+      {end?<span>{end.reason} at {price(end.price)} · Net position return {pc(end.price/replay.price*.9985/1.0015-1)}</span>:"No exit in this window"}
+    </div>}
+    <div ref={ref} style={{height:"clamp(260px,40vh,460px)"}} />
+  </>;
 }
 
 export default function StrategyBots({compact=false}:{compact?:boolean}) {
@@ -63,15 +82,17 @@ export default function StrategyBots({compact=false}:{compact?:boolean}) {
           return q;
         });
         setSeen(Date.now());fail("");
-        if(!compact&&!id&&q.models.length) select(q.models[0].id);
+        if(!id&&q.models.length&&(!compact||!q.models[0].excluded)) {showArchive(!!q.models[0].excluded);select(q.models[0].id);}
       }catch(e){if(alive)fail((e as Error).message);}
       finally{pending=false;}
     };
     const reset=()=>{alive=false;setD(null);setReload(x=>x+1);};
+    const storage=(e:StorageEvent)=>{if(!e.key||e.key==="fr.user"||e.key==="fr.license")reset();};
+    window.addEventListener("storage",storage);
     const timer=window.setInterval(load,15000);
     window.addEventListener("fr-user",reset);window.addEventListener("fr-license",reset);
     void load();
-    return ()=>{alive=false;clearInterval(timer);window.removeEventListener("fr-user",reset);window.removeEventListener("fr-license",reset);};
+    return ()=>{alive=false;clearInterval(timer);window.removeEventListener("storage",storage);window.removeEventListener("fr-user",reset);window.removeEventListener("fr-license",reset);};
   },[id,compact,reload]);
 
   const toggle=async(key:string,enabled:boolean)=>{
@@ -91,7 +112,7 @@ export default function StrategyBots({compact=false}:{compact?:boolean}) {
   const actions=(x:Model)=>["BUY","SELL"].includes(status(x)) && !!d?.prices[x.symbol];
   const paper=m&&d?.papers[m.id], px=m&&d?.prices[m.symbol];
   const visible=archive?list.filter(x=>!!x.excluded):passed;
-  function choose(other:boolean){showArchive(other);select((other?list.find(x=>x.excluded):passed[0])?.id??"");}
+  function choose(other:boolean){showArchive(other);select((other?list.find(x=>x.excluded):passed[0])?.id??"none");}
   const tiles=<div className="sbTiles">{visible.map(x=>
     <button type="button" key={x.id} aria-pressed={id===x.id} onClick={()=>{select(x.id);}}>
       <span><strong>{x.symbol.replace("USDT","")} · {x.tf}</strong> <b className={tone(status(x))}>{status(x)}</b></span>
@@ -120,14 +141,14 @@ export default function StrategyBots({compact=false}:{compact?:boolean}) {
       <div className="sbPlot">
         <div className="row between"><b>{m.symbol} · {m.tf} · {m.source}</b><strong className={tone(status(m))}>{status(m)}</strong></div>
         <p>{m.name} · {m.rule}</p>
-        {d.chart?.id===m.id?<Chart model={m} data={d.chart}/>:<p>Loading chart…</p>}
+        {d.chart?.id===m.id?<Chart key={m.id} model={m} data={d.chart}/>:<p>Loading chart…</p>}
         <small>Simulated signals on exchange candles · {m.excluded||!d.allowed?"Delayed by one bar":"Last close "+date(m.closed)} · UTC</small>
         {d.chart?.id===m.id&&<details><summary>Chart events · {d.chart.events.length}</summary>
           {d.chart.events.slice().reverse().map(e=><p key={e.time}>{date(e.time+step(m))} · <b className={tone(e.kind)}>{e.kind}</b> {price(e.price)} · {e.reason}</p>)}</details>}
       </div>
       <div className="sbTicket">
-        <h3>Signal details</h3>
-        {m.excluded?<p>Excluded · {m.excluded}. Historical review only.</p>:!m.state?<p>Current signals require access.</p>:<>
+        <h3>Latest signal details</h3>
+        {m.excluded?<p>Excluded · {m.excluded}. Historical review only.</p>:!m.state?<p>Current signals require access.</p>:status(m)==="STALE"?<p>Data is stale. New entries are paused until a fresh closed candle arrives.</p>:<>
           <p>{m.state.in_trade?"Model long · entry checks":"No open model position · latest checks"}</p>
           <div className="sbLine"><span>Spot now</span><b>{offline?"—":price(px)}</b></div>
           <div className="sbLine"><span>Entry</span><b>{price(m.state.entry_price)}</b></div>
@@ -138,7 +159,7 @@ export default function StrategyBots({compact=false}:{compact?:boolean}) {
           {m.explain&&<><b>Checks · {date(m.explain.time+step(m))}</b>
             {m.explain.checks.map(([label,ok])=><div className="sbLine" key={label}><span>{label}</span><b className={ok?"up":"muted"}>{ok?"Pass":"Wait"}</b></div>)}</>}
           {m.last&&<p className="small">Last {m.last.kind} · {date(m.last.time+step(m))} · {price(m.last.price)} · {m.last.reason}</p>}
-          {actions(m)&&<p><a href={"#/coin/spot/"+m.symbol}>Open manual {status(m)} ticket ↗</a><br/><small>Use your own connected live account where enabled. Select the side and amount, review and enter your PIN. Exits also require confirmation.</small></p>}
+          {actions(m)&&<p><a href={"#/coin/spot/"+m.symbol}>Review {status(m)} on the spot page ↗</a><br/><small>Use your own connected live account where enabled. Select the side and amount, review and enter your PIN. Exits also require confirmation.</small></p>}
         </>}
       </div>
       <div className="sbStats">

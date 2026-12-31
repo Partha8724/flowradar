@@ -73,7 +73,7 @@ def variants(rows, keys):
                         del positions[key]
                 elif conditions[key] and not prev.get(key) and 0 < atr < c / 2 and c > slow:
                     positions[key] = (ts, c, eq, c-2*atr, c+3*atr)
-                    r.events.append(dict(time=ts, kind="BUY", reason=EXTRA[key][0], price=c, checks=checks))
+                    r.events.append(dict(time=ts, kind="BUY", reason=EXTRA[key][0], price=c, checks=checks, stop=c-2*atr, target=c+3*atr))
                     eq *= (1-COST)/(1+COST)
                 r.equity.append((ts, eq))
                 r.hold.append((ts, c / rows[50][4] * (1-COST)/(1+COST)))
@@ -109,6 +109,18 @@ def evaluate(symbol, tf, rows):
     for k, r in variants(rows, [k for k, v in EXTRA.items() if v[1] == tf]).items():
         models[k] = (EXTRA[k][0], EXTRA[k][2] + " Close above EMA 50 required. Exit on a close below it, −2 ATR or +3 ATR.", r)
     for k, (name, rule, r) in models.items():
+        if k not in EXTRA:
+            params = defaults()[k]["params"]
+            for event in r.events[-100:]:
+                if event["kind"] != "BUY":
+                    continue
+                index = int((event["time"]-rows[0][0])/TF_MS[tf])
+                if "SL" in params:
+                    event["stop"] = event["price"] * (1-params["SL"])
+                    event["target"] = event["price"] * (1+params["TP"])
+                else:
+                    event["stop"] = min(x[3] for x in rows[index+1-params["EXIT"]:index+1])
+                event["checks"] = explain(rows,k,None,{"entry_time":event["time"]})["checks"]
         m = sized(r)
         m["full_drawdown"] = stats(r)["max_drawdown"]
         last = r.events[-1] if r.events else None
@@ -167,7 +179,7 @@ def sized(r):
 def explain(rows, key, last, state):
     """Show checks at the actual entry candle, or current checks when flat."""
     start = state.get("entry_time")
-    if start:
+    if start is not None:
         rows = rows[:1 + int((start-rows[0][0]) / (rows[1][0]-rows[0][0]))]
     c = rows[-1][4]
     checks = []

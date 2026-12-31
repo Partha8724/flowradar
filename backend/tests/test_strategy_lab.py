@@ -69,3 +69,41 @@ def test_forward_only_restart_isolation_pause_and_expiry(tmp_path):
     assert not p.items("a")[k]["enabled"]
     p.forget("a")
     assert p.items("a") == {}
+
+
+def test_stop_with_no_quote_and_requalification(tmp_path):
+    p = PaperBook(tmp_path/"p.db")
+    key = "ETHUSDT:b9"
+    step = TF_MS["4h"]
+    x = dict(name="test", tf="4h",closed=2*step, last=dict(time=step,kind="BUY"),
+             state=dict(entry_time=step),excluded="")
+    p.toggle("a",key,True,0,step)
+    p.tick({key:x},{"ETHUSDT":100},2*step)
+    p.tick({key:dict(x,excluded="Risk filter")},{},2*step+1)
+    assert not p.items("a")[key]["enabled"]
+    p.tick({key:x},{"ETHUSDT":90},2*step+2)
+    a = p.items("a")[key]
+    assert not a["enabled"] and not a["units"] and a["cash"] < 990
+    assert a["fills"][0]["side"] == "SELL"
+
+
+def test_lab_delays_preview_and_never_arms_without_opt_in(tmp_path):
+    import asyncio
+    from flowradar.strategy_lab import Lab
+    lab = Lab(SimpleNamespace(dir=tmp_path), {})
+    k = "BTCUSDT:b9"
+    rows = candles(900)
+    m = evaluate("BTCUSDT", "4h", rows)[k]
+    lab.board[k] = dict(m, excluded="")
+    lab.charts["BTCUSDT","4h"] = rows[-500:]
+    preview = asyncio.run(lab.view("",False,k))
+    assert preview["chart"]["candles"][-1] == rows[-2]
+    assert "state" not in preview["models"][0]
+    paid = asyncio.run(lab.view("alice",True,k))
+    assert paid["chart"]["candles"][-1] == rows[-1]
+    assert paid["models"][0]["signal"] == "STALE"
+    assert not paid["papers"]
+    for event in paid["chart"]["events"]:
+        if event["kind"] == "BUY":
+            assert event["stop"] < event["price"] < event["target"]
+            assert all(ok for _,ok in event["checks"])

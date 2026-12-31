@@ -18,3 +18,6 @@
 .sb summary {cursor:pointer;color:var(--accent);font-weight:650}
 .sbTicket {max-height:650px;overflow:auto}
 @media(max-width:900px){.sbDesk {grid-template-columns:minmax(0,1fr)}.sbStats>div {grid-template-columns:repeat(2,1fr)}.sbTicket {max-height:none}.sbTiles {max-height:284px}.sb.card {margin:14px 0}}
+.sbReplay {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--text-2);margin:8px 0}
+.sbReplay select {max-width:100%;min-width:0}
+.sbPast {border-left:2px solid var(--accent);background:#211a0e;padding:12px;font-size:13px;line-height:1.5}
