@@ -29,7 +29,7 @@ No. Plans never renew by themselves, so nothing is ever charged automatically. W
 
 ### Is there a free trial?
 
-When available, the trial is free. Sign in if prompted. One free trial per person, with every paid feature and no payment needed. It ends by itself after the trial period shown above: nothing is charged and nothing renews.
+Try all Pro features free for 7 days. Sign in if prompted. One free trial per person, with every paid feature and no payment needed. It ends by itself after the trial period shown above: nothing is charged and nothing renews.
 
 ### What is free without paying?
 

@@ -27,7 +27,7 @@ Where available, choose UPI at checkout, pay the displayed rupee amount and subm
 
 ### 3. Free trial
 
-One free trial of 1 month per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.
+One free trial of 7 days per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.
 
 ### 4. License key
 

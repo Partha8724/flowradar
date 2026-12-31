@@ -47,9 +47,7 @@ FEATURES: dict[str, dict] = {
 PLAN_ORDER = ["lite", "pro"]
 ALL_FEATURES = list(FEATURES)
 
-TRIAL_MONTH_DAYS = 30.0  # "1 month free"
-OLD_TRIAL_DAYS = 3.0  # the trial length before the one-month trial
-TRIAL_MONTH_FLAG = "trial_month_v1"
+TRIAL_DAYS = 7.0
 # Trials per network. Without accounts the network is the only guard (2 in 30 days). With accounts each confirmed
 # email gets one trial, so the network limit only stops bursts: mobile networks in India put many people on one address.
 TRIALS_PER_NETWORK, NETWORK_WINDOW = 2, 30 * 86400
@@ -72,15 +70,12 @@ def features_for(plan: str) -> list[str]:
 
 
 DEFAULT_PLANS: dict[str, dict] = {
-    "lite": {"name": "Lite", "price": 5.99, "days": 30, "features": features_for("lite"),
+    "lite": {"name": "Lite", "price": 0.99, "days": 30, "features": features_for("lite"),
              "about": "All coins live: scanner, heatmaps, liquidation map, 4 charts on one screen, whales, big orders, Today, 5 alerts"},
-    "pro": {"name": "Pro", "price": 9.99, "days": 30, "features": features_for("pro"),
+    "pro": {"name": "Pro", "price": 1.99, "days": 30, "features": features_for("pro"),
             "about": "Everything in Lite + live gold, silver & EUR/USD, big-trader longs/shorts, Master Trader & bot signals"},
 }
 
-# USDT prices, 30 days each (set Dec 2026). The owner page and PLANS in the environment can still change them.
-DEFAULT_PLANS["lite"]["price"] = 0.99
-DEFAULT_PLANS["pro"]["price"] = 1.99
 
 
 def _b64(b: bytes) -> str:
@@ -180,11 +175,10 @@ class Payments:
                 if v.get("days"):
                     self.plans[k]["days"] = int(v["days"])
         self.trial_days = float(self.s.get("trial_days", cfg.trial_days))
-        if self.trial_days == OLD_TRIAL_DAYS and not self.s.get(TRIAL_MONTH_FLAG):
-            # once: the old 3-day default (copied from .env.example or saved on the owner page) becomes the
-            # one-month trial. The flag keeps any length the owner chooses later on the owner page.
-            self.trial_days = self.s["trial_days"] = TRIAL_MONTH_DAYS
-            self.s[TRIAL_MONTH_FLAG] = True
+        # Apply the new limit to saved settings and old .env files. Issued licenses retain their expiry.
+        if self.trial_days > TRIAL_DAYS or (self.trial_days == 3 and not self.s.get("trial_month_v1")):
+            self.trial_days = self.s["trial_days"] = TRIAL_DAYS
+            self.s["trial_month_v1"] = True
             self._save()
         self.free_coins = set(self.s.get("free_coins") or cfg.free_coins)
 
@@ -257,9 +251,10 @@ class Payments:
                 new.setdefault("plans", {})[k] = {"price": round(price, 2), "days": days}
         if "trial_days" in d:
             t = float(d["trial_days"])
-            if not 0 <= t <= 30:
-                raise ValueError("Trial days must be 0 - 30.")
+            if not 0 <= t <= TRIAL_DAYS:
+                raise ValueError("Trial days must be 0 - 7.")
             new["trial_days"] = t
+            new["trial_month_v1"] = True
         if "free_coins" in d and isinstance(d["free_coins"], list):
             new["free_coins"] = [c.upper() if c.upper().endswith("USDT") else c.upper() + "USDT" for c in d["free_coins"] if c][:10]
         if "enabled" in d:
@@ -344,9 +339,8 @@ class Payments:
             try:
                 custom = json.loads(raw)
                 for k, v in custom.items():
-                    base = plans.get(k, {"name": k.title(), "price": 9.99, "days": 30, "features": ["data"], "about": ""})
-                    base.update(v)
-                    plans[k] = base
+                    if k in PLAN_ORDER:
+                        plans[k].update(v)
             except ValueError as e:
                 log.error("PLANS is not valid JSON (%s) - using the default plans", e)
         return plans

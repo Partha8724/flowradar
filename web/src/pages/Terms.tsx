@@ -106,7 +106,7 @@ function PlansTerms({ b }: { b: Billing | null }) {
       <h4>Paying with UPI</h4>
       <p>Where available, choose UPI at checkout, pay the displayed rupee amount and submit the 12-digit UTR from your receipt. Access starts after the operator verifies the payment. If approval is pending, contact support before paying again.</p>
       <h4>3. Free trial</h4>
-      <p>One free trial of {trialLength(b?.trial_days ?? 30)} per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.</p>
+      <p>One free trial of {trialLength(b?.trial_days ?? 7)} per person (one per account and email when accounts are on), with every paid feature and no payment needed. It ends by itself; nothing is charged and nothing renews. Creating many trials is not allowed and may be blocked.</p>
       <h4>4. License key</h4>
       <ul>
         <li>After a trial or payment your browser stores a license key. Save it from the Pricing page: it is how you restore your plan on another device or after clearing the browser.</li>
