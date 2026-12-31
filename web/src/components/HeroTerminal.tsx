@@ -104,7 +104,7 @@ export default function HeroTerminal({ rows, market, win, locked = 0 }: { rows: 
               ))}
             </ol>
             {locked > 0 && flow.length > 0 && flow.length < 7 && (
-              <p className="termmore">{locked} more coins are in the table below.</p>
+              <p className="termmore"><a href="#/pricing">Unlock {locked} more coins with Lite or Pro</a></p>
             )}
           </aside>
         </div>

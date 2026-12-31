@@ -269,7 +269,7 @@ function Checkout({ plan, networks, onClose }: { plan: Plan; networks: Network[]
         ) : !inv ? (
           <>
             <h2>Get {plan.name} for ${plan.price.toFixed(2)}</h2>
-            <p className="muted small">{plan.days} days, pay with USDT straight to the owner's wallet. No account, no card.</p>
+            <p className="muted small">{plan.days} days, pay with USDT straight to the owner's wallet. No card required.</p>
             <div className="tfield"><span>Pay with</span>
               <div className="seg full">
                 {networks.map((n) => <button key={n.key} className={net === n.key ? "on" : ""} onClick={() => setNet(n.key)}>{n.name}</button>)}
@@ -335,7 +335,7 @@ export function PricingPage() {
     <div className="page pricing">
       <div className="pagehead center">
         <div>
-          <h1 className="display">Every trade, live.<span className="dim"> One simple price.</span></h1>
+          <h1 className="display">Choose your plan.<span className="dim"> No automatic renewal.</span></h1>
           <p className="lede">{b.accounts
             ? `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, nothing renews by itself. Your free account keeps your plan on every device.`
             : `Pay in USDT${b.upi?.enabled ? " or by UPI" : ""}. No card, no account, nothing renews by itself.`}</p>
@@ -386,11 +386,15 @@ export function PricingPage() {
       <div className="faq planfaq">
         <details>
           <summary>What happens when the trial ends?</summary>
-          <p>Nothing is charged and nothing renews: we never ask for a card. The page goes back to the free view (live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, Today and the Bot Arena). Buy Lite or Pro any time to unlock everything again.</p>
+          <p>Nothing is charged and nothing renews: we never ask for a card. The page goes back to the free view (live {b.free_coins.map((c) => c.replace(/USDT$/, "")).join(" and ") || "BTC and ETH"}, Today and the Bot Arena). Choose Lite or Pro to restore the features included in that plan.</p>
+        </details>
+        <details>
+          <summary>Are bot signals the same as the Signals page?</summary>
+          <p>No. Pro includes live updates from paper-trading bots. The separate <a href="#/signals">Signals page</a> reports strategy results and shows when new signals are paused.</p>
         </details>
         <details>
           <summary>How do I get a refund?</summary>
-          <p>Payments are generally not refundable because access starts straight away. We refund if you paid twice, paid more than the amount shown, or the service was down for most of your paid days. Email within 7 days of paying. See <a href="#/refunds">Refunds</a>.</p>
+          <p>Payments are generally not refundable because access starts straight away. We refund if you paid twice, paid more than the amount shown, or the service was down for most of your paid days. For duplicate payments or overpayments, email us within 7 days of payment. For downtime, email us within 7 days after your paid period ends. See <a href="#/refunds">Refunds</a>.</p>
         </details>
         <details>
           <summary>Can I use my key on my phone?</summary>

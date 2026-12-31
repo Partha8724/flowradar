@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { flowSummary, snapshotAge } from "../scannerSummary";
 import MoneyFlow from "../components/MoneyFlow";
 import { live, useLive } from "../store";
 import { collectingText, pct, price, qty, usd, plural } from "../format";
@@ -32,6 +33,18 @@ function save(k: string, v: unknown) {
   } catch {
     /* storage may be unavailable */
   }
+}
+
+function SnapshotTime({ ts }: { ts: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const age = snapshotAge(ts, now);
+  return age.warning
+    ? <span className="warnline"><strong>{age.label}</strong> <button className="small" onClick={() => live.reconnect()}>Reconnect</button></span>
+    : <span title={new Date(ts).toLocaleString()}>{age.label}</span>;
 }
 
 export default function Scanner() {
@@ -107,6 +120,8 @@ export default function Scanner() {
     return { buy, sell, heavy, whales };
   }, [rows]);
 
+  const placeholder = loaded ? "—" : <span className="skel" aria-hidden style={{ display: "inline-block", width: "60%", height: "0.8em" }} />;
+
   const head = (k: SortKey, label: string, cls = "") => (
     <th className={`${cls} sortable ${sort === k ? "sorted" : ""}`} onClick={() => (sort === k ? setDesc(!desc) : (setSort(k), setDesc(true)))}>
       {label}
@@ -119,40 +134,43 @@ export default function Scanner() {
       <section className="hero hero3d">
         <div className="herotext">
           <h1 className="display">See where the money moves.</h1>
-          <p className="lede">Every trade and order book on Binance, live, on one screen.</p>
+          <p className="lede">Track Binance order flow, large trades and order book depth. BTC and ETH are free.</p>
           <div className="herocta">
             <button className="btn-white" onClick={() => document.getElementById("scanner-table")?.scrollIntoView({ behavior: "smooth" })}>Open the live scanner</button>
             <a className="btn-ghost" href="#/bot/arena">See the AI bots</a>
           </div>
         </div>
-        <HeroTerminal rows={rows} market={effMarket} win={win} locked={locked} />
+        <HeroTerminal rows={rows} market={effMarket} win={win} locked={loaded ? locked : 0} />
       </section>
       <div className="depth mfdash"><MoneyFlow compact /></div>
       <div className="sectiontitle depth" id="scanner-table">
-        <h2>Every coin, live</h2>
-        <p>Money bought and sold in the window you pick, refreshed every second.</p>
+        <h2>{effMarket === "futures" ? "Futures" : "Spot"} order flow · {win}</h2>
+        {loaded ? <p>{plural(rows.length, "coin")} in totals
+          {locked > 0 && <> · <a href="#/pricing">Unlock {locked} more</a></>}
+          {" · "}<SnapshotTime ts={scanner.ts} />
+        </p> : <p role="status">Loading market data…</p>}
         {winCollecting && <p className="small warnline">The {win} window is still filling after a server restart: {collectingText(winCollecting).toLowerCase()}.</p>}
       </div>
       <div className="stats depth">
         <div className="card stat">
           <div className="label">Bought ({win})</div>
-          <div className="value up">{rows.length ? usd(totals.buy) : "—"}</div>
+          <div className="value up">{rows.length ? usd(totals.buy) : placeholder}</div>
           <div className="foot2">market buy orders</div>
         </div>
         <div className="card stat">
           <div className="label">Sold ({win})</div>
-          <div className="value down">{rows.length ? usd(totals.sell) : "—"}</div>
+          <div className="value down">{rows.length ? usd(totals.sell) : placeholder}</div>
           <div className="foot2">market sell orders</div>
         </div>
         <div className="card stat">
           <div className="label">Net flow ({win})</div>
-          <div className={`value ${totals.buy >= totals.sell ? "up" : "down"}`}>{rows.length ? usd(totals.buy - totals.sell, true) : "—"}</div>
-          <div className="foot2">{rows.length ? `${((totals.buy / Math.max(1, totals.buy + totals.sell)) * 100).toFixed(0)}% of volume was buying` : "waiting for data"}</div>
+          <div className={`value ${totals.buy >= totals.sell ? "up" : "down"}`}>{rows.length ? usd(totals.buy - totals.sell, true) : placeholder}</div>
+          <div className="foot2">{rows.length ? flowSummary(totals.buy, totals.sell) : "Waiting for trades"}</div>
         </div>
         <div className="card stat">
           <div className="label">Heavy movers</div>
-          <div className="value">{rows.length ? totals.heavy : "—"}</div>
-          <div className="foot2">{plural(totals.whales, "whale trade")}, {plural(rows.length, "coin")}</div>
+          <div className="value">{rows.length ? totals.heavy : placeholder}</div>
+          <div className="foot2">{rows.length ? plural(totals.whales, "whale trade") : loaded ? "No coins available" : "Loading…"}</div>
         </div>
       </div>
       <div className="toolbar">
