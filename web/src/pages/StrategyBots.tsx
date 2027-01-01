@@ -124,7 +124,7 @@ export default function StrategyBots({compact=false}:{compact?:boolean}) {
   return <section className={compact?"sb card":"sb page"}>
     <div className="row between"><div><div className="marketKicker">SPOT / BTC + ETH / RESEARCH</div>
       {compact?<h2>Strategy signals</h2>:<h1>Strategy bots</h1>}</div>
-      {compact?<a className="btn-white" href="#/signals/bots">Open strategy bots →</a>:<a href="#/signals">All signals</a>}
+      {compact?<a className="btn-white" href="#/signals/bots">Open strategy bots →</a>:<><a href="#/bot/volume">Spot volume bot ↗</a> · <a href="#/signals">All signals</a></>}
     </div>
     <p className="muted">Separate from the original signal feed. Closed candles only. Buy opens a simulated long. Sell exits it. Hold is not a new entry.</p>
     {error&&<p role="alert" className="down">{error} · <button onClick={()=>setReload(x=>x+1)}>Retry</button></p>}

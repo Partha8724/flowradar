@@ -1,3 +1,4 @@
+import VolumeBot from "./VolumeBot";
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
 import CoinIcon from "../components/CoinIcon";
@@ -454,7 +455,7 @@ function SettingsCard({ st, busy, onSave, onReset }: { st: BotStatus; busy: bool
 }
 
 export default function BotPage() {
-  const [tab, setTab] = useHashTab(["master", "arena", "mine"] as const, () => (getAccount("demo") ? "mine" : "master"));
+  const [tab, setTab] = useHashTab(["master", "arena", "mine", "volume"] as const, () => (getAccount("demo") ? "mine" : "master"));
   const [following, setFollowing] = useState<string | undefined>();
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -478,16 +479,17 @@ export default function BotPage() {
   return (
     <>
       <div className="page bottabs">
-        <div className="seg">
+        <div className="seg" style={{flexWrap:"wrap",maxWidth:"100%"}}>
           <button className={tab === "master" ? "on" : ""} onClick={() => setTab("master")}>Master Trader</button>
           <button className={tab === "arena" ? "on" : ""} onClick={() => setTab("arena")}>Bot Arena</button>
           <button className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>My bot</button>
+          <button className={tab === "volume" ? "on" : ""} onClick={() => setTab("volume")}>Volume bot</button>
           <button onClick={() => (location.hash = "#/strategies")}>Strategies</button>
         </div>
         <p><a href="#/signals/bots">Strategy bots · View signals and manage paper trades →</a></p>
         {note && <div className="softbanner" style={{ margin: "12px 0 0" }}>{note}</div>}
       </div>
-      {tab === "master" ? <div className="page" style={{ paddingTop: 8 }}><MasterTraderPanel following={following} onFollow={follow} /></div>
+      {tab === "volume" ? <VolumeBot /> : tab === "master" ? <div className="page" style={{ paddingTop: 8 }}><MasterTraderPanel following={following} onFollow={follow} /></div>
         : tab === "arena" ? <div className="page" style={{ paddingTop: 8 }}><BotArena following={following} onFollow={follow} /></div> : <MyBot />}
     </>
   );

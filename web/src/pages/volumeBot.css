@@ -1,0 +1,22 @@
+.vbot{min-width:0;max-width:1300px;margin:auto;font-variant-numeric:tabular-nums}
+.vbot .vb-top,.vbot .vb-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.vbot .vb-top>*{min-width:0}
+.vbot .vb-actions{justify-content:flex-start;gap:7px}
+.vbot h1,.vbot h2{letter-spacing:-.035em;margin:12px 0 5px}
+.vbot p{line-height:1.55;color:#afbfca;font-size:14px;margin:8px 0 14px;max-width:85ch}
+.vbot .vb-panel{background:linear-gradient(115deg,#122525,#0e1419 65%);padding:clamp(14px,2.4vw,30px);border-radius:18px;border:1px solid #293a3b;margin:20px 0;color:#f4f9fc}
+.vbot .vb-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0;gap:14px;color:#a5bfbc;font-size:13px}
+.vbot .vb-metrics strong{display:block;font-size:clamp(17px,2vw,25px);color:#fff;margin-top:6px;overflow-wrap:anywhere}
+.vbot button,.vbot input{background:#141e23;border:1px solid #2d4144;color:#e6f3f1;padding:10px 13px;border-radius:10px;font:inherit;font-size:14px;max-width:100%}
+.vbot button,.vbot summary{cursor:pointer}
+.vbot button[aria-pressed=true],.vbot .vb-start{background:#72ebbc;color:#092119;font-weight:700}
+.vbot button:disabled{opacity:.58;cursor:default}
+.vbot .vb-scroll{max-width:100%;overflow:auto;max-height:65vh;margin:14px 0;border:1px solid #29353c;border-radius:13px}
+.vbot table{width:100%;white-space:nowrap;border-collapse:collapse;font-size:14px}
+.vbot td,.vbot th{text-align:right;padding:13px 12px;border-bottom:1px solid #273437}
+.vbot th{position:sticky;top:0;background:#122025;z-index:1}
+.vbot :is(td,th):first-child{text-align:left;position:sticky;left:0;background:#122025}
+.vbot th:first-child{z-index:2}
+.vbot .vb-buy,.vbot a,.vbot small{color:#6de9b6}
+.vbot .vb-sell{color:#ff8390}
+@media(max-width:700px){.vbot .vb-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.vbot .vb-start{width:100%}}
