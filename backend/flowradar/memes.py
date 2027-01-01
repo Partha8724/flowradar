@@ -71,7 +71,7 @@ class MemeFeed:
     def __init__(self, session):
         self.session = session
         self.cache = {}
-        self.pending = set()
+        self.pending = {}
         self.calls = deque()
 
     async def fetch(self, path, ttl):
@@ -81,15 +81,21 @@ class MemeFeed:
             return old[1:]
         while self.calls and self.calls[0] < now - 60:
             self.calls.popleft()
-        if len(self.calls) >= 26 or path in self.pending:
+        waiter = self.pending.get(path)
+        if waiter:
+            await waiter.wait()
+            return self.cache[path][1:] if path in self.cache and self.cache[path][0] > now - ttl else None
+        if len(self.calls) >= 26:
             return None
-        self.pending.add(path)
+        self.pending[path] = asyncio.Event()
         self.calls.append(now)
         try:
             async with self.session.get(ROOT + path, timeout=aiohttp.ClientTimeout(total=6),
                                         allow_redirects=False) as res:
                 res.raise_for_status()
                 data = (await res.json())["data"]
+                if not isinstance(data, dict if "/ohlcv/" in path else list):
+                    return None
                 if len(self.cache) >= 100:
                     self.cache.pop(next(iter(self.cache)))
                 self.cache[path] = (now, data, int(time.time()))
@@ -97,7 +103,7 @@ class MemeFeed:
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError):
             return None
         finally:
-            self.pending.discard(path)
+            self.pending.pop(path).set()
 
     async def handle(self, request):
         q = request.query

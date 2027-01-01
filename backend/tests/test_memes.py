@@ -34,7 +34,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
 
     async def test_public_provider_contract(self):
         import os
-        if os.getenv("GITHUB_HEAD_REF") != "feature/meme-spot-board" and not os.getenv("TEST_MEME_FEED"):
+        if not os.getenv("TEST_MEME_FEED"):
             self.skipTest("Optional live feed test")
         import aiohttp
         async with aiohttp.ClientSession() as session:
@@ -46,3 +46,25 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             data=json.loads((await feed.handle(SimpleNamespace(query={"pool":sample["id"]}))).text)
             self.assertTrue(data["bars"], "No candles")
             self.assertTrue(data["trades"], "No swaps")
+
+    async def test_same_pool_shares_request(self):
+        import asyncio
+        class Response:
+            calls=0
+            def get(self,*args,**kwargs):
+                self.calls+=1
+                return self
+            async def __aenter__(self):
+                await asyncio.sleep(0)
+                return self
+            async def __aexit__(self,*args):
+                pass
+            def raise_for_status(self):
+                pass
+            async def json(self):
+                return {"data":[]}
+        session=Response()
+        feed=MemeFeed(session)
+        results=await asyncio.gather(*(feed.fetch("/new_pools",60) for _ in range(10)))
+        self.assertEqual(session.calls,1)
+        self.assertTrue(all(x==results[0] and x is not None for x in results))

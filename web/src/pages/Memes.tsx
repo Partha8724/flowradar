@@ -65,16 +65,22 @@ function Candles({bars,trades,factor}:{bars:number[][];trades:Trade[];factor:num
 function Desk({p}:{p:Pool}){
   const {value:d,error}=useFeed<Detail>("/api/memes?pool="+p.id,11000);
   const [valuation,toggle]=useState(true),[minimum,limit]=useState(0),[big,expand]=useState(false);
+  useEffect(()=>{
+    if(!big)return;
+    function close(e:KeyboardEvent){if(e.key==="Escape")expand(false);}
+    window.addEventListener("keydown",close);
+    return ()=>window.removeEventListener("keydown",close);
+  },[big]);
   const cap=p.cap||p.fdv, label=p.cap?"Market cap":"FDV";
   const factor=valuation&&cap&&p.price?cap/p.price:1;
   const units=factor===1?"Price":label+" est.";
   const rows=(d?.trades||[]).filter(t=>t.usd>=minimum);
-  const buckets=new Map<number,{buy:number;sell:number}>();
+  const buckets=new Map<number,{buy:number;sell:number;buys:number;sells:number}>();
   const interval=factor!==1&&cap?Math.pow(10,Math.floor(Math.log10(cap))-1)/2:Math.pow(10,Math.floor(Math.log10(p.price||1))-2);
   for(const r of rows){
     const level=Math.round(r.price*factor/interval)*interval;
-    const group=buckets.get(level)||{buy:0,sell:0};
-    group[r.side]+=r.usd;buckets.set(level,group);
+    const group=buckets.get(level)||{buy:0,sell:0,buys:0,sells:0};
+    group[r.side]+=r.usd;group[r.side==="buy"?"buys":"sells"]++;buckets.set(level,group);
   }
   const zones=[...buckets].sort(([,a],[,b])=>b.buy+b.sell-a.buy-a.sell-b.buy).slice(0,5);
   return <section className={big?"mm-desk mm-wide":"mm-desk"}>
@@ -91,7 +97,7 @@ function Desk({p}:{p:Pool}){
     <div className="mm-line"><h3>Recent swaps</h3><select aria-label="Minimum swap" value={minimum} onChange={e=>limit(+e.target.value)}>{[0,1000,10000,100000,500000,1000000].map(n=><option key={n} value={n}>{n?cash(n)+" +":"All sizes"}</option>)}</select>
       <small>Fetched {clock(d?.tape??null)} UTC · checks every 11s</small></div>
     {rows.length?<><p>Highest volume near each {units.toLowerCase()} level · nearest {cash(interval)} · {rows.length} matching swaps</p>
-      {zones.map(([n,z])=><div className="mm-band" key={n}><b>{cash(n)}</b><span className="mm-buy">{cash(z.buy)} buy</span><i style={{background:"linear-gradient(to right,#37dc98 "+100*z.buy/(z.buy+z.sell)+"%,#ff696f 0)"}}/><span className="mm-sell">{cash(z.sell)} sell</span></div>)}
+      {zones.map(([n,z])=><div className="mm-band" key={n}><b>{cash(n)}</b><span className="mm-buy">{cash(z.buy)} · {z.buys} buys</span><i style={{background:"linear-gradient(to right,#37dc98 "+100*z.buy/(z.buy+z.sell)+"%,#ff696f 0)"}}/><span className="mm-sell">{cash(z.sell)} · {z.sells} sells</span></div>)}
       <div className="mm-scroll"><table><thead><tr><th>UTC ↗</th><th>Side</th><th>Swap USD</th><th>{units}</th><th>Wallet ↗</th></tr></thead>
       <tbody>{rows.map(r=><tr key={r.id}><td><a href={"https://solscan.io/tx/"+encodeURIComponent(r.tx)} target="_blank" rel="noreferrer">{clock(r.time)}</a></td>
         <td className={"mm-"+r.side}>{r.side.toUpperCase()}</td><td>{cash(r.usd)}</td><td>{cash(r.price*factor)}</td>
