@@ -70,7 +70,7 @@ function candlePlot(g,x,y,w,h,count=64,mode=0){
  g.setLineDash([3,4]);path([[x,y+.256*h],[x+w,y+.256*h]],'#62ffcb66');g.setLineDash([])
  if(mode===2){for(let [u,v,r] of [[.21,.42,10],[.46,.49,15],[.79,.19,11]]){dot(x+u*w,y+v*h,r*1.6,mint+'30');dot(x+u*w,y+v*h,r*.6,mint)}}
 }
-function topView(g,m,t=0,progress=0,tilt=0,part=0,artOnly=false){
+function topView(g,m,t=0,progress=0,tilt=0,part=0,artOnly=false,nativeApp=false){
 const {path,box,text,dot,grad,light}=kit(g),W=m?390:1440,H=m?1186:1248,P=m?19:92,links=[];
 function link(x,y,w,h,title,url){links.push([x,y,w,h,title,url])}
 function arrow(x,y,color,angle=0){g.save();g.translate(x,y);g.rotate(angle);path([[-7,0],[6,0]],color,1.7);path([[0,-6],[6,0],[0,6]],color,1.7);g.restore()}
@@ -79,9 +79,10 @@ box(0,0,W,H,ink);light(m?242:1110,m?505:321,m?303:550,m?300:433,'#0e61442c');
 text("FLOWRADAR   /   OVERVIEW",P,m?36:48,m?10:13,muted,700,"left",1.2)
 if(!m){for(const [label,url,x] of [["Trading tools","#tools",407],["Chart school","learn",565],["Plans","pricing",720]]){
  let a=text(label,x,48,15,muted,400);link(x-9,22,a+20,43,label,url)}}
-let X=m?268:1192,ww=m?103:156;box(X,m?14:21,ww,m?35:43,'#ffffff09',25,'#ffffff39')
-text(m?'All tools':'Open scanner',X+(m?15:18),m?36:48,m?12:14,white,700);arrow(X+ww-20,m?31:42,white,m?Math.PI/2:-.79)
-link(X,m?14:21,ww,m?35:43,m?'All tools':'Open scanner',m?'#tools':'#desk')
+const toolsShortcut=m&&!nativeApp
+let X=m?(nativeApp?245:268):1192,ww=m?(nativeApp?126:103):156;box(X,m?14:21,ww,m?35:43,'#ffffff09',25,'#ffffff39')
+text(toolsShortcut?'All tools':'Open scanner',X+(m?15:18),m?36:48,m?12:14,white,700);arrow(X+ww-20,m?31:42,white,m?Math.PI/2:-.79)
+link(X,m?14:21,ww,m?35:43,toolsShortcut?'All tools':'Open scanner',toolsShortcut?'#tools':'#desk')
 box(P,m?63:84,W-2*P,1,line)
 let start=m?98:178
 box(P,start-5,25,2,mint);text('ORDER FLOW  /  ANALYTICS',P+36,start,m?10:12,mint,700,'left',1.6)
@@ -210,7 +211,7 @@ if(['zones','candles','replay'].includes(kind)){
 }
 }
 
-export function mountShowcase(host){
+export function mountShowcase(host, nativeApp=false){
  const root=host.shadowRoot || host.attachShadow({mode:"open"})
  const lifetime=new AbortController(),signal=lifetime.signal
  let observer
@@ -291,7 +292,7 @@ function wake(){if(!signal.aborted&&!paused&&!raf&&inView&&!document.hidden)raf=
 function label(){Q('#motion').textContent=paused?'Play animation':'Pause animation'}
 Q('#motion').onclick=()=>{paused=!paused;label();wake()}
 function changeView(idx){
- part=idx;topView(bg,m,0,0,0,part,'base');draw()
+ part=idx;topView(bg,m,0,0,0,part,'base',nativeApp);draw()
  Q('#launch').href=base+['scanner','zones','whales'][part]
  Q('#launch').textContent=['Open scanner ↗','Open Live Zones ↗','Open whale trades ↗'][part]
  Q('#controls').querySelectorAll('button').forEach((el,i)=>el.setAttribute('aria-pressed',String(i===part)))
@@ -300,7 +301,7 @@ function changeView(idx){
 function build(){
  m=mq.matches;w=m?390:1440;h=m?1186:1248;scale=m?2.5:1.5
  back.width=cover.width=Math.round(w*scale);back.height=cover.height=Math.round(h*scale);bg.scale(scale,scale)
- const links=topView(bg,m,0,0,0,part,'base'),root=Q('#controls');root.replaceChildren()
+ const links=topView(bg,m,0,0,0,part,'base',nativeApp),root=Q('#controls');root.replaceChildren()
  for(let [x,y,wide,high,title,url] of links){
  const btn=url.startsWith('@'),el=document.createElement(btn?'button':'a')
  el.className='target';el.style.cssText='left:'+100*x/w+'%;top:'+100*y/h+'%;width:'+100*wide/w+'%;height:'+100*high/h+'%'

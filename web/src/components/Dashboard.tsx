@@ -38,7 +38,7 @@ function Instrument({share}:{share:number|null}){
 function HomepageShowcase(){
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (host.current) return mountShowcase(host.current);
+    if (host.current) return mountShowcase(host.current, inApp());
   }, []);
   return <div ref={host} />;
 }
@@ -82,7 +82,7 @@ export default function Dashboard({rows,market,win,ts}:{rows:ScannerRow[];market
   function jump(){
     document.querySelector<HTMLElement>(".scannerPage")?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
   }
-  const homepage = !inApp() && ["", "#", "#/"].includes(location.hash);
+  const homepage = ["", "#", "#/"].includes(location.hash);
   return <>
     {homepage && <HomepageShowcase />}
     <div className="marketCover fr-front" ref={root}>

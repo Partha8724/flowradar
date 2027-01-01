@@ -1,1 +1,1 @@
-export function mountShowcase(host: HTMLElement): () => void;
+export function mountShowcase(host: HTMLElement, nativeApp: boolean): () => void;
