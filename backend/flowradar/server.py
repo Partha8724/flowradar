@@ -1353,6 +1353,26 @@ class FlowRadar:
         except TradeError as e:
             return web.json_response({"error": str(e)}, status=400)
 
+    def _paid_live_expiry(self, request: web.Request) -> int:
+        """Validate a subscription independently of trial, owner and billing-off feature access."""
+        if not self.payments.enabled:
+            return 0
+        token = request.headers.get("X-FR-License")
+        if not token or not token.isascii():
+            return 0
+        license_data = self.payments.signer.verify(token, "lic")
+        if not license_data or license_data.get("plan") not in ("lite", "pro"):
+            return 0
+        expiry = license_data.get("exp")
+        return expiry if type(expiry) is int and expiry > time.time() else 0
+
+    def _require_live_plan(self, request: web.Request, trader: Trader) -> None:
+        if trader.cfg.trading_mode == "live" and not self._paid_live_expiry(request):
+            raise web.HTTPPaymentRequired(
+                text='{"error":"Real orders and leverage changes require an active Lite or Pro subscription.","locked":true,"feature":"live_trading"}',
+                content_type="application/json",
+            )
+
     async def trade_status(self, request: web.Request) -> web.Response:
         try:
             st = self._trader(request).status()
@@ -1360,6 +1380,7 @@ class FlowRadar:
             return web.json_response({"enabled": False, "mode": "live", "problem": loads(e.text or "{}").get("error", "Not allowed.")})
         acct = self._account(request)
         st["account"] = self.accounts.public(acct[0]) if acct else None
+        st["paid_live_until"] = self._paid_live_expiry(request) if st.get("mode") == "live" else 0
         return web.json_response(st)
 
     async def trade_account(self, request: web.Request) -> web.Response:
@@ -1374,10 +1395,14 @@ class FlowRadar:
         body = await _json(request)
         if body.get("confirm") is not True:
             return web.json_response({"error": "Order not confirmed."}, status=400)
+        trader = self._trader(request)
+        # Only a strict futures reduce-only order can bypass the entry gate.
+        if not (body.get("market") == "futures" and body.get("reduce_only") is True):
+            self._require_live_plan(request, trader)
         bad = self._pin_problem(request, body)
-        if bad:
+        if bad is not None:
             return bad
-        return await self._trade(self._trader(request).place(body))
+        return await self._trade(trader.place(body))
 
     async def trade_guard(self, request: web.Request) -> web.Response:
         """Daily loss limit and cool-down for this browser's connected key (or the owner's): GET reads, POST sets."""
@@ -1403,6 +1428,9 @@ class FlowRadar:
         b = await _json(request)
         if b.get("confirm") is not True:
             return web.json_response({"error": "Not confirmed."}, status=400)
+        bad = self._pin_problem(request, b)
+        if bad is not None:
+            return bad
         return await self._trade(self._trader(request).close_position(str(b.get("symbol", "")).upper()))
 
     # ---------- liquidation map and alert feed ----------
@@ -2460,10 +2488,12 @@ class FlowRadar:
 
     async def trade_leverage(self, request: web.Request) -> web.Response:
         b = await _json(request)
+        trader = self._trader(request)
+        self._require_live_plan(request, trader)
         bad = self._pin_problem(request, b)
-        if bad:
+        if bad is not None:
             return bad
-        return await self._trade(self._trader(request).set_leverage(str(b.get("symbol", "")).upper(), _num(b.get("leverage", 1), 1, 1, 125)))
+        return await self._trade(trader.set_leverage(str(b.get("symbol", "")).upper(), _num(b.get("leverage", 1), 1, 1, 125)))
 
     async def metals_api(self, request: web.Request) -> web.Response:
         if not self._access(request).has("forex"):

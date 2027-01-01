@@ -157,6 +157,7 @@ export const apiDelete = <T,>(path: string, account?: string) => call<T>("DELETE
 export const apiGetAs = <T,>(path: string, account: string) => call<T>("GET", path, undefined, account);
 
 export interface TradeStatus {
+  paid_live_until?: number;
   enabled: boolean;
   problem: string | null;
   mode: "testnet" | "live";

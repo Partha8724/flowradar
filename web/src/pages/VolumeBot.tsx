@@ -1,7 +1,6 @@
 import {useState,useEffect} from "react";
 import {live,useLive} from "../store";
 import {usd,price,pct,time} from "../format";
-import {useCan} from "../components/Billing";
 import {advance,cap,filterReason,fresh,initial,marked,memes,suspend,usable} from "./volumePaper";
 import "./volumeBot.css";
 
@@ -11,7 +10,7 @@ export default function VolumeBot(){
  const scanner=useLive(s=>s.scanner),today=useLive(s=>s.today);
  const status=useLive(s=>s.status),markets=useLive(s=>s.markets);
  const locked=useLive(s=>s.todayLocked);
- const signals=useCan("signals"),known=useLive(s=>s.accessKnown);
+ const known=useLive(s=>s.accessKnown);
  const [now,clock]=useState(Date.now),[session,set]=useState(initial);
  const [only,scope]=useState(false),[rank,sort]=useState<keyof typeof ranks>("volume_usd");
  const [term,search]=useState(""),[limit,more]=useState(15);
@@ -27,7 +26,7 @@ export default function VolumeBot(){
  const current=Math.max(now,Date.now());
  const scan=spot&&status==="live"&&scanner?.market==="spot"&&scanner.window==="5m"&&fresh(scanner.ts,current)?scanner:null;
  const day=spot&&status==="live"&&today?.market==="spot"&&fresh(today.ts,current)&&Math.floor(today.ts/86400000)===Math.floor(current/86400000)?today:null;
- const enabled=signals&&known;
+ const enabled=known;
  useEffect(()=>{
    set(s=>{
      if(!scan||document.hidden||!enabled)return suspend(s);
@@ -77,7 +76,7 @@ export default function VolumeBot(){
      </div>
      {pos&&<p>Entry {price(pos.entry)} · Size {money(pos.stake)} · Exit estimate {unreal===null?"unavailable":money(unreal)} P&amp;L · Stop −2% / target +4% net</p>}
      <p>Keep this tab visible. Leaving the page clears this session. Hidden tabs and data gaps pause entries. Any interrupted position exits at the next usable quote. Stops can slip.</p>
-     {!signals&&<p><a href="#/pricing">Signal access</a> is required for automation.</p>}
+     <p>Paper mode uses only the coins available on your plan. New real trades require <a href="#/pricing">Lite or Pro</a> and separate confirmation.</p>
      <details><summary>Entry rules, costs and limits</summary>
      <p>Experimental, long only. Requires at least $500k since UTC midnight with positive net flow, $100k and 100 trades in five minutes, at least twice normal volume, 60% aggressive buys, spread at most 0.10% and a 24h move within ±20%. Selected stablecoin and fiat pairs are excluded.</p>
      <p>Confirm for 30–90 seconds across at least three snapshots with a 0.1–1.5% price rise. Choose the highest five-minute turnover among qualifiers. One position, half of equity up to $5. Buy at ask and sell at bid, plus 0.10% fee and 0.05% slippage per side. No order minimums or partial fills modeled.</p>

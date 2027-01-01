@@ -12,13 +12,23 @@ export function useTradeStatus(): TradeStatus | null | "login" {
         .then((j) => setSt(j.login ? "login" : j))
         .catch((e) => setSt(e instanceof ApiError && e.status === 401 ? "login" : null));
     load();
+    window.addEventListener("fr-license", load);
     window.addEventListener("fr-login", load);
     window.addEventListener("fr-logout", load);
     return () => {
+      window.removeEventListener("fr-license", load);
       window.removeEventListener("fr-login", load);
       window.removeEventListener("fr-logout", load);
     };
   }, []);
+  useEffect(() => {
+    if (!st || st === "login" || !st.paid_live_until) return;
+    const expires = st.paid_live_until * 1000;
+    const timer = setInterval(() => {
+      if (Date.now() >= expires) setSt(prev => prev === st ? {...st,paid_live_until:0} : prev);
+    }, 1000);
+    return () => clearInterval(timer);
+  },[st]);
   return st;
 }
 
@@ -86,6 +96,7 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
     );
   }
   const live = st.mode === "live";
+  const locked = live && (st.paid_live_until ?? 0) * 1000 <= Date.now() && !(market === "futures" && reduce);
   const pinNeeded = live && st.account?.kind === "live";
 
 
@@ -93,7 +104,7 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
   const px = type === "LIMIT" ? Number(limit) : d?.price ?? 0;
   const coins = px > 0 && usdAmt > 0 ? usdAmt / px : 0;
   const tooBig = usdAmt > st.max_order_usd && !reduce;
-  const valid = usdAmt > 0 && (type === "MARKET" || Number(limit) > 0) && !tooBig;
+  const valid = !locked && usdAmt > 0 && (type === "MARKET" || Number(limit) > 0) && !tooBig;
 
   const send = async () => {
     setBusy(true);
@@ -148,7 +159,8 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
       )}
       <div className="muted small">≈ {coins ? coins.toLocaleString("en-US", { maximumFractionDigits: 6 }) : "0"} {base} at {price(px)}</div>
       {tooBig && <div className="down small">Above your max order size ({usd(st.max_order_usd)}).</div>}
-      {!review ? (
+      {locked && <p role="status">New real orders need an active <a href="#/pricing">Lite or Pro subscription</a>. Demo trading remains available. Futures positions can still be reduced or closed.</p>}
+      {!review || locked ? (
         <button className={`primary ${side === "SELL" ? "sellbtn" : "buybtn"}`} disabled={!valid || busy} onClick={() => setReview(true)}>
           Review {side === "BUY" ? "buy" : "sell"}
         </button>

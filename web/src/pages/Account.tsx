@@ -18,9 +18,11 @@ interface Order { orderId: number; symbol: string; side: string; type: string; p
 
 export default function Account() {
   const st = useTradeStatus();
+  const [closePin,setClosePin] = useState("");
+  const requiresPin = !!st && st !== "login" && st.mode === "live" && st.account?.kind === "live";
   const [mode, setModeState] = useState<AccountKind>(getTradeMode());
   useEffect(() => {
-    const on = () => setModeState(getTradeMode());
+    const on = () => { setModeState(getTradeMode()); setClosePin(""); };
     window.addEventListener("fr-account", on);
     return () => window.removeEventListener("fr-account", on);
   }, []);
@@ -109,6 +111,7 @@ export default function Account() {
       </div>
       {mode === "live" ? <ConnectReal /> : <ConnectBinance compact />}
       <ModeBanner st={st} />
+      {st.mode==="live" && (st.paid_live_until??0)*1000 <= Date.now() && <p>New real orders require <a href="#/pricing">Lite or Pro</a>. You can still cancel orders and close futures positions. Manage existing spot holdings directly on Binance.</p>}
       <div className="muted small" style={{ margin: "8px 0 12px" }}>Orders today: {st.orders_today} / {st.max_orders_per_day}, max leverage {st.max_leverage}x, updates every 5s</div>
       {msg && <div className="card small" style={{ marginBottom: 12 }}>{msg}</div>}
       {st.enabled && <LossGuard key={mode} />}
@@ -128,6 +131,7 @@ export default function Account() {
           {err.futures ? <div className="down small">{err.futures}</div> : !fut ? <div className="muted small">Loading…</div> : (
             <>
               <div className="small">Wallet <b>{usd(fut.wallet)}</b>, Available <b>{usd(fut.available)}</b>, Open P&L <b className={fut.unrealized >= 0 ? "up" : "down"}>{usd(fut.unrealized, true)}</b></div>
+              {requiresPin && fut.positions.length>0 && <label className="tfield">PIN for closing a real position<input type="password" autoComplete="off" inputMode="numeric" value={closePin} onChange={e=>setClosePin(e.target.value.replace(/\D/g,""))}/></label>}
               {fut.positions.length === 0 ? <div className="muted small" style={{ marginTop: 8 }}>No open positions.</div> : (
                 <table className="grid mini"><thead><tr><th className="left">Coin</th><th>Side</th><th>Size</th><th>Entry</th><th>Now</th><th>P&L</th><th></th></tr></thead><tbody>
                   {fut.positions.map((p) => (
@@ -138,7 +142,11 @@ export default function Account() {
                       <td className="num">{price(p.entry)}</td>
                       <td className="num">{price(p.mark)}{p.liq ? <div className="sub">liq {price(p.liq)}</div> : null}</td>
                       <td className={`num ${p.pnl >= 0 ? "up" : "down"}`}>{usd(p.pnl, true)}</td>
-                      <td><button className="small" onClick={() => confirm(`Close the whole ${p.symbol} ${p.side} position at market price?`) && act("/api/trade/close", { symbol: p.symbol, confirm: true }, `Closing ${p.symbol}…`)}>Close</button></td>
+                      <td><button className="small" disabled={requiresPin && closePin.length<6} onClick={() => {
+                        if(!confirm(`Close the whole ${p.symbol} ${p.side} position at market price?`))return;
+                        setClosePin("");
+                        void act("/api/trade/close", {symbol:p.symbol,confirm:true,pin:requiresPin?closePin:undefined}, `Closing ${p.symbol}…`);
+                      }}>Close</button></td>
                     </tr>
                   ))}
                 </tbody></table>
