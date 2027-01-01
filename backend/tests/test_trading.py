@@ -400,9 +400,12 @@ async def test_rest_banned_falls_back_to_stream(tmp_path):
 
 async def test_real_money_key_from_website(tmp_path):
     from flowradar.server import TERMS_VERSION
+    from flowradar.payments import Payments
     runner_x, base, log, state = await fake_exchange()
     cfg = Settings()
     cfg.enable_spot = cfg.enable_futures = False
+    cfg.payments_enabled = True
+    cfg.license_secret = "test-only-plan-secret"
     cfg.app_password = "owner-pass"
     cfg.public_view = True
     cfg.spot_trade_rest_live = cfg.futures_trade_rest_live = base  # the fake plays the REAL Binance API here
@@ -439,6 +442,13 @@ async def test_real_money_key_from_website(tmp_path):
             status = await (await s.get(api + "/api/trade/status", headers=h)).json()
             assert status["mode"] == "live" and status["max_order_usd"] == cfg.web_real_max_order_usd
             order = {"market": "spot", "symbol": "XRPUSDT", "side": "BUY", "usd": 10, "confirm": True}
+            assert status["paid_live_until"] == 0
+            for tier in (None, "trial"):
+                headers = h if tier is None else {**h, "X-FR-License": Payments(cfg).issue(tier, 1)[0]}
+                r = await s.post(api + "/api/trade/order", json={**order, "pin": "246810"}, headers=headers)
+                assert r.status == 402 and (await r.json())["feature"] == "live_trading"
+            h["X-FR-License"] = Payments(cfg).issue("lite", 1)[0]
+            assert (await (await s.get(api + "/api/trade/status", headers=h)).json())["paid_live_until"] > 0
             r = await s.post(api + "/api/trade/order", json=order, headers=h)
             assert r.status == 403 and "PIN" in (await r.json())["error"]  # no PIN -> refused
             r = await s.post(api + "/api/trade/order", json={**order, "pin": "000000"}, headers=h)
