@@ -63,7 +63,13 @@ body {background:var(--bg);font-family:var(--font);font-optical-sizing:auto}
   background:color-mix(in srgb,currentColor 14%,transparent);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 36%,transparent)
 }
-.app .card.sig {border-radius:14px;white-space:normal;border-top-color:var(--direction)}
+.app .card.sig {border-radius:14px;white-space:normal;border-top-color:var(--direction);font-size:14px;font-weight:450;line-height:1.55}
+.app .sig .sighead .row {flex-wrap:wrap}
+.app .sighead :is(.upbadge,.downbadge) {background:color-mix(in srgb,currentColor 10%,transparent);font-weight:710;letter-spacing:.035em}
+.app .sig .sigsetup b {font-size:15px;font-weight:650}
+.app .sig .sigwhy .label {font-size:13px;color:var(--text);font-weight:640}
+.app .sig .sigwhy li::marker {color:var(--direction)}
+.app .sig .sigwhy li {font-weight:440}
 .app .siglv {gap:8px}
 .app .siglv>div,.app .statgrid>div,.app .sigrate,.app .tradeitem {background:#0f1216;border-radius:9px;box-shadow:inset 0 0 0 1px #ffffff0d}
 .app .siglv>div {padding:10px 12px;overflow-wrap:anywhere}
@@ -112,7 +118,9 @@ body {background:var(--bg);font-family:var(--font);font-optical-sizing:auto}
 @media(max-width:640px) {
   .app .stat .label,.app .termfoot dt,.app .stat .foot2 {font-size:11.5px}
   .app .grid td,.app .mm td {font-size:12px}
+  .app .sigs {grid-template-columns:minmax(0,1fr)}
   .app .siglv>div {padding:9px}
   .app .siglv dd {font-size:14px}
+  .app .siglv dd small {display:block;margin-top:2px}
   .app .tfield input,.app input.search {font-size:16px}
 }
