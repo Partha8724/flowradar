@@ -1,0 +1,16 @@
+.mm{max-width:1640px;margin:auto;padding:clamp(10px,1.7vw,28px);font:14px/1.5 system-ui;color:#e8e9eb;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.mm :is(h1,h2,h3,p){margin:6px 0}.mm h1{font-size:30px;letter-spacing:-1px}.mm h2{font-size:21px}.mm p,.mm small,.mm th,.mm-stats{color:#a7aeb8;font-size:12px}.mm a{color:#d9dfe7;text-decoration:underline;text-underline-offset:3px}
+.mm-grid{display:grid;grid-template-columns:320px minmax(0,1fr);gap:14px;margin-top:20px;align-items:start}
+.mm aside,.mm-desk{min-width:0;background:#101112;border:1px solid #303236;border-radius:12px;padding:16px}
+.mm-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0}.mm-line>:first-child:is(h1,h2,h3,b){margin-right:auto}
+.mm :is(button,select,input){background:#1b1d20;border:1px solid #33363a;color:#e1e4ea;font:inherit;font-size:12px;border-radius:7px;padding:8px;cursor:pointer}
+.mm input{width:100%;cursor:text;font-size:14px}.mm button:hover{border-color:#85878a}.mm button[aria-pressed=true]{color:#ffd080;background:#282217;border-color:#856535}
+.mm-list,.mm-scroll{max-height:82vh;overflow:auto;scrollbar-width:thin}.mm-list button{width:100%;display:grid;grid-template-columns:1fr auto;text-align:right;gap:5px;padding:12px 7px;border:1px solid transparent;border-bottom-color:#292c30;background:none}
+.mm-list button>:nth-child(odd){text-align:left}.mm-list bdi{font-weight:650}.mm-buy{color:#37dc98}.mm-sell{color:#ff787d}.mm .mm-warn{color:#ffc66e}
+.mm-stats{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid #303236;margin:14px 0;padding:12px 0;gap:10px}
+.mm-stats strong{display:block;font-size:18px;color:white}.mm-chart{height:clamp(330px,52vh,640px)}
+.mm-wide{position:fixed;inset:0;overflow:auto;z-index:9999}.mm-wide .mm-chart{height:68vh}
+.mm-band{display:grid;align-items:center;grid-template-columns:1fr 1.4fr 3fr 1.4fr;gap:8px;font-size:12px;margin:8px 0}
+.mm-band i{height:6px;border-radius:3px}.mm-scroll{max-height:360px;margin-top:15px}.mm table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}
+.mm :is(td,th){padding:8px 5px;text-align:right;border-bottom:1px solid #292c30}.mm th{position:sticky;top:0;background:#17191b}
+@media(max-width:900px){.mm-grid{grid-template-columns:minmax(0,1fr)}.mm-list{max-height:190px}.mm aside,.mm-desk{padding:10px}.mm-stats{grid-template-columns:1fr 1fr}.mm-band{grid-template-columns:1fr 1.4fr 1fr 1.4fr;font-size:11px}.mm input{font-size:16px}}

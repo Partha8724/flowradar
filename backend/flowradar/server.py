@@ -40,6 +40,7 @@ from .visits import Visits
 from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
 from .btc_strats import StrategyHub
+from .memes import MemeFeed
 from .strategy_lab import Lab, signal as lab_signal
 from .strat_test import clean as clean_rule, report as rule_report
 from .signals import SignalEngine
@@ -215,6 +216,7 @@ class FlowRadar:
     # ---------- lifecycle ----------
     async def startup(self, app: web.Application) -> None:
         self.session = aiohttp.ClientSession(headers={"User-Agent": f"flowradar/{VERSION}"})
+        self.memes = MemeFeed(self.session)
         self.alerter = Alerter(self.session, self.cfg)
         self.payments = Payments(self.cfg, self.session, data_dir=str(Path(self.cfg.bot_data_dir).parent))
         if self.payments.enabled:
@@ -2064,6 +2066,9 @@ class FlowRadar:
             return web.json_response({"error": "No signal data for this coin yet."}, status=404)
         return web.json_response(d, dumps=dumps)
 
+    async def meme_api(self, request: web.Request) -> web.Response:
+        return await self.memes.handle(request)
+
     async def strategy_lab_api(self, request: web.Request) -> web.Response:
         lab = self.lab
         if not lab:
@@ -2726,6 +2731,7 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/footprint/{symbol}", fr.footprint_api)
     app.router.add_post("/api/truth", fr.truth_api)
     app.router.add_get("/api/practice", fr.practice_api)
+    app.router.add_get("/api/memes", fr.meme_api)
     app.router.add_get("/api/strategy-lab", fr.strategy_lab_api)
     app.router.add_post("/api/strategy-lab", fr.strategy_lab_api)
     app.router.add_get("/api/strats", fr.btc_api)
