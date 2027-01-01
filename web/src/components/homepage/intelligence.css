@@ -1,0 +1,39 @@
+.fr-intelligence{--fi-green:#70e7b6;--fi-rose:#ff8290;--fi-edge:#28383b;--fi-sub:#a5b6b9;color:#f1f7f6;background:radial-gradient(ellipse 60% 480px at 80% 0%,#0d302b70,transparent),#080e10;max-width:1560px;margin:0 auto 24px;padding:clamp(16px,3.3vw,54px);font:15px/1.5 "Inter Variable",Inter,sans-serif;letter-spacing:normal;font-variant-numeric:tabular-nums;scroll-margin-top:88px;overflow-wrap:anywhere;isolation:isolate}
+.fr-intelligence *{box-sizing:border-box}
+.fr-intelligence :is(h2,h3,p,dl,dd,dt){margin:0;color:inherit;text-transform:none;font-family:inherit}
+.fr-intelligence h2{font-size:clamp(30px,3.6vw,56px);font-weight:700;letter-spacing:-.055em;line-height:1.13;margin:9px 0}
+.fr-intelligence h3{font-size:clamp(21px,2vw,28px);letter-spacing:-.04em;line-height:1.2;font-weight:700}
+.fr-intelligence p,.fr-intelligence small,.fr-intelligence dt{font-size:14px;line-height:1.56;color:var(--fi-sub);max-width:78ch}
+.fr-intelligence p{margin:9px 0}
+.fr-intelligence .fi-label{font-size:11px;color:var(--fi-green);letter-spacing:.15em;font-weight:700}
+.fr-intelligence :is(.fi-head,.fi-actions,.fi-line){display:flex;align-items:center;justify-content:space-between;gap:10px}
+.fr-intelligence :is(.fi-head,.fi-actions){flex-wrap:wrap}
+.fr-intelligence .fi-actions{justify-content:flex-start}
+.fr-intelligence .fi-head{margin-bottom:24px}
+.fr-intelligence :is(a,button,select,textarea){appearance:auto;display:inline-flex;align-items:center;justify-content:center;min-height:42px;max-width:100%;border:1px solid var(--fi-edge);border-radius:11px;padding:10px 15px;cursor:pointer;color:#eff6f5;background:#142023;font:600 14px/1.3 "Inter Variable",Inter,sans-serif;text-decoration:none;box-shadow:none;letter-spacing:normal;text-transform:none;white-space:normal}
+.fr-intelligence a{background:transparent;color:var(--fi-green);border-color:transparent;padding:8px 4px}
+.fr-intelligence :is(a,button,select):hover,.fr-intelligence [aria-pressed=true]{background:#13322c;border-color:#41856e;color:#adffda}
+.fr-intelligence :focus-visible{outline:2px solid #ffc979;outline-offset:3px}
+.fr-intelligence .fi-primary{background:var(--fi-green);color:#05221a;border-color:transparent;padding:10px 17px}
+.fr-intelligence button:disabled{opacity:.6;cursor:default}
+.fr-intelligence .fi-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(325px,1fr);gap:16px}
+.fr-intelligence .fi-card{border:1px solid var(--fi-edge);background:linear-gradient(150deg,#101d1f,#0c1517);padding:clamp(17px,2vw,30px);min-width:0;border-radius:19px}
+.fr-intelligence .fi-quote{font-size:13px;color:var(--fi-sub);margin:20px 0 24px}
+.fr-intelligence .fi-quote strong{color:#fff;font-size:clamp(25px,3vw,41px);letter-spacing:-.04em}
+.fr-intelligence .fi-quote span{margin-left:10px;white-space:nowrap}
+.fr-intelligence .fi-buy{color:var(--fi-green)}
+.fr-intelligence .fi-sell{color:var(--fi-rose)}
+.fr-intelligence .fi-row{display:grid;grid-template-columns:minmax(50px,18%) 1fr;width:100%;text-align:left;gap:8px;margin:7px 0 0;padding:11px 12px;font-size:13px}
+.fr-intelligence .fi-meter{background:#344242;display:flex;gap:3px;margin-top:7px;border-radius:6px;height:5px;overflow:hidden}
+.fr-intelligence .fi-meter i:first-child{background:var(--fi-green)}
+.fr-intelligence .fi-meter i+i{background:var(--fi-rose);flex:1}
+.fr-intelligence .fi-bigs{margin:20px 0}
+.fr-intelligence .fi-bigs div:last-child{text-align:right}
+.fr-intelligence .fi-bigs strong{display:block;font-size:clamp(19px,2vw,28px);letter-spacing:-.04em}
+.fr-intelligence dl .fi-line{border-top:1px solid var(--fi-edge);padding:10px 0}
+.fr-intelligence dd{text-align:right;font-weight:600}
+.fr-intelligence .fi-tools{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:20px 0 12px}
+.fr-intelligence .fi-focus .fi-actions{margin-top:16px;gap:18px}
+.fr-intelligence pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#d3e7e1}
+.fr-intelligence textarea{display:block;min-height:96px;width:100%;cursor:text;margin:10px 0}
+@media(max-width:880px){.fr-intelligence .fi-layout{grid-template-columns:minmax(0,1fr)}.fr-intelligence .fi-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.fr-intelligence .fi-tools button{font-size:13px;padding:8px 4px}.fr-intelligence :is(small,dt,dd,p){font-size:13px}.fr-intelligence .fi-line{flex-wrap:wrap}.fr-intelligence .fi-head{margin-bottom:16px}.fr-intelligence .fi-quote{margin:12px 0}.fr-intelligence .fi-row{padding:10px 8px}.fr-intelligence .fi-focus .fi-actions{gap:9px}}

@@ -1,3 +1,4 @@
+import Intelligence from "./homepage/Intelligence";
 import { inApp } from "../native";
 import { mountShowcase } from "./homepage/showcase";
 
@@ -84,7 +85,7 @@ export default function Dashboard({rows,market,win,ts}:{rows:ScannerRow[];market
   }
   const homepage = ["", "#", "#/"].includes(location.hash);
   return <>
-    {homepage && <HomepageShowcase />}
+    {homepage && <><Intelligence rows={rows} market={market} win={win} ts={ts} now={now} jump={jump} /><HomepageShowcase /></>}
     <div className="marketCover fr-front" ref={root}>
     <div className="fr-intro">
       <div className="fr-copy">
