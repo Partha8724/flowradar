@@ -15,7 +15,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-ROUTES = ["zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "signals/bots", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001", "study", "charts/multi", "radar"]
+ROUTES = ["memes", "zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "signals/bots", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001", "study", "charts/multi", "radar"]
 BASE = "http://127.0.0.1:8090"
 
 
@@ -38,6 +38,18 @@ async def run() -> int:
             ctx = await b.new_context(viewport=vp)
             await ctx.add_init_script("localStorage.setItem('fr.alerts.off','1')")
             pg = await ctx.new_page()
+            async def meme_fixture(route):
+                if "?pool=" in route.request.url:
+                    await route.fulfill(json=dict(tape=1800000000, chart=1800000000,
+                        bars=[[1800000000, .0004, .001, .0003, .0005]],
+                        trades=[dict(id="1", tx="test", wallet="B"*44, time=1800000000,
+                                     side="buy", usd=1000, price=.0005)]))
+                else:
+                    await route.fulfill(json=dict(fetched=1800000000, partial=False, pools=[
+                        dict(id="A"*44, mint="B"*44, pair="TEST / SOL", dex="Pump.fun",
+                             price=.0005, cap=None, fdv=500000, liquidity=9000, volume=75000,
+                             day=15, hour=5, five=1, created=None)]))
+            await pg.route("**/api/memes*", meme_fixture)
             cur = {"route": ""}
             pg.on("console", lambda m: problems.append(f"{name} #{cur['route']}: console {m.type}: {m.text[:160]}") if m.type in ("error", "warning") else None)
             pg.on("pageerror", lambda e: problems.append(f"{name} #{cur['route']}: page error: {str(e)[:160]}"))
@@ -47,6 +59,13 @@ async def run() -> int:
                 cur["route"] = route
                 await pg.goto(f"{BASE}/#/{route}")
                 await pg.wait_for_timeout(3000)
+                if route == "memes":
+                    await pg.locator(".mm-chart canvas").first.wait_for(timeout=8000)
+                    await pg.get_by_role("button", name="Expand chart").click()
+                    await pg.get_by_role("button", name="Price", exact=True).click()
+                    await pg.get_by_role("button", name="Restore").click()
+                    await pg.get_by_label("Minimum swap").select_option("500000")
+                    await pg.get_by_text("No matching swaps").wait_for(timeout=5000)
                 if route == "study":
                     await pg.locator(".studySummary").wait_for(timeout=12000)
                     lang = pg.get_by_label("Summary language")

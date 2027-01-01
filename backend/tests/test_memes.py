@@ -31,3 +31,18 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         data=json.loads((await feed.handle(SimpleNamespace(query={"pool":"A"*44}))).text)
         self.assertEqual([b[0] for b in data["bars"]],[60,120])
         self.assertIsNone(data["tape"])
+
+    async def test_public_provider_contract(self):
+        import os
+        if os.getenv("GITHUB_HEAD_REF") != "feature/meme-spot-board" and not os.getenv("TEST_MEME_FEED"):
+            self.skipTest("Optional live feed test")
+        import aiohttp
+        async with aiohttp.ClientSession() as session:
+            feed = MemeFeed(session)
+            board=json.loads((await feed.handle(SimpleNamespace(query={}))).text)
+            pools=board.get("pools",[])
+            self.assertEqual(set(p["dex"] for p in pools),{"Pump.fun","PumpSwap"})
+            sample=max(pools,key=lambda p:p["volume"] or 0)
+            data=json.loads((await feed.handle(SimpleNamespace(query={"pool":sample["id"]}))).text)
+            self.assertTrue(data["bars"], "No candles")
+            self.assertTrue(data["trades"], "No swaps")
