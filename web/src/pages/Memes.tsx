@@ -5,7 +5,7 @@ import "./memes.css";
 
 type Pool={id:string;mint:string;pair:string;dex:string;price:number|null;cap:number|null;fdv:number|null;liquidity:number|null;volume:number|null;day:number|null;hour:number|null;five:number|null;created:string|null};
 type Trade={id:string;tx:string;side:"buy"|"sell";wallet:string|null;time:number;usd:number;price:number};
-type Detail={bars:number[][];trades:Trade[];tape:number|null;chart:number|null};
+type Detail={derived?:boolean;bars:number[][];trades:Trade[];tape:number|null;chart:number|null};
 type Board={pools:Pool[];partial:boolean;fetched:number};
 const cash=(x?:number|null)=>x==null?"—":"$"+(x>0&&x<1?Number(x.toPrecision(4)).toLocaleString("en-US",{maximumFractionDigits:15}):x.toLocaleString("en-US",{notation:x>=10000?"compact":"standard",maximumFractionDigits:2}));
 const clock=(t:number|null)=>t?new Date(t*1000).toISOString().slice(11,19):"unavailable";
@@ -92,6 +92,7 @@ function Desk({p}:{p:Pool}){
       <button disabled={!cap||!p.price} aria-pressed={factor!==1} onClick={()=>toggle(true)}>{label}</button>
       <small>Chart fetched {clock(d?.chart??null)} UTC</small></div>
     {factor!==1&&<p>Estimated using today’s implied supply · $500K and $1M lines appear in range. {p.cap?null:"FDV assumes full dilution. Circulating market cap is unavailable."}</p>}
+    {d?.derived&&<p className="mm-warn">Limited history · 1m candles reconstructed from recent swaps. The first and last minute may be incomplete.</p>}
     {d?.bars.length?<Candles bars={d.bars} trades={d.trades} factor={factor}/>:<p>{error||d?"No candles available. Retrying…":"Loading candles…"}</p>}
     <p>Dots mark up to five of the largest recent swaps in separate minutes. Amounts are USD traded.</p>
     <div className="mm-line"><h3>Recent swaps</h3><select aria-label="Minimum swap" value={minimum} onChange={e=>limit(+e.target.value)}>{[0,1000,10000,100000,500000,1000000].map(n=><option key={n} value={n}>{n?cash(n)+" +":"All sizes"}</option>)}</select>

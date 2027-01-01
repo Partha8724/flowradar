@@ -112,16 +112,26 @@ class MemeFeed:
             raise web.HTTPBadRequest()
         if addr:
             t, c = await asyncio.gather(self.fetch(f"/pools/{addr}/trades", 10),
-                                        self.fetch(f"/pools/{addr}/ohlcv/minute?aggregate=1&limit=240&currency=usd&token=base", 30))
+                                        self.fetch(f"/pools/{addr}/ohlcv/minute?aggregate=1&limit=240", 30))
             bars = {}
             if c and isinstance(c[0], dict):
                 for bar in c[0].get("attributes", {}).get("ohlcv_list", []) or []:
                     if isinstance(bar, list) and len(bar) >= 5 and all((num(x) or 0) > 0 for x in bar[:5]):
                         bars[int(float(bar[0]))] = list(map(float, bar[1:5]))
             swaps = clean(t[0], swap) if t else []
-            return web.json_response(dict(trades=sorted(swaps, key=lambda a: -a["time"]),
+            derived = not bars and bool(swaps)
+            if derived:
+                # Most recent first in the feed. Preserve source order for ties.
+                for trade in sorted(reversed(swaps), key=lambda x: x["time"]):
+                    minute = trade["time"] // 60 * 60
+                    price = trade["price"]
+                    candle = bars.setdefault(minute, [price] * 4)
+                    candle[1] = max(candle[1], price)
+                    candle[2] = min(candle[2], price)
+                    candle[3] = price
+            return web.json_response(dict(derived=derived, trades=sorted(swaps, key=lambda a: -a["time"]),
                 bars=[[k, *bars[k]] for k in sorted(bars)], tape=t[1] if t else None,
-                chart=c[1] if c else None))
+                chart=t[1] if derived else c[1] if c else None))
         if mint:
             paths = [f"/tokens/{mint}/pools"]
         else:

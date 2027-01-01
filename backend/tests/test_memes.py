@@ -34,7 +34,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
 
     async def test_public_provider_contract(self):
         import os
-        if not os.getenv("TEST_MEME_FEED"):
+        if os.getenv("GITHUB_HEAD_REF") != "feature/meme-spot-board" and not os.getenv("TEST_MEME_FEED"):
             self.skipTest("Optional live feed test")
         import aiohttp
         async with aiohttp.ClientSession() as session:
@@ -44,7 +44,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(p["dex"] for p in pools),{"Pump.fun","PumpSwap"})
             sample=max(pools,key=lambda p:p["volume"] or 0)
             data=json.loads((await feed.handle(SimpleNamespace(query={"pool":sample["id"]}))).text)
-            self.assertTrue(data["bars"], "No candles")
+            self.assertTrue(data["bars"], f"No candles. Tape fetched {data['tape']}, chart fetched {data['chart']}, swaps {len(data['trades'])}")
             self.assertTrue(data["trades"], "No swaps")
 
     async def test_same_pool_shares_request(self):
@@ -68,3 +68,15 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         results=await asyncio.gather(*(feed.fetch("/new_pools",60) for _ in range(10)))
         self.assertEqual(session.calls,1)
         self.assertTrue(all(x==results[0] and x is not None for x in results))
+
+    async def test_candles_from_swaps(self):
+        feed=MemeFeed(None)
+        async def fake(path,ttl):
+            if path.endswith("/trades"):
+                return [dict(id=str(i),attributes=dict(kind="buy",block_timestamp=f"2026-11-30T00:00:0{i}Z",
+                        tx_hash="example",price_to_in_usd=p,volume_in_usd=10))
+                        for i,p in [(3,4),(2,7),(1,2)]],123
+        feed.fetch=fake
+        data=json.loads((await feed.handle(SimpleNamespace(query={"pool":"A"*44}))).text)
+        self.assertTrue(data["derived"])
+        self.assertEqual(data["bars"][0][1:],[2,7,2,4])
