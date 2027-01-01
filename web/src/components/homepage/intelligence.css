@@ -1,4 +1,4 @@
-.fr-intelligence{--fi-green:#70e7b6;--fi-rose:#ff8290;--fi-edge:#28383b;--fi-sub:#a5b6b9;color:#f1f7f6;background:radial-gradient(ellipse 60% 480px at 80% 0%,#0d302b70,transparent),#080e10;max-width:1560px;margin:0 auto 24px;padding:clamp(16px,3.3vw,54px);font:15px/1.5 "Inter Variable",Inter,sans-serif;letter-spacing:normal;font-variant-numeric:tabular-nums;scroll-margin-top:88px;overflow-wrap:anywhere;isolation:isolate}
+.fr-intelligence{--fi-green:#70e7b6;--fi-rose:#ff8290;--fi-edge:#28383b;--fi-sub:#a5b6b9;color:#f1f7f6;background:radial-gradient(ellipse 60% 480px at 80% 0%,#0d302b70,transparent),#080e10;width:100%;min-width:0;margin:0 auto 24px;padding:clamp(16px,3.3vw,54px);font:15px/1.5 "Inter Variable",Inter,sans-serif;letter-spacing:normal;font-variant-numeric:tabular-nums;scroll-margin-top:88px;overflow-wrap:anywhere;isolation:isolate}
 .fr-intelligence *{box-sizing:border-box}
 .fr-intelligence :is(h2,h3,p,dl,dd,dt){margin:0;color:inherit;text-transform:none;font-family:inherit}
 .fr-intelligence h2{font-size:clamp(30px,3.6vw,56px);font-weight:700;letter-spacing:-.055em;line-height:1.13;margin:9px 0}
@@ -37,3 +37,29 @@
 .fr-intelligence pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#d3e7e1}
 .fr-intelligence textarea{display:block;min-height:96px;width:100%;cursor:text;margin:10px 0}
 @media(max-width:880px){.fr-intelligence .fi-layout{grid-template-columns:minmax(0,1fr)}.fr-intelligence .fi-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.fr-intelligence .fi-tools button{font-size:13px;padding:8px 4px}.fr-intelligence :is(small,dt,dd,p){font-size:13px}.fr-intelligence .fi-line{flex-wrap:wrap}.fr-intelligence .fi-head{margin-bottom:16px}.fr-intelligence .fi-quote{margin:12px 0}.fr-intelligence .fi-row{padding:10px 8px}.fr-intelligence .fi-focus .fi-actions{gap:9px}}
+
+/* Let the market desk use the full desktop canvas. Keep the phone shell unchanged. */
+@media (min-width:761px){
+  .app:has(> main .fr-intelligence){
+    --desk-edge:clamp(16px,1.25vw,28px);
+  }
+  .app:has(> main .fr-intelligence) > :is(.topbar,.sitefoot),
+  .app main:has(.fr-intelligence) :is(.fr-intelligence,.marketCover.fr-front,.page.scannerPage){
+    width:100%;
+    max-width:none;
+    min-width:0;
+    padding-inline:var(--desk-edge);
+  }
+  .app .fr-intelligence{
+    padding-block:clamp(20px,1.6vw,32px);
+    margin-bottom:0;
+    scroll-margin-top:122px;
+  }
+  .app .fr-intelligence .fi-head{margin-bottom:16px}
+  .app .fr-intelligence .fi-card{padding:clamp(18px,1.25vw,26px)}
+  .app .fr-intelligence .fi-quote{margin:12px 0 16px}
+  .app .fr-intelligence .fi-tools{margin-top:16px}
+  .app .topbar:has(~ main .fr-intelligence) nav a{
+    padding-inline:clamp(6px,calc(2vw - 21px),15px);
+  }
+}

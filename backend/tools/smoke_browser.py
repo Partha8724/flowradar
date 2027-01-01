@@ -61,6 +61,21 @@ async def run() -> int:
                 await pg.wait_for_timeout(3000)
                 if route == "":
                     await pg.locator(".fr-plane").wait_for()
+                    if name == "desktop":
+                        for width in (1366, 1869, 2560):
+                            await pg.set_viewport_size({"width": width, "height": 960})
+                            await pg.wait_for_timeout(300)
+                            for selector in (".topbar nav", ".fr-intelligence .fi-layout", ".scannerPage .terminal", "#fr #home", "#fr #tools"):
+                                rect = await pg.locator(selector).first.bounding_box()
+                                if not rect or rect["x"] < -1 or rect["x"] > 32 or abs(width - rect["x"] - rect["width"]) > 32:
+                                    problems.append(f"Dashboard width {width}: {selector} {rect}")
+                                print(f"Dashboard width {width}: {selector} {rect}")
+                            if width >= 1869 and await pg.locator(".topbar nav").evaluate("n => n.scrollWidth > n.clientWidth + 1"):
+                                problems.append(f"Dashboard navigation clipped at {width}")
+                            if await pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
+                                problems.append(f"Dashboard horizontal overflow at {width}")
+                        await pg.set_viewport_size(vp)
+                        await pg.wait_for_timeout(300)
                     await pg.locator(".fr-actions button[aria-controls]").click()
                     await pg.locator("#fr-services a").first.wait_for()
                     if await pg.locator(".fr-picks a").count() != 4:

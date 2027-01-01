@@ -71,7 +71,7 @@ function candlePlot(g,x,y,w,h,count=64,mode=0){
  if(mode===2){for(let [u,v,r] of [[.21,.42,10],[.46,.49,15],[.79,.19,11]]){dot(x+u*w,y+v*h,r*1.6,mint+'30');dot(x+u*w,y+v*h,r*.6,mint)}}
 }
 function topView(g,m,t=0,progress=0,tilt=0,part=0,artOnly=false,nativeApp=false){
-const {path,box,text,dot,grad,light}=kit(g),W=m?390:1440,H=m?1186:1248,P=m?19:92,links=[];
+const {path,box,text,dot,grad,light}=kit(g),W=m?390:1440,H=m?1186:1248,P=m?19:20,links=[];
 function link(x,y,w,h,title,url){links.push([x,y,w,h,title,url])}
 function arrow(x,y,color,angle=0){g.save();g.translate(x,y);g.rotate(angle);path([[-7,0],[6,0]],color,1.7);path([[0,-6],[6,0],[0,6]],color,1.7);g.restore()}
 if(artOnly!==true){
@@ -80,7 +80,7 @@ text("FLOWRADAR   /   OVERVIEW",P,m?36:48,m?10:13,muted,700,"left",1.2)
 if(!m){for(const [label,url,x] of [["Trading tools","#tools",407],["Chart school","learn",565],["Plans","pricing",720]]){
  let a=text(label,x,48,15,muted,400);link(x-9,22,a+20,43,label,url)}}
 const toolsShortcut=m&&!nativeApp
-let X=m?(nativeApp?245:268):1192,ww=m?(nativeApp?126:103):156;box(X,m?14:21,ww,m?35:43,'#ffffff09',25,'#ffffff39')
+let X=m?(nativeApp?245:268):W-P-156,ww=m?(nativeApp?126:103):156;box(X,m?14:21,ww,m?35:43,'#ffffff09',25,'#ffffff39')
 text(toolsShortcut?'All tools':'Open scanner',X+(m?15:18),m?36:48,m?12:14,white,700);arrow(X+ww-20,m?31:42,white,m?Math.PI/2:-.79)
 link(X,m?14:21,ww,m?35:43,toolsShortcut?'All tools':'Open scanner',toolsShortcut?'#tools':'#desk')
 box(P,m?63:84,W-2*P,1,line)
@@ -105,7 +105,7 @@ box(bx,by,bw,43,'#101718',24,line)
 ;['Order flow','Live zones','Whales'].forEach((s,i)=>{const dx=bx+i*bw/3;if(i===part)box(dx+4,by+4,bw/3-8,35,'#293635',22,'#ffffff14');text(s,dx+bw/6,by+27,m?13:14,i===part?white:muted,i===part?700:400,'center');link(dx,by,bw/3,43,s,'@'+i)})
 const panelY=yy+(m?155:163),panelW=W-2*P
 box(P,panelY,panelW,m?356:361,grad(0,panelY,0,panelY+360,['#141e20','#0c1315']),m?17:23,'#314043')
-let px=P+(m?15:28),Y=panelY,chartW=m?320:823
+let px=P+(m?15:28),Y=panelY,chartW=m?320:panelW-433
 dot(px+12,Y+34,12,'#ffad3d');text('₿',px+12,Y+40,16,'white',700,'center')
 text('BTC / USDT',px+33,Y+39,m?14:17,white,700,'left',-.45)
 text('15 min',px+chartW,Y+39,13,muted,400,'right')
@@ -218,8 +218,8 @@ export function mountShowcase(host, nativeApp=false){
  root.innerHTML=`<style>#fr{--accent:#73efbf;--dim:#a4b1b0;background:#070c0d;color:#f6f8f7;font:16px/1.5 "Inter Variable",Inter,sans-serif;overflow:clip}
 #fr *{box-sizing:border-box}#fr :is(button,a){cursor:pointer;font:inherit;color:inherit;text-decoration:none;touch-action:manipulation}
 #fr :focus-visible{outline:3px solid #ffc963;outline-offset:2px}
-#fr .wrap{width:min(87.2%,1340px);margin:auto}
-#fr #home{position:relative;margin:auto;width:min(100%,1540px)}
+#fr .wrap{width:calc(100% - 2 * var(--desk-edge,24px));margin:auto}
+#fr #home{position:relative;margin:auto;width:100%}
 #fr canvas{display:block;width:100%;height:auto}
 #fr .target{padding:0;border:none;position:absolute;display:block;background:transparent;border-radius:28px}
 #fr .target:hover{background:#ffffff0d}
@@ -254,6 +254,7 @@ export function mountShowcase(host, nativeApp=false){
 #fr footer{border-top:1px solid #263433;padding:40px 0 58px;display:flex;gap:20px;flex-wrap:wrap;font-size:13px;color:#b4c2c1}
 #fr footer a:hover,#fr #launch:hover{text-decoration:underline}
 #fr footer b{margin-right:auto;color:white}
+@media(min-width:2100px){#fr .grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:1060px){#fr .grid{grid-template-columns:repeat(2,minmax(0,1fr))}#fr .walk{gap:4%}}
 @media(max-width:760px){#fr #home{max-width:520px}#fr .wrap{width:90%;max-width:510px}#fr .walk{display:flex;flex-direction:column-reverse;gap:0}#fr .scene{position:sticky;top:8px;z-index:1;width:100%;margin-top:32px;box-shadow:0 15px 32px -13px #0f322e77}
 #fr .step{min-height:60vh;padding:48px 0}#fr .grid{grid-template-columns:1fr}#fr .tabs button{padding:9px 13px;font-size:13px}
