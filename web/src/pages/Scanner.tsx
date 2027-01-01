@@ -10,6 +10,7 @@ import CoinIcon from "../components/CoinIcon";
 import type { Market, ScannerRow, Signal, WindowKey } from "../types";
 import { Icon } from "../components/Icon";
 import DataState from "../components/DataState";
+import Dashboard from "../components/Dashboard";
 import HeroTerminal from "../components/HeroTerminal";
 import TrustStrip from "../components/Trust";
 import Star from "../components/Star";
@@ -132,25 +133,7 @@ export default function Scanner() {
 
   return (
     <>
-    <div className="marketCover">
-      <div className="marketHeadline">See where the <strong>money moves</strong></div>
-      <p>Compare buying and selling across price levels.</p>
-      <a className="btn-white" href="#/radar">Market radar <span aria-hidden="true">→</span></a>
-    </div>
-    <div className="marketGuide">
-      <div>
-        <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M3 36V25h7v11z M16 36V15h7v21z M29 36V4h7v32z"/></svg>
-        <span><b>Order flow</b>Compare buyers and sellers</span>
-      </div>
-      <div>
-        <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M2 12 20 3l18 9-18 9z M2 20l18 9 18-9 M2 28l18 9 18-9"/></svg>
-        <span><b>Key levels</b>Find support and resistance</span>
-      </div>
-      <div>
-        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="M20 0v10m0 20v10M0 20h10m20 0h10M14 20l4 4 8-9"/></svg>
-        <span><b>Signal checks</b>Review each confirmation</span>
-      </div>
-    </div>
+    <Dashboard rows={rows} market={effMarket} win={win} ts={loaded ? scanner.ts : 0} />
     <div className={simple ? "page scannerPage guided" : "page scannerPage"}>
       <section className="hero hero3d">
         <div className="herotext">

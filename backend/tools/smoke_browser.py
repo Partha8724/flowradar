@@ -59,6 +59,21 @@ async def run() -> int:
                 cur["route"] = route
                 await pg.goto(f"{BASE}/#/{route}")
                 await pg.wait_for_timeout(3000)
+                if route == "":
+                    await pg.locator(".fr-plane").wait_for()
+                    await pg.locator(".fr-actions button[aria-controls]").click()
+                    await pg.locator("#fr-services a").first.wait_for()
+                    if await pg.locator(".fr-picks a").count() != 4:
+                        problems.append(f"{name}: missing featured services")
+                    await pg.locator(".fr-actions button[aria-controls]").click()
+                    await pg.locator(".fr-actions button").first.click()
+                    for _ in range(40):
+                        box = await pg.locator(".scannerPage").bounding_box()
+                        if box and 0 <= box["y"] < 150:
+                            break
+                        await asyncio.sleep(.1)
+                    else:
+                        problems.append(f"{name}: scanner jump failed {box}")
                 if route == "memes":
                     skip = pg.get_by_role("button", name="Skip the tour")
                     if await skip.is_visible():
