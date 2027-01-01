@@ -41,7 +41,7 @@
 /* Let the market desk use the full desktop canvas. Keep the phone shell unchanged. */
 @media (min-width:761px){
   .app:has(> main .fr-intelligence){
-    --desk-edge:clamp(16px,1.25vw,28px);
+    --desk-edge:clamp(16px,1vw,20px);
   }
   .app:has(> main .fr-intelligence) > :is(.topbar,.sitefoot),
   .app main:has(.fr-intelligence) :is(.fr-intelligence,.marketCover.fr-front,.page.scannerPage){

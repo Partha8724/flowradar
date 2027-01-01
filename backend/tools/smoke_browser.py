@@ -66,10 +66,13 @@ async def run() -> int:
                             await pg.set_viewport_size({"width": width, "height": 960})
                             await pg.wait_for_timeout(300)
                             # Exclude the vertical scrollbar when measuring both page margins.
-                            usable = await pg.evaluate("document.documentElement.clientWidth")
+                            shell = await pg.locator(".app > main").bounding_box()
+                            assert shell and 0 <= width - shell["width"] <= 20, shell
+                            usable = shell["width"]
+                            print(f"Dashboard viewport {width}, content width {usable}")
                             for selector in (".topbar nav", ".fr-intelligence .fi-layout", ".scannerPage .terminal", "#fr #home", "#fr #tools"):
                                 rect = await pg.locator(selector).first.bounding_box()
-                                if not rect or rect["x"] < -1 or rect["x"] > 32 or not -1 <= usable - rect["x"] - rect["width"] <= 32:
+                                if not rect or rect["x"] < -1 or rect["x"] > 32 or abs(usable - 2 * rect["x"] - rect["width"]) > 1:
                                     problems.append(f"Dashboard width {width}: {selector} {rect}")
                                 print(f"Dashboard width {width}: {selector} {rect}")
                             if width >= 1869 and await pg.locator(".topbar nav").evaluate("n => n.scrollWidth > n.clientWidth + 1"):
