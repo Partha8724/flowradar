@@ -1,3 +1,6 @@
+import { inApp } from "../native";
+import { mountShowcase } from "./homepage/showcase";
+
 import { useEffect, useRef, useState } from "react";
 import { price, usd } from "../format";
 import { snapshotAge } from "../scannerSummary";
@@ -30,6 +33,14 @@ function Instrument({share}:{share:number|null}){
       <div className="fr-hub"/>
     </div>
   </div>;
+}
+
+function HomepageShowcase(){
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (host.current) return mountShowcase(host.current);
+  }, []);
+  return <div ref={host} />;
 }
 
 export default function Dashboard({rows,market,win,ts}:{rows:ScannerRow[];market:Market;win:WindowKey;ts:number}){
@@ -71,11 +82,14 @@ export default function Dashboard({rows,market,win,ts}:{rows:ScannerRow[];market
   function jump(){
     document.querySelector<HTMLElement>(".scannerPage")?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
   }
-  return <div className="marketCover fr-front" ref={root}>
+  const homepage = !inApp() && ["", "#", "#/"].includes(location.hash);
+  return <>
+    {homepage && <HomepageShowcase />}
+    <div className="marketCover fr-front" ref={root}>
     <div className="fr-intro">
       <div className="fr-copy">
         <div className="fr-cap">FLOWRADAR <span>/</span> MARKET DESK</div>
-        <h2>Follow the money.<br/><em>See the trades.</em></h2>
+        {homepage ? <h2>Live market<br/><em>overview.</em></h2> : <h2>Follow the money.<br/><em>See the trades.</em></h2>}
         <p>Compare buys and sells at each price, follow large orders and replay a strategy before you trade.</p>
         <div className="fr-actions"><button onClick={jump}>Open scanner <span aria-hidden="true">↓</span></button>
           <button aria-expanded={open} aria-controls="fr-services" onClick={()=>show(!open)}>All tools <span aria-hidden="true">{open?"−":"+"}</span></button></div>
@@ -100,5 +114,6 @@ export default function Dashboard({rows,market,win,ts}:{rows:ScannerRow[];market
     <nav className="fr-picks" aria-label="Featured tools">{features.map(([route,name,description,path])=>
       <a key={route} href={"#/"+route}><svg viewBox="0 0 30 26" aria-hidden="true"><path d={path}/></svg>
         <span><strong>{name}</strong>{description}</span><i aria-hidden="true">↗</i></a>)}</nav>
-  </div>;
+  </div>
+  </>;
 }
