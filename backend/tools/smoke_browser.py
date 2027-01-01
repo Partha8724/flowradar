@@ -67,7 +67,13 @@ async def run() -> int:
                         problems.append(f"{name}: missing featured services")
                     await pg.locator(".fr-actions button[aria-controls]").click()
                     await pg.locator(".fr-actions button").first.click()
-                    await pg.wait_for_function("document.querySelector('.scannerPage').getBoundingClientRect().top < 150")
+                    for _ in range(40):
+                        box = await pg.locator(".scannerPage").bounding_box()
+                        if box and 0 <= box["y"] < 150:
+                            break
+                        await asyncio.sleep(.1)
+                    else:
+                        problems.append(f"{name}: scanner jump failed {box}")
                 if route == "memes":
                     skip = pg.get_by_role("button", name="Skip the tour")
                     if await skip.is_visible():
