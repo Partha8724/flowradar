@@ -63,7 +63,7 @@ function Candles({bars,trades,factor}:{bars:number[][];trades:Trade[];factor:num
 }
 
 function Desk({p}:{p:Pool}){
-  const {value:d,error}=useFeed<Detail>("/api/memes?pool="+p.id,11000);
+  const {value:d,error}=useFeed<Detail>("/api/memes?pool="+p.id,16000);
   const [valuation,toggle]=useState(true),[minimum,limit]=useState(0),[big,expand]=useState(false);
   useEffect(()=>{
     if(!big)return;
@@ -96,7 +96,7 @@ function Desk({p}:{p:Pool}){
     {d?.bars.length?<Candles bars={d.bars} trades={d.trades} factor={factor}/>:<p>{error||d?"No candles available. Retrying…":"Loading candles…"}</p>}
     <p>Dots mark up to five of the largest recent swaps in separate minutes. Amounts are USD traded.</p>
     <div className="mm-line"><h3>Recent swaps</h3><select aria-label="Minimum swap" value={minimum} onChange={e=>limit(+e.target.value)}>{[0,1000,10000,100000,500000,1000000].map(n=><option key={n} value={n}>{n?cash(n)+" +":"All sizes"}</option>)}</select>
-      <small>Fetched {clock(d?.tape??null)} UTC · checks every 11s</small></div>
+      <small>Fetched {clock(d?.tape??null)} UTC · checks every 16s</small></div>
     {rows.length?<><p>Highest volume near each {units.toLowerCase()} level · nearest {cash(interval)} · {rows.length} matching swaps</p>
       {zones.map(([n,z])=><div className="mm-band" key={n}><b>{cash(n)}</b><span className="mm-buy">{cash(z.buy)} · {z.buys} buys</span><i style={{background:"linear-gradient(to right,#37dc98 "+100*z.buy/(z.buy+z.sell)+"%,#ff696f 0)"}}/><span className="mm-sell">{cash(z.sell)} · {z.sells} sells</span></div>)}
       <div className="mm-scroll"><table><thead><tr><th>UTC ↗</th><th>Side</th><th>Swap USD</th><th>{units}</th><th>Wallet ↗</th></tr></thead>

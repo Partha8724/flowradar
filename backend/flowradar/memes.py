@@ -1,5 +1,6 @@
 """Bounded, on-demand GeckoTerminal snapshots. No wallet or execution access."""
 import asyncio
+import logging
 import math
 import re
 import time
@@ -85,7 +86,7 @@ class MemeFeed:
         if waiter:
             await waiter.wait()
             return self.cache[path][1:] if path in self.cache and self.cache[path][0] > now - ttl else None
-        if len(self.calls) >= 26:
+        if len(self.calls) >= 10:
             return None
         self.pending[path] = asyncio.Event()
         self.calls.append(now)
@@ -100,7 +101,8 @@ class MemeFeed:
                     self.cache.pop(next(iter(self.cache)))
                 self.cache[path] = (now, data, int(time.time()))
                 return self.cache[path][1:]
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError):
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError) as e:
+            logging.getLogger(__name__).warning("Pool feed %s failed: %s (%s)", path.split("/")[-1], type(e).__name__, getattr(e, "status", None))
             return None
         finally:
             self.pending.pop(path).set()
@@ -111,7 +113,7 @@ class MemeFeed:
         if any(x and not KEY.fullmatch(x) for x in (addr, mint)):
             raise web.HTTPBadRequest()
         if addr:
-            t, c = await asyncio.gather(self.fetch(f"/pools/{addr}/trades", 10),
+            t, c = await asyncio.gather(self.fetch(f"/pools/{addr}/trades", 15),
                                         self.fetch(f"/pools/{addr}/ohlcv/minute?aggregate=1&limit=240", 30))
             bars = {}
             if c and isinstance(c[0], dict):
@@ -135,11 +137,7 @@ class MemeFeed:
         if mint:
             paths = [f"/tokens/{mint}/pools"]
         else:
-            dexes = await self.fetch("/dexes", 3600)
-            ids = {venue(d["id"]): d["id"] for d in dexes[0] if venue(d["id"])} if dexes else {}
-            paths = ["/dexes/" + ids.get(v, k) + "/pools" for k, v in
-                     (("pump-fun", "Pump.fun"), ("pumpswap", "PumpSwap"))]
-            paths += ["/new_pools", "/trending_pools"]
+            paths = ["/dexes/pump-fun/pools", "/dexes/pumpswap/pools", "/new_pools"]
         batches = await asyncio.gather(*(self.fetch(p, 60) for p in paths))
         good = [b for b in batches if b]
         if not good:

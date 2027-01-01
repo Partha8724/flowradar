@@ -60,6 +60,9 @@ async def run() -> int:
                 await pg.goto(f"{BASE}/#/{route}")
                 await pg.wait_for_timeout(3000)
                 if route == "memes":
+                    skip = pg.get_by_role("button", name="Skip the tour")
+                    if await skip.is_visible():
+                        await skip.click()
                     await pg.locator(".mm-chart canvas").first.wait_for(timeout=8000)
                     await pg.get_by_role("button", name="Expand chart").click()
                     await pg.get_by_role("button", name="Price", exact=True).click()
