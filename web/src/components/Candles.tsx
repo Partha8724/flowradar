@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import { useEffect, useRef, useState } from "react";
 import { ColorType, CrosshairMode, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { apiGet } from "../api";
@@ -29,16 +30,16 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
     const secs = INTERVALS.find(([k]) => k === interval)![1];
     const chart: IChartApi = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), fontSize: 11, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif",
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, ...axisType,
         attributionLogo: false }, // credited in the page footer instead (Apache-2.0 NOTICE)
       localization: { priceFormatter: (p: number) => price(p) },
-      grid: { vertLines: { color: tokA("text", 0.03) }, horzLines: { color: tokA("text", 0.03) } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") }, horzLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") } },
+      grid: chartGrid,
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: "#435063" }, horzLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: "#435063" } },
       rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.3 } },
       timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 4 },
     });
     const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({
-      upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down"),
+      ...candleInk(),
     });
     candles.attachPrimitive(layer as unknown as Parameters<typeof candles.attachPrimitive>[0]);
     const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("down", 0.42), lastValueVisible: false, priceLineVisible: false });

@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, UTCTimestamp } from "lightweight-charts";
 import { cleanBars, gaps, spacing } from "../marketBars";
@@ -114,15 +115,15 @@ function MiniCandles({ market, symbol, tf }: { market: Market; symbol: string; t
       if (cancelled) return;
       chart = lc.createChart(el, {
         autoSize: true,
-        layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), fontSize: 11, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif", attributionLogo: false },
+        layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, ...axisType, attributionLogo: false },
         localization: { priceFormatter: (p: number) => price(p) },
-        grid: { vertLines: { color: tokA("text", 0.035) }, horzLines: { color: tokA("text", 0.035) } },
-        crosshair: { mode: lc.CrosshairMode.Normal, vertLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") }, horzLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: tok("hair-2") } },
+        grid: chartGrid,
+        crosshair: { mode: lc.CrosshairMode.Normal, vertLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: "#435063" }, horzLine: { color: tokA("text", 0.25), width: 1, style: 3, labelBackgroundColor: "#435063" } },
         rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.08, bottom: 0.28 } },
         timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 3 },
         handleScroll: { mouseWheel:false, pressedMouseMove:true, horzTouchDrag:true, vertTouchDrag:false }, handleScale: { mouseWheel:false, pinch:true },
       });
-      const c = chart.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+      const c = chart.addCandlestickSeries({ ...candleInk() });
       const total = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("down", 0.42), lastValueVisible: false, priceLineVisible: false });
       const bought = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("up", 0.65), lastValueVisible: false, priceLineVisible: false });
       chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });

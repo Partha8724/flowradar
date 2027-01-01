@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, ISeriesApi, SeriesMarker, Time } from "lightweight-charts";
 import { ApiError, apiGet } from "../api";
@@ -410,13 +411,13 @@ function LearnChart({ d, layers, sel, onPick, flow }: { d: Data; layers: Record<
       if (gone) return;
       const ch = lc.createChart(el, {
         autoSize: true,
-        layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), fontFamily: "Inter, sans-serif", attributionLogo: false },
-        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } },
+        layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, ...axisType, attributionLogo: false },
+        grid: chartGrid,
         rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.08, bottom: 0.08 } },
         timeScale: { borderColor: tok("hair"), timeVisible: true, rightOffset: 6 },
         crosshair: { mode: lc.CrosshairMode.Normal },
       });
-      const s = ch.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down"),
+      const s = ch.addCandlestickSeries({ ...candleInk(),
         priceFormat: { type: "custom", formatter: (p: number) => price(p), minMove: 0.00000001 } });
       const line = (color: string, width: 1 | 2, extra: object = {}) =>
         ch.addLineSeries({ color, lineWidth: width, priceFormat: { type: "custom", formatter: (p: number) => price(p), minMove: 0.00000001 }, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra });

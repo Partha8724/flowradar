@@ -9,7 +9,7 @@ const LABEL: Record<Signal, string> = {
 };
 
 export default function SignalTag({ s }: { s: Signal }) {
-  return <span className={`sig sig-${s}`}>{LABEL[s] ?? s}</span>;
+  return <span className={`flowTag sig-${s}`}>{LABEL[s] ?? s}</span>;
 }
 
 export function DeltaBar({ buyPct }: { buyPct: number }) {

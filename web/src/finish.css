@@ -1,0 +1,126 @@
+/* Shared terminal surfaces. Keep positive/negative distinct from the gold navigation accent. */
+:root {
+  --bg:#0b0d10; --surface:#14171b; --surface-2:#1b1f25; --surface-3:#252b32;
+  --hair:#292e35; --hair-2:#3b434e; --row-hover:#20262e;
+  --text:#f3f5f7; --text-2:#c9cfd7; --text-3:#a4adba;
+  --up:#53e1ad; --down:#ff808b; --up-hi:#86f2c8;
+  --candle-up:#20ce96; --candle-down:#fb6071; --wick-up:#68ebba; --wick-down:#ff95a1;
+  --accent:#ffbd54; --accent-fill:#ffb332; --white-cta:#ffb538; --white-cta-hover:#ffc764;
+  --panel:linear-gradient(165deg,#ffffff05,transparent 175px),var(--surface);
+  --lift:inset 0 1px 0 #ffffff05,0 4px 12px #0002;
+  --card-edge:#343940; --card-top:#191c20; --solid:#121519; --solid-2:#191d22;
+  --r-xl:14px; --r-lg:10px; --r-md:8px;
+}
+body {background:var(--bg);font-family:var(--font);font-optical-sizing:auto}
+.app :is(button,input,select,textarea) {font-family:inherit;font-variant-numeric:tabular-nums}
+.app main :is(p,li,dt,dd,th,td) {font-variant-numeric:tabular-nums}
+.app .page :is(h1,h2,h3),.app .page .card h3,.app .mm :is(h1,h2,h3) {
+  font-family:var(--font);font-weight:670;letter-spacing:-.028em;line-height:1.22;text-wrap:balance
+}
+.app .page .pagehead h1,.app .page h1.display,.app .mm h1 {
+  font-weight:710;letter-spacing:-.043em;font-size:clamp(25px,2.3vw,36px)
+}
+.app .pagehead p,.app .deskTip,.app .sigwhy li,.app .page .lede {line-height:1.6;color:var(--text-2)}
+.app .page :is(.label,.foot2,.sub,dt),.app .mm small,.app .sb small {letter-spacing:.005em}
+.app .marketKicker,.app .chapternum,.app .termhead {font-size:11px;font-weight:680;letter-spacing:.085em;text-transform:uppercase}
+.app .page .card:not(.full):not(.card .card),.app .tablewrap,.app .scannerPage .terminal,
+.app .mm aside,.app .mm .mm-desk:not(.mm-wide),.app .sbDesk>div,.app .loginbox,.app .modal {
+  background:var(--panel);border-radius:var(--r-xl);box-shadow:var(--lift)
+}
+.app .tablewrap,.app .scannerPage .terminal,.app .mm aside,.app .mm .mm-desk,.app .sbDesk>div {border-color:var(--hair)}
+.app .card .card:not(.full) {box-shadow:none}
+.app .page .card.stat {border:1px solid var(--hair)}
+.app .stat .label,.app .termfoot dt,.app .siglv dt,.app .mm-stats,.app .sbStats span {
+  font-size:12px;line-height:1.4;font-weight:540;color:var(--text-2)
+}
+.app .stat .foot2 {font-size:12px;line-height:1.45;color:var(--text-3)}
+.app .stat .value,.app .scannerPage .stat .value,.app .termfoot dd,.app .sbStats b,.app .mm-stats strong {
+  letter-spacing:-.028em;font-weight:650;line-height:1.24;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.app .stat .value,.app .scannerPage .stat .value {font-size:clamp(21px,2vw,30px);margin:6px 0 3px}
+.app .termfoot dd,.app .sbStats b,.app .mm-stats strong {font-size:clamp(16px,1.4vw,21px)}
+.app .flowBuy,.app .termfoot>div:first-child,.app .siglong,.app [data-side="BUY"],.app .buybtn {--direction:var(--up)}
+.app .flowSell,.app .termfoot>div:nth-child(2),.app .sigshort,.app [data-side="SELL"],.app .sellbtn {--direction:var(--down)}
+.app .scannerPage .stats .card.stat:is(.flowBuy,.flowSell):not(.full),.app .termfoot>div:nth-child(-n+2) {
+  background:linear-gradient(120deg,color-mix(in srgb,var(--direction) 8%,transparent),transparent 92%),var(--surface);
+  box-shadow:inset 0 2px color-mix(in srgb,var(--direction) 55%,transparent)
+}
+.app .stat:is(.flowBuy,.flowSell) .label,.app .termfoot>div:nth-child(-n+2) dt {color:var(--direction)}
+.app .grid th,.app .mm th,.app .trow.thead {
+  color:var(--text-2);background:#1b2026;font-size:11px;font-weight:640;letter-spacing:.025em
+}
+.app .grid th.sorted {color:var(--accent)}
+.app .grid td,.app .mm td {font-size:13px;font-weight:480;border-bottom-color:#ffffff10}
+.app .grid td:is(.up,.down),.app .mm td:is(.mm-buy,.mm-sell),.app .grid .coincell b {font-weight:650}
+.app .mm tbody tr:hover,.app .grid tbody tr:not(.lockrow):hover td {background:var(--row-hover)}
+.app .grid td .sub {font-size:11.5px;line-height:1.4;color:var(--text-3)}
+.app .flowTag,.app .sideLabel {
+  display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:11.5px;line-height:1.4;
+  font-weight:640;padding:4px 8px;border-radius:6px;background:color-mix(in srgb,currentColor 8%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 18%,transparent)
+}
+.app .flowTag:is(.sig-HEAVY_BUY,.sig-HEAVY_SELL) {
+  background:color-mix(in srgb,currentColor 14%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 36%,transparent)
+}
+.app .card.sig {border-radius:14px;white-space:normal;border-top-color:var(--direction);font-size:14px;font-weight:450;line-height:1.55}
+.app .sig .sighead .row {flex-wrap:wrap}
+.app .sighead :is(.upbadge,.downbadge) {background:color-mix(in srgb,currentColor 10%,transparent);font-weight:710;letter-spacing:.035em}
+.app .sig .sigsetup b {font-size:15px;font-weight:650}
+.app .sig .sigwhy .label {font-size:13px;color:var(--text);font-weight:640}
+.app .sig .sigwhy li::marker {color:var(--direction)}
+.app .sig .sigwhy li {font-weight:440}
+.app .siglv {gap:8px}
+.app .siglv>div,.app .statgrid>div,.app .sigrate,.app .tradeitem {background:#0f1216;border-radius:9px;box-shadow:inset 0 0 0 1px #ffffff0d}
+.app .siglv>div {padding:10px 12px;overflow-wrap:anywhere}
+.app .siglv dd {font-size:16px;font-weight:630;letter-spacing:-.015em}
+.app .sigmeta,.app .sigflow {line-height:1.55}
+.app .mm .mm-buy {color:var(--up)}
+.app .mm .mm-sell {color:var(--down)}
+.app .zoneTape {--buy:var(--up);--sell:var(--down);background:#101317;border-color:var(--hair);border-radius:10px}
+.app .dbar,.app .ztRatio {background:var(--candle-down);border-radius:3px;overflow:hidden}
+.app .dbar .dbar-buy,.app .ztRatio>div {background:var(--candle-up);border-radius:0}
+.app .scannerPage .termbar,.app .termfoot,.app .termside {background:var(--surface)}
+.app .termchart,.app .sigplot,.app .zchart,.app .mm-chart {background:#101317}
+.app .termquote {align-items:center}
+.app .scannerPage .termprice {font-size:clamp(22px,2.1vw,34px);font-weight:660;letter-spacing:-.04em}
+.app .termquote :is(.up,.down) {font-size:12px;padding:3px 7px;border-radius:6px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.app .termhead {color:var(--text-3)}
+.app .tflow button {border-radius:8px}
+.app .tflow.on button,.app .sb .sbTiles button[aria-pressed=true],.app .mm-list button[aria-pressed=true] {
+  background:#282319;box-shadow:inset 0 0 0 1px #bb8c3a75;border-color:transparent
+}
+.app .tflow .dbar {height:5px}
+.app .chartReadout {font-variant-numeric:tabular-nums;font-weight:520;color:var(--text-2)}
+.app .seg {background:#0c0f13;border:1px solid var(--hair);border-radius:9px}
+.app .seg button {font-weight:570;border-radius:6px}
+.app .seg button.on {background:#302616;color:#ffcc79;box-shadow:inset 0 0 0 1px #765628}
+.app :is(button.primary,a.primary,.btn-white,.linkbtn,.planbadge,select,input.search,.tfield input) {border-radius:8px}
+.app .tfield {color:var(--text-2);font-weight:560}
+.app .tfield input,.app input.search,.app .mm input,.app select {background-color:#101317;border-color:var(--hair-2)}
+.app .tfield input:focus,.app input.search:focus {border-color:var(--accent)}
+.app .sidePicker button {min-height:42px;font-weight:670;font-size:14px}
+.app .seg button:is(.buyon,.sellon),.app .seg button[data-side]:not([data-side="all"])[aria-pressed=true] {
+  color:var(--direction);background:color-mix(in srgb,var(--direction) 14%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--direction) 45%,transparent)
+}
+.app .seg button.buyon {--direction:var(--up)}
+.app .seg button.sellon {--direction:var(--down)}
+.app button.primary:is(.buybtn,.sellbtn),.app button.primary:is(.buybtn,.sellbtn):hover:not(:disabled) {
+  background:var(--direction);color:#09110f;font-weight:720;border:1px solid transparent;min-height:42px;
+  box-shadow:inset 0 1px #ffffff45,0 2px 6px #0002
+}
+.app button.primary:is(.buybtn,.sellbtn):hover:not(:disabled) {filter:brightness(1.08)}
+.app button.primary:is(.buybtn,.sellbtn):disabled {filter:saturate(.4);opacity:.5;cursor:not-allowed}
+.app .sb .sbTiles button,.app .mm .mm-list button {border-radius:9px}
+.app .sb .sbTiles button:not([aria-pressed=true]) {background:#171b20;border-color:var(--hair)}
+.app .mm .mm-list button:not([aria-pressed=true]):hover,.app .sb .sbTiles button:not([aria-pressed=true]):hover {background:var(--row-hover)}
+@media(max-width:640px) {
+  .app .stat .label,.app .termfoot dt,.app .stat .foot2 {font-size:11.5px}
+  .app .grid td,.app .mm td {font-size:12px}
+  .app .sigs {grid-template-columns:minmax(0,1fr)}
+  .app .siglv>div {padding:9px}
+  .app .siglv dd {font-size:14px}
+  .app .siglv dd small {display:block;margin-top:2px}
+  .app .tfield input,.app input.search {font-size:16px}
+}

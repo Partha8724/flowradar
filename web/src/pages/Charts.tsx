@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import { useEffect, useRef, useState } from "react";
 import { ColorType, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { apiGet, ApiError } from "../api";
@@ -170,14 +171,14 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
     if (!el) return;
     const chart: IChartApi = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: tok("text-2"), fontSize: 12, fontFamily: "Inter Variable, -apple-system, system-ui, sans-serif", attributionLogo: false },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, ...axisType, attributionLogo: false },
       localization: { priceFormatter: (p: number) => price(p) },
-      grid: { vertLines: { color: tokA("text", 0.036) }, horzLines: { color: tokA("text", 0.067) } },
-      crosshair: { mode: 0, vertLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")}, horzLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")} },
+      grid: chartGrid,
+      crosshair: { mode: 0, vertLine:{color:tok("text-3"),labelBackgroundColor:"#435063"}, horzLine:{color:tok("text-3"),labelBackgroundColor:"#435063"} },
       rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderColor: tok("hair"), timeVisible: true, secondsVisible: false, rightOffset: 3 },
     });
-    const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+    const candles: ISeriesApi<"Candlestick"> = chart.addCandlestickSeries({ ...candleInk() });
     candles.attachPrimitive(layer as unknown as Parameters<typeof candles.attachPrimitive>[0]);
     const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, color: tokA("text", 0.18), lastValueVisible: false, priceLineVisible: false });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });

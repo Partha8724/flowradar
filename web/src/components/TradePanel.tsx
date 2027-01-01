@@ -120,9 +120,9 @@ export default function TradePanel({ market, symbol, base, d }: { market: Market
         <h3>Trade {base}</h3>
         <MoneySwitch />
       </div>
-      <div className="seg full">
-        <button className={side === "BUY" ? "on buyon" : ""} onClick={() => { setSide("BUY"); setReview(false); }}>Buy</button>
-        <button className={side === "SELL" ? "on sellon" : ""} onClick={() => { setSide("SELL"); setReview(false); }}>Sell</button>
+      <div className="seg full sidePicker" role="group" aria-label="Order side">
+        <button aria-pressed={side === "BUY"} data-side="BUY" className={side === "BUY" ? "on buyon" : ""} onClick={() => { setSide("BUY"); setReview(false); }}>Buy</button>
+        <button aria-pressed={side === "SELL"} data-side="SELL" className={side === "SELL" ? "on sellon" : ""} onClick={() => { setSide("SELL"); setReview(false); }}>Sell</button>
       </div>
       <div className="seg full small">
         <button className={type === "MARKET" ? "on" : ""} onClick={() => setType("MARKET")}>Market</button>
