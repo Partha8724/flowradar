@@ -65,14 +65,16 @@ async def run() -> int:
                         for width in (1366, 1869, 2560):
                             await pg.set_viewport_size({"width": width, "height": 960})
                             await pg.wait_for_timeout(300)
+                            # Exclude the vertical scrollbar when measuring both page margins.
+                            usable = await pg.evaluate("document.documentElement.clientWidth")
                             for selector in (".topbar nav", ".fr-intelligence .fi-layout", ".scannerPage .terminal", "#fr #home", "#fr #tools"):
                                 rect = await pg.locator(selector).first.bounding_box()
-                                if not rect or rect["x"] < -1 or rect["x"] > 32 or abs(width - rect["x"] - rect["width"]) > 32:
+                                if not rect or rect["x"] < -1 or rect["x"] > 32 or not -1 <= usable - rect["x"] - rect["width"] <= 32:
                                     problems.append(f"Dashboard width {width}: {selector} {rect}")
                                 print(f"Dashboard width {width}: {selector} {rect}")
                             if width >= 1869 and await pg.locator(".topbar nav").evaluate("n => n.scrollWidth > n.clientWidth + 1"):
                                 problems.append(f"Dashboard navigation clipped at {width}")
-                            if await pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
+                            if await pg.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1"):
                                 problems.append(f"Dashboard horizontal overflow at {width}")
                         await pg.set_viewport_size(vp)
                         await pg.wait_for_timeout(300)
