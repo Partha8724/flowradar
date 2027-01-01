@@ -8,6 +8,7 @@ import { hideSplash, inApp, wireBack } from "./native";
 import "@fontsource-variable/inter";
 import "./styles.css";
 import "./workspace.css";
+import "./finish.css";
 
 reportErrors(); // first, so even start-up errors are reported
 takeSeoHome(); // before React replaces #root

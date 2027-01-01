@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import { useEffect, useRef, useState } from "react";
 import { createChart, type UTCTimestamp } from "lightweight-charts";
 import { apiGet } from "../api";
@@ -38,10 +39,10 @@ function Candles({bars,trades,factor}:{bars:number[][];trades:Trade[];factor:num
   const series=useRef<ReturnType<ReturnType<typeof createChart>["addCandlestickSeries"]>|null>(null);
   useEffect(()=>{
     if(!ref.current)return;
-    const chart=createChart(ref.current,{autoSize:true,layout:{background:{color:"#101112"},textColor:"#bbbfc5"},
-      grid:{vertLines:{visible:false},horzLines:{color:"#232528"}},timeScale:{timeVisible:true,secondsVisible:false},
+    const chart=createChart(ref.current,{autoSize:true,layout:{background:{color:"#101317"},...axisType},
+      grid: chartGrid,timeScale:{timeVisible:true,secondsVisible:false},
       localization:{priceFormatter:(n:number)=>cash(n)}});
-    series.current=chart.addCandlestickSeries({upColor:"#37dc98",downColor:"#ff696f",borderVisible:false,wickUpColor:"#37dc98",wickDownColor:"#ff696f",
+    series.current=chart.addCandlestickSeries({...candleInk(),
       priceFormat:{type:"custom",minMove:factor===1?1e-12:0.01,formatter:cash}});
     if(factor!==1)for(const level of [500000,1000000]){
       series.current.createPriceLine({price:level,title:"Level",color:"#f3bc4a",lineWidth:1,lineStyle:2,axisLabelVisible:true});

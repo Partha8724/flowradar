@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { ApiError, apiGet } from "../api";
@@ -197,11 +198,11 @@ function BigChart({ id, sym, d, px, flow, win, setWin, on, history, tf, kind, to
     let gone = false;
     import("lightweight-charts").then((lc) => {
       if (gone) return;
-      const ch = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-2"), fontSize: 12, fontFamily: "Inter Variable, system-ui, sans-serif", attributionLogo: false },
-        grid: { vertLines: { color: tokA("text", 0.04) }, horzLines: { color: tokA("text", 0.067) } }, crosshair: { mode: 0, vertLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")}, horzLine:{color:tok("text-3"),labelBackgroundColor:tok("hair-2")} }, // the crosshair follows the pointer freely
+      const ch = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, ...axisType, attributionLogo: false },
+        grid: chartGrid, crosshair: { mode: 0, vertLine:{color:tok("text-3"),labelBackgroundColor:"#435063"}, horzLine:{color:tok("text-3"),labelBackgroundColor:"#435063"} }, // the crosshair follows the pointer freely
          rightPriceScale: { borderColor: tok("hair"), scaleMargins: { top: 0.06, bottom: 0.18 }, minimumWidth: el.clientWidth < 560 ? 58 : 84 },
         timeScale: { borderColor: tok("hair"), timeVisible: true, rightOffset: el.clientWidth < 560 ? 3 : 12, minBarSpacing: 2 }, localization: { priceFormatter: (p: number) => price(p) } });
-      const s = ch.addCandlestickSeries({ upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down") });
+      const s = ch.addCandlestickSeries({ ...candleInk() });
       const hist = () => ch.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
       const all = hist(), bought = hist();
       ch.priceScale("vol").applyOptions({ scaleMargins: { top: 0.87, bottom: 0 } });
@@ -221,7 +222,7 @@ function BigChart({ id, sym, d, px, flow, win, setWin, on, history, tf, kind, to
     if (!a || !long.length) return;
     const T = (x: Bar) => x.t as UTCTimestamp, shape = kind === "heikin" ? heikin(long) : long, flat = kind === "line" || kind === "area";
     const hidden = "rgba(0,0,0,0)";
-    a.s.applyOptions({ upColor: flat ? hidden : tok("up"), downColor: flat ? hidden : tok("down"), wickUpColor: flat ? hidden : tok("up"), wickDownColor: flat ? hidden : tok("down") });
+    a.s.applyOptions({ upColor: flat ? hidden : tok("candle-up"), downColor: flat ? hidden : tok("candle-down"), wickUpColor: flat ? hidden : tok("wick-up"), wickDownColor: flat ? hidden : tok("wick-down") });
     a.s.setData(shape.map((x) => ({ time: T(x), open: x.o, high: x.h, low: x.l, close: x.c })));
     if (flat && !a.flat) a.flat = a.ch.addAreaSeries({ lineColor: tok("accent"), lineWidth: 2, bottomColor: hidden, priceLineVisible: false, lastValueVisible: false });
     if (a.flat) {

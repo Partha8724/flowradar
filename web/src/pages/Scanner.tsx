@@ -162,15 +162,15 @@ export default function Scanner() {
         {winCollecting && <p className="small warnline">The {win} window is still filling after a server restart: {collectingText(winCollecting).toLowerCase()}.</p>}
       </div>
       <div className="stats depth">
-        <div className="card stat">
-          <div className="label">Bought ({win})</div>
+        <div className="card stat flowBuy">
+          <div className="label">Buy volume · {win}</div>
           <div className="value up">{rows.length ? usd(totals.buy) : placeholder}</div>
-          <div className="foot2">market buy orders</div>
+          <div className="foot2">Market buys</div>
         </div>
-        <div className="card stat">
-          <div className="label">Sold ({win})</div>
+        <div className="card stat flowSell">
+          <div className="label">Sell volume · {win}</div>
           <div className="value down">{rows.length ? usd(totals.sell) : placeholder}</div>
-          <div className="foot2">market sell orders</div>
+          <div className="foot2">Market sells</div>
         </div>
         <div className="card stat">
           <div className="label">Net flow ({win})</div>

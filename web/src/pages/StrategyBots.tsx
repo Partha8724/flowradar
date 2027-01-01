@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import { useEffect, useRef, useState } from "react";
 import { createChart, type UTCTimestamp } from "lightweight-charts";
 import { apiGet, apiPost } from "../api";
@@ -29,10 +30,10 @@ function Chart({data, model}:{data:ChartData;model:Model}) {
   const end=replay?data.events.find(e=>e.kind==="SELL"&&e.time>replay.time):null;
   useEffect(()=>{
     if (!ref.current) return;
-    const chart=createChart(ref.current,{autoSize:true,layout:{background:{color:"#101010"},textColor:"#c7c7c7"},
-      grid:{vertLines:{visible:false},horzLines:{color:"#212121"}},timeScale:{timeVisible:true,borderColor:"#393939"},
+    const chart=createChart(ref.current,{autoSize:true,layout:{background:{color:"#101317"},...axisType},
+      grid: chartGrid,timeScale:{timeVisible:true,borderColor:"#393939"},
       rightPriceScale:{borderColor:"#393939"},localization:{priceFormatter:(n:number)=>price(n)}});
-    const bars=chart.addCandlestickSeries({upColor:"#39d98b",downColor:"#ff7278",borderVisible:false,wickUpColor:"#39d98b",wickDownColor:"#ff7278"});
+    const bars=chart.addCandlestickSeries({...candleInk()});
     bars.setData(data.candles.map(([t,open,high,low,close])=>({time:stamp(t),open,high,low,close})));
     bars.setMarkers(data.events.map(e=>({time:stamp(e.time),position:e.kind==="BUY"?"belowBar":"aboveBar",
       shape:e.kind==="BUY"?"arrowUp":"arrowDown",color:e.kind==="BUY"?"#39d98b":"#ff7278",text:e.kind==="BUY"?"Buy":"Exit"})));

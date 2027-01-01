@@ -82,7 +82,7 @@ export default function Whales() {
         </div>
         <div className="seg">
           {(["all", "BUY", "SELL"] as const).map((s) => (
-            <button key={s} className={side === s ? "on" : ""} onClick={() => setSide(s)}>{s === "all" ? "Both" : s === "BUY" ? "Buys" : "Sells"}</button>
+            <button key={s} data-side={s} aria-pressed={side === s} className={side === s ? "on" : ""} onClick={() => setSide(s)}>{s === "all" ? "Both" : s === "BUY" ? "Buys" : "Sells"}</button>
           ))}
         </div>
         <select aria-label="Minimum size" value={min} onChange={(e) => setMin(Number(e.target.value))}>
@@ -116,7 +116,7 @@ export default function Whales() {
                   <td className="left muted">{time(w.time)}</td>
                   <td className="left"><span className="coincell"><CoinIcon base={w.symbol.replace(/USDT$/, "")} size={24} /><b>{w.symbol.replace(/USDT$/, "")}</b></span></td>
                   <td>{w.market === "spot" ? "Spot" : "Perp"}</td>
-                  <td className={w.side === "BUY" ? "up" : "down"}>{w.side === "BUY" ? "Market buy" : "Market sell"}</td>
+                  <td className={w.side === "BUY" ? "up" : "down"}><span className="sideLabel">{w.side === "BUY" ? "Market buy" : "Market sell"}</span></td>
                   <td className={`num ${w.side === "BUY" ? "up" : "down"}`}><b>{usd(w.usd)}</b></td>
                   <td className="num">{price(w.price)}</td>
                 </tr>

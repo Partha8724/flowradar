@@ -1,3 +1,4 @@
+import { candleInk, axisType, chartGrid } from "../chartStyle";
 import StrategyBots from "./StrategyBots";
 import ZoneLive from "../components/ZoneLive";
 import { useZoneFlow, type ZoneDef } from "../zones";
@@ -243,12 +244,12 @@ function SigChart({ s }: { s: Sig }) {
     let chart: IChartApi | null = null, gone = false;
     import("lightweight-charts").then((lc) => {
       if (gone) return;
-      chart = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, textColor: tok("text-3"), attributionLogo: false },
-        grid: { vertLines: { visible: false }, horzLines: { color: tokA("text", 0.04) } }, rightPriceScale: { borderColor: tok("hair") },
+      chart = lc.createChart(el, { autoSize: true, layout: { background: { type: lc.ColorType.Solid, color: "transparent" }, ...axisType, attributionLogo: false },
+        grid: chartGrid, rightPriceScale: { borderColor: tok("hair") },
         timeScale: { borderColor: tok("hair"), timeVisible: true }, localization: { priceFormatter: (p: number) => price(p) } });
       const lo = Math.min(s.sl, s.tp1, s.tp2, s.entry), hi = Math.max(s.sl, s.tp1, s.tp2, s.entry);
       const c = chart.addCandlestickSeries({
-        upColor: tok("up"), downColor: tok("down"), borderVisible: false, wickUpColor: tok("up"), wickDownColor: tok("down"),
+        ...candleInk(),
         // keep entry, stop and both targets on screen
         autoscaleInfoProvider: (base: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
           const r = base();
