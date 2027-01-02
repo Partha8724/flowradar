@@ -39,6 +39,7 @@ from . import truth, zoneflow
 from .visits import Visits
 from .upi import UpiError, UpiPay
 from .bot import Bot, Runner, demo_trader
+from .volume_trial import VolumeTrial
 from .btc_strats import StrategyHub
 from .memes import MemeFeed
 from .strategy_lab import Lab, signal as lab_signal
@@ -352,6 +353,13 @@ class FlowRadar:
                 keys = self.accounts.keys(aid)
                 if keys and self.accounts.items[aid].get("kind", "demo") == "demo":
                     self.bot.add_runner(aid, *keys)
+        self.volume_trial = None
+        if self.bot and "spot" in self.collectors:
+            try:
+                self.volume_trial = VolumeTrial(self.bot.dir / "spot_trial_v1.json")
+            except (ValueError, OSError, TypeError):
+                log.exception("Spot trial disabled: unreadable paper state")
+
         self._tasks = [
             asyncio.create_task(self._universe_loop()),
             asyncio.create_task(self._memory_log_loop()),
@@ -371,6 +379,9 @@ class FlowRadar:
             [asyncio.create_task(self.testrules.loop())] if self.testrules else []) + (
             [asyncio.create_task(c) for c in self.onchain.tasks()] if self.onchain else []) + [
             asyncio.create_task(c) for c in self.tg.tasks()] + [asyncio.create_task(self._visits_loop())]
+
+        if self.volume_trial:
+            self._tasks.append(asyncio.create_task(self.volume_trial.run(self.collectors["spot"])))
 
     async def cleanup(self, app: web.Application) -> None:
         for t in self._tasks:
@@ -2438,6 +2449,8 @@ class FlowRadar:
         if not self.bot:
             return web.json_response({"available": False})
         v = self.bot.arena.view()
+        if self.volume_trial:
+            v["volume_trial"] = self.volume_trial.view()
         v["backup"] = self.backup.view()
         v["database"] = self.bot.db.view()
         if not self._access(request).has("signals"):
