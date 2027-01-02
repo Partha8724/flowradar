@@ -40,16 +40,6 @@
 
 /* Let the market desk use the full desktop canvas. Keep the phone shell unchanged. */
 @media (min-width:761px){
-  .app:has(> main .fr-intelligence){
-    --desk-edge:clamp(16px,1vw,20px);
-  }
-  .app:has(> main .fr-intelligence) > :is(.topbar,.sitefoot),
-  .app main:has(.fr-intelligence) :is(.fr-intelligence,.marketCover.fr-front,.page.scannerPage){
-    width:100%;
-    max-width:none;
-    min-width:0;
-    padding-inline:var(--desk-edge);
-  }
   .app .fr-intelligence{
     padding-block:clamp(20px,1.6vw,32px);
     margin-bottom:0;
@@ -59,7 +49,4 @@
   .app .fr-intelligence .fi-card{padding:clamp(18px,1.25vw,26px)}
   .app .fr-intelligence .fi-quote{margin:12px 0 16px}
   .app .fr-intelligence .fi-tools{margin-top:16px}
-  .app .topbar:has(~ main .fr-intelligence) nav a{
-    padding-inline:clamp(6px,calc(2vw - 21px),15px);
-  }
 }

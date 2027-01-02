@@ -1,4 +1,4 @@
-"""Browser smoke test: opens all 8 routes (plus a coin page) on a desktop and a 390px phone and FAILS on any
+"""Browser smoke test: opens site routes on a desktop and a 390px phone and FAILS on any
 console error/warning, failed request, HTTP error or sideways scroll. Needs `pip install playwright` +
 `python -m playwright install chromium` and the built web app (cd web && npm run build).
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-ROUTES = ["memes", "zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "signals/bots", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001", "study", "charts/multi", "radar"]
+ROUTES = ["memes", "zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "signals/bots", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "bot/volume", "alerts", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001", "study", "charts/multi", "liquidations", "signals/record", "radar"]
 BASE = "http://127.0.0.1:8090"
 
 
@@ -59,6 +59,32 @@ async def run() -> int:
                 cur["route"] = route
                 await pg.goto(f"{BASE}/#/{route}")
                 await pg.wait_for_timeout(3000)
+                if name == "desktop" and route:
+                    # Check the actual page shells after lazy route CSS loads.
+                    for width in (1869, 2560):
+                        await pg.set_viewport_size({"width": width, "height": 960})
+                        await pg.wait_for_timeout(180)
+                        errors = await pg.evaluate("""() => {
+                            // The stable scrollbar gutter is outside the app's layout area.
+                            const w = document.querySelector('.app > main').getBoundingClientRect().width;
+                            const problems = [];
+                            if (innerWidth - w < 0 || innerWidth - w > 20) problems.push('constrained main ' + w);
+                            const pages = document.querySelectorAll('.app > main > :is(.page,.mm,.authpage)');
+                            if (!pages.length) problems.push('missing page shell');
+                            for (const el of [...pages, ...document.querySelectorAll('.topbar,.sitefoot')]) {
+                                const box = el.getBoundingClientRect();
+                                const style = getComputedStyle(el);
+                                const left = box.left + parseFloat(style.paddingLeft);
+                                const right = w - box.right + parseFloat(style.paddingRight);
+                                if (left < 0 || left > 24 || Math.abs(left - right) > 1)
+                                    problems.push(el.className + ' edges ' + left + '/' + right);
+                            }
+                            if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) problems.push('horizontal overflow');
+                            return problems;
+                        }""")
+                        problems.extend(f"{width}px #{route}: {e}" for e in errors)
+                    await pg.set_viewport_size(vp)
+                    await pg.wait_for_timeout(180)
                 if route == "":
                     await pg.locator(".fr-plane").wait_for()
                     if name == "desktop":
