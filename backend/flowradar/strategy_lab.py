@@ -102,6 +102,25 @@ def screen(m):
     return ""
 
 
+def entry_check(trades, cut):
+    """Diagnostic for new paper entries. No re-optimisation or changes to exits."""
+    if cut is None:
+        return "No recent period"
+    recent = [t["profit"] for t in trades if t["entry_time"] >= cut]
+    if len(recent) < 20:
+        return "Need 20 recent closes"
+    if not all(math.isfinite(x) for x in recent):
+        return "Invalid trade result"
+    # Raw trade returns are net of the model's costs, before allocation.
+    # Stress another 5 bps each way and remove the largest winner.
+    stress = [x - .001 for x in recent]
+    if sum(stress) - max(stress) <= 0:
+        return "Recent profits fail the cost and best-trade test"
+    if sum(stress[-10:]) <= 0:
+        return "Last 10 trades fail the cost test"
+    return ""
+
+
 def evaluate(symbol, tf, rows):
     out = {}
     models = {k: (s["name"], "FlowRadar preset · default settings", run(rows, s))
@@ -126,7 +145,8 @@ def evaluate(symbol, tf, rows):
         last = r.events[-1] if r.events else None
         ident = symbol + ":" + k
         out[ident] = dict(id=ident, name=name, rule=rule, symbol=symbol, tf=tf, metrics=m,
-                          excluded=screen(m), explain=explain(rows,k,last,r.status), state=r.status, last=last, events=r.events[-100:],
+                          excluded=screen(m), entry_block=entry_check(r.trades, (m.get("split") or {}).get("cut")),
+                          explain=explain(rows,k,last,r.status), state=r.status, last=last, events=r.events[-100:],
                           closed=int(rows[-1][0])+TF_MS[tf])
     return out
 
@@ -155,6 +175,8 @@ def signal(row, now):
         return "STALE"
     last = row["last"]
     if last and last["time"] + TF_MS[row["tf"]] == row["closed"] and now-row["closed"] < 900_000:
+        if last["kind"] == "BUY" and row.get("entry_block"):
+            return "WAIT"
         return last["kind"]
     return "HOLD" if row["state"]["in_trade"] else "WAIT"
 

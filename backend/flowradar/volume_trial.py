@@ -6,18 +6,31 @@ import math
 import time
 
 from .forward import quote
+from .universe import is_stock_token
 
 EXCLUDE = set("USDC FDUSD USDP USD1 DAI TUSD USDE USDS U EUR EURI GBP TRY BRL AUD MXN ZAR XUSD RLUSD".split())
 FEE, SLIP = .001, .0005
 
 
 def qualifies(row, day, bid, ask):
-    return (row["symbol"].endswith("USDT") and row["base"] not in EXCLUDE
+    return (row["symbol"].endswith("USDT") and row["base"] not in EXCLUDE and not is_stock_token(row["base"])
             and "5m" not in row["collecting"] and ask / bid <= 1.001
             and abs(row["price"] / ask - 1) < .01 and abs(row["chg24h"]) <= 20
             and row["volume_usd"] >= 100000 and row["trades"] >= 100
             and day.get("volume_usd", 0) >= 500000 and day.get("net_usd", 0) > 0
             and row["spike"] >= 2 and row["buy_usd"] >= 1.5 * row["sell_usd"] >= 0)
+
+
+def continuous(flow, now):
+    """Reject observed holes in the retained trade tape, including a replayed last print."""
+    recent = [t[0] / 1000 for t in flow.recent_trades if t[0] >= (now-30)*1000]
+    if not recent or not 0 <= now-recent[-1] <= 2:
+        return False
+    # Fast pairs may rotate through the entire 400-print buffer in under 30s.
+    limit = getattr(flow.recent_trades, "maxlen", None)
+    if len(recent) < 2 or (recent[0] > now-25 and len(recent) != limit):
+        return False
+    return all(0 <= b-a <= 5 for a, b in zip(recent, recent[1:]))
 
 
 class VolumeTrial:
@@ -26,6 +39,8 @@ class VolumeTrial:
         self.watch = {}
         self.days = {}
         self.last = 0
+        self.cool_until = {}
+        self.blocked = 0
         self.status = "Waiting for spot data"
         self.state = dict(balance=10., peak=10., drawdown=0., position=None, cooldown=0, day=-1,
                           start=10., count=0, total=0, wins=0, history=[], since=0)
@@ -43,7 +58,9 @@ class VolumeTrial:
 
     def view(self):
         s = self.state
-        return dict(balance=s["balance"], drawdown=s["drawdown"], trades=s["total"], wins=s["wins"],
+        gaps = [r for r in s["history"] if r["reason"] == "Data gap"]
+        return dict(gap_count=len(gaps), gap_pnl=sum(r["pnl"] for r in gaps),
+                    reviewed=len(s["history"]), blocked=self.blocked, balance=s["balance"], drawdown=s["drawdown"], trades=s["total"], wins=s["wins"],
                     since=s["since"], updated=self.last, status=self.status, history=s["history"][-10:][::-1])
 
     def step(self, now, rows, flows):
@@ -86,6 +103,8 @@ class VolumeTrial:
             s["history"] = (s["history"] + [dict(**p, exit=fill, closed=now, pnl=pnl, reason=reason)])[-500:]
             s.update(position=None, balance=equity, cooldown=now+300, total=s["total"]+1,
                      count=s["count"]+1, wins=s["wins"]+int(pnl > 0))
+            if self.gap:
+                self.cool_until[sym] = now + 1800
             self.gap = False
             self.status = "Cooling down"
             return
@@ -98,6 +117,7 @@ class VolumeTrial:
 
         # Only accept a daily stream snapshot observed to change since warmup.
         watch, ready = {}, []
+        self.blocked = 0
         for row in rows:
             sym = row["symbol"]
             f = flows.get(sym)
@@ -109,6 +129,10 @@ class VolumeTrial:
             self.days[sym] = (f.today, updated)
             prices = quote(f, now)
             if not updated or now - updated > 15 or not prices or not qualifies(row, f.today, *prices):
+                continue
+            # Skip unstable symbols before committing paper capital. Never relax exit freshness.
+            if now < self.cool_until.get(sym, 0) or not continuous(f, now):
+                self.blocked += 1
                 continue
             start, price, count = self.watch.get(sym, (now, row["price"], 0))
             if now - start > 90:

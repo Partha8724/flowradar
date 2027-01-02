@@ -13,7 +13,9 @@ import { price, usd } from "../format";
 import { tok, tokA } from "../theme";
 
 interface Rate { wins: number; losses: number; rate: number | null; avg_r?: number | null }
+interface TrialRow {trades:number; wins:number; avg:number|null}
 interface Sig {
+  confirmed?: boolean;
   symbol: string; side: "LONG" | "SHORT"; kind: string; setup: string; time: number; entry: number; sl: number; tp1: number; tp2: number; rr1: number;
   status: string; price: number; move: number; reasons: string[]; winrate: { coin: Rate | null; all: Rate }; spot_ok: boolean;
   flow: { whale_buys: number; whale_sells: number; whale_buy_usd: number; whale_sell_usd: number; hour_bought?: number; hour_sold?: number };
@@ -21,6 +23,7 @@ interface Sig {
 interface SetupRow extends Rate { name: string; paused?: boolean; test_dev_pct?: number; test_held_pct?: number; test_n?: number }
 interface Test { signals: number; dev_pct: number; held_pct: number; dev_gross: number; held_gross: number; coins: number; months: number; dev_until: string }
 interface View {
+  comparison?: {all:TrialRow; filtered:TrialRow};
   updated: number; error: string; lookahead_h: number; coins: number; source?: string; signals: Sig[]; setups: Record<string, SetupRow>;
   paused?: boolean; paused_since?: string; test?: Test;
 }
@@ -62,6 +65,7 @@ export default function Signals() {
   const [m, setM] = useState<Movers | null>(null);
   const [side, setSide] = useState<"all" | "LONG" | "SHORT">("all");
   const [activeOnly, setActiveOnly] = useState(true);
+  const [confirmedOnly, setConfirmedOnly] = useState(true);
   const [goodOnly, setGoodOnly] = useState(false);
   useEffect(() => {
     const load = () => {
@@ -73,7 +77,7 @@ export default function Signals() {
     return () => window.clearInterval(iv);
   }, []);
   const d = v && v !== "error" ? v : null;
-  const list = (d?.signals ?? []).filter((s) => (side === "all" || s.side === side) && (!activeOnly || s.status === "Active") && (!goodOnly || madeMoney(s.winrate) === true));
+  const list = (d?.signals ?? []).filter((s) => (!confirmedOnly || s.confirmed !== false) && (side === "all" || s.side === side) && (!activeOnly || s.status === "Active") && (!goodOnly || madeMoney(s.winrate) === true));
   return (
     <div className="page signals">
       <div className="pagehead">
@@ -84,6 +88,18 @@ export default function Signals() {
         </div>
       </div>
       <StrategyBots compact />
+      {d?.comparison && <section className="card">
+        <h3>Signal filter test · Historical only</h3>
+        <p className="small muted">Original setups across the loaded hourly history, including paused ones. The filter requires a 6-hour trend, a matching candle, 55% buying or selling pressure, 1.25× normal volume and reward covering risk after estimated costs.</p>
+        <div className="tablewrap"><table className="grid">
+          <thead><tr><th>Sample</th><th>Trades</th><th>Net wins</th><th>Win rate</th><th>Mean net / trade</th></tr></thead>
+          <tbody>{([d.comparison.all,d.comparison.filtered]).map((r,i)=><tr key={i}>
+            <td>{i?"Filtered":"All eligible"}</td><td>{r.trades}</td><td>{r.wins}</td>
+            <td>{r.trades?(100*r.wins/r.trades).toFixed(1)+"%":"—"}</td><td>{r.avg==null?"—":pc(r.avg,3)}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <p className="small muted">Next hourly open inside the stop and target, 0.15% costs per side. Requires 48 complete hours. Stop first on ambiguous candles. Timeouts exit at the final close. Trades may overlap. This test cannot enable a paused setup.</p>
+      </section>}
       {v === "error" && <p className="muted">Signals could not load. Try again in a minute.</p>}
       {d?.error && <p className="small warnline">{d.error}</p>}
       {d?.paused && d.test && (
@@ -97,6 +113,7 @@ export default function Signals() {
         <div className="seg">
           {(["all", "LONG", "SHORT"] as const).map((k) => <button key={k} className={side === k ? "on" : ""} onClick={() => setSide(k)}>{k === "all" ? "All" : k === "LONG" ? "Buy (spot and futures)" : "Sell (futures only)"}</button>)}
         </div>
+        <label className="chk small"><input type="checkbox" checked={confirmedOnly} onChange={e=>setConfirmedOnly(e.target.checked)} /> Confirmed setups only</label>
         <label className="chk small"><input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active only</label>
         <label className="chk small"><input type="checkbox" checked={goodOnly} onChange={(e) => setGoodOnly(e.target.checked)} /> Only setups that made money before</label>
         <span className="small muted">{d ? `Checked every hour on closed candles. Updated ${d.updated ? ago(d.updated) : "soon"}.${d.source ? ` Price history: ${d.source}.` : ""}` : ""}</span>
@@ -190,7 +207,7 @@ function SignalCard({ s, hours }: { s: Sig; hours: number }) {
           <span className={`badge ${long ? "upbadge" : "downbadge"}`}>{long ? "BUY" : "SELL"}</span>{!s.spot_ok && <span className="badge">Futures only</span>}</span>
         <span className={`status ${statusCls}`}>{s.status}</span>
       </header>
-      <div className="sigsetup"><b>{s.setup}</b> <span className="muted small">{ago(s.time)}</span></div>
+      <div className="sigsetup"><b>{s.setup}</b> {s.confirmed != null && <small>{s.confirmed?"Filter passed":"Outside filter"}</small>} <span className="muted small">{ago(s.time)}</span></div>
       <dl className="siglv">
         <div><dt>Entry</dt><dd>{price(s.entry)}</dd></div>
         <div><dt>Stop-loss</dt><dd className="down">{price(s.sl)} <small>{pct(s.sl)}</small></dd></div>
