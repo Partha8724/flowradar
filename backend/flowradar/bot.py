@@ -33,6 +33,7 @@ from typing import Any, Callable
 from .config import Settings
 from .engine import SymbolFlow
 from .ml import Head
+from .forward import screen
 from .trading import TradeError, Trader, floor_step
 
 log = logging.getLogger("flowradar.bot")
@@ -360,6 +361,8 @@ class Brain:
         self.cfg = cfg
         self.path = path
         self.heads = {"dir": Head(NF, seed=1), "long": Head(NF, seed=2), "short": Head(NF, seed=3)}
+        self.tape_time: dict[str, int] = {}
+        self.tape_id: dict[str, int] = {}
         self.samples: dict[str, deque[Pending]] = {}
         self.recent: deque[int] = deque(maxlen=1000)  # dir head: 1 = right
         self.recent_conf: deque[int] = deque(maxlen=300)
@@ -403,6 +406,10 @@ class Brain:
         self.recent_conf.clear()
         self.acc_history.clear()
         self.samples.clear()
+        self.tape_time.clear()
+        self.tape_id.clear()
+        self.features.clear()
+        self.signals.clear()
         self.drifts.clear()
         self.learned_trades = 0
         self.observed = 0
@@ -444,6 +451,8 @@ class Brain:
         for side, p, ev in (("LONG", s["p_long"], s["ev_long"]), ("SHORT", s["p_short"], s["ev_short"])):
             if p >= min_p and ev >= self.cfg.bot_min_ev_bps and (best is None or ev > best[2]):
                 best = (side, p, ev, s["tp"], s["sl"])
+        if best and s.get("checks", {}).get(best[0]) != "Pass":
+            return None
         return best
 
     def step(self, now: float, syms: list[str], flows: dict[str, SymbolFlow],
@@ -452,51 +461,73 @@ class Brain:
         t_ms = int(now * 1000)
         for sym in syms:
             f = flows.get(sym)
+            self.signals.pop(sym, None)
+            self.features.pop(sym, None)
             if f is None:
+                self.samples.pop(sym, None)
                 continue
             px = f.last_price
             q = self.samples.setdefault(sym, deque(maxlen=3000))
-            cur = f.current
-            hi = max(px, cur.high if cur and cur.trades else px)
-            lo = min(px, cur.low if cur and cur.trades and cur.low > 0 else px)
-            # 1) move every waiting snapshot forward and learn the ones whose result is known
+            tape = f.recent_trades
+            if not tape or not 0 <= t_ms - tape[-1][0] <= 5000 or not 0 < px < math.inf:
+                q.clear()
+                self.tape_time.pop(sym, None)
+                self.tape_id.pop(sym, None)
+                continue
+            # Old bucket highs/lows can precede the prediction. Process only new prints.
+            previous = self.tape_time.get(sym, tape[-1][0])
+            if (tape[-1][0] < previous or tape[-1][0] - previous > 5000 or
+                    (len(tape) == tape.maxlen and tape[0][0] > previous)):
+                q.clear()  # cannot reconstruct the first touch across lost data
+            # Exchange timestamps can trail the server clock. Keep the last observed
+            # print as the cursor rather than dropping late arrivals every step.
+            last_id = self.tape_id.get(sym, -1)
+            self.tape_id[sym] = tape[-1][5]
+            self.tape_time[sym] = tape[-1][0]
+            ticks = sorted((row[0], i, row[1]) for i, row in enumerate(tape)
+                           if (row[0] > previous or (row[0] == previous and row[5] > last_id))
+                           and row[0] <= t_ms and 0 < row[1] < math.inf)
             for s in list(q):
-                if px <= 0 or s.price <= 0:
-                    continue
-                s.hi, s.lo = max(s.hi or hi, hi), min(s.lo or lo, lo)
-                up_mv, dn_mv = (s.hi / s.price - 1) * 1e4, (1 - s.lo / s.price) * 1e4
-                timed_out = now - s.t >= horizon
-                if s.long_res < 0:
-                    if dn_mv >= s.dn:
-                        s.long_res = 0
-                    elif up_mv >= s.up:
-                        s.long_res = 1
-                    elif timed_out:
-                        s.long_res = 0
-                    if s.long_res >= 0 and self.heads["long"].learn(s.x, s.long_res, t_ms):
-                        self.drifts.append({"time": t_ms, "head": "long", "symbol": sym})
-                if s.short_res < 0:
-                    if up_mv >= s.dn:
-                        s.short_res = 0
-                    elif dn_mv >= s.up:
-                        s.short_res = 1
-                    elif timed_out:
-                        s.short_res = 0
-                    if s.short_res >= 0 and self.heads["short"].learn(s.x, s.short_res, t_ms):
-                        self.drifts.append({"time": t_ms, "head": "short", "symbol": sym})
+                expiry = int((s.t + horizon) * 1000)
+                timed_out = t_ms >= expiry
+                before = s.long_res, s.short_res
+                for ts, _, price in ticks:
+                    if ts > expiry or min(s.long_res, s.short_res) >= 0:
+                        break
+                    if ts <= s.t * 1000:
+                        continue
+                    move = (price / s.price - 1) * 1e4
+                    if s.long_res < 0:
+                        if move <= -s.dn:
+                            s.long_res = 0
+                        elif move >= s.up:
+                            s.long_res = 1
+                    if s.short_res < 0:
+                        if move >= s.dn:
+                            s.short_res = 0
+                        elif move <= -s.up:
+                            s.short_res = 1
                 if timed_out:
-                    move = (px / s.price - 1) * 1e4
-                    if abs(move) >= self.cfg.bot_min_move_bps:
-                        y = 1 if move > 0 else 0
-                        right = int((s.p_dir >= 0.5) == bool(y))
-                        self.recent.append(right)
-                        if abs(s.p_dir - 0.5) >= 0.1:
-                            self.recent_conf.append(right)
-                        self.heads["dir"].learn(s.x, y, t_ms)
+                    s.long_res = max(0, s.long_res)
+                    s.short_res = max(0, s.short_res)
+                for head, old, result in (("long", before[0], s.long_res), ("short", before[1], s.short_res)):
+                    if old < 0 <= result and self.heads[head].learn(s.x, result, t_ms):
+                        self.drifts.append({"time": t_ms, "head": head, "symbol": sym})
+                if timed_out:
+                    end = next((r[1] for r in reversed(tape) if max(s.t * 1000, expiry - 5000) < r[0] <= expiry), None)
+                    if end and 0 < end < math.inf:
+                        move = (end / s.price - 1) * 1e4
+                        if abs(move) >= self.cfg.bot_min_move_bps:
+                            y = int(move > 0)
+                            right = int((s.p_dir >= 0.5) == bool(y))
+                            self.recent.append(right)
+                            if abs(s.p_dir - 0.5) >= 0.1:
+                                self.recent_conf.append(right)
+                            self.heads["dir"].learn(s.x, y, t_ms)
                     q.remove(s)
             # 2) new snapshot + predictions
             x = build_features(f, book(sym), positions(sym), int(now))
-            if x is None:
+            if x is None or not all(map(math.isfinite, x)):
                 continue
             for h in self.heads.values():
                 h.scaler.observe(x)
@@ -504,7 +535,11 @@ class Brain:
             p_dir = self.heads["dir"].predict(x)
             p_long, p_short = self.heads["long"].predict(x), self.heads["short"].predict(x)
             up, dn = barriers(x, self.cfg)
-            fees = self._fees()
+            # Reserve one quoted spread for execution friction in addition to fees.
+            fees = self._fees() + max(0., float(f.book.get("spread_pct") or 0.) * 100)
+            checks = {side: screen(f, now, "ai", side, up, dn, fees,
+                                   x[I_TREND], x[I_ER], x[I_VOL5], x[I_RET300], x[I_FLOW10], x[I_FLOW60])
+                      for side in ("LONG", "SHORT")}
             ev_long = p_long * up - (1 - p_long) * dn - fees
             ev_short = p_short * up - (1 - p_short) * dn - fees
             if not q or now - q[-1].t >= self.cfg.bot_sample_sec:
@@ -514,7 +549,7 @@ class Brain:
             self.signals[sym] = {
                 "p": round(p_dir, 4), "p_long": round(p_long, 4), "p_short": round(p_short, 4),
                 "ev_long": round(ev_long, 2), "ev_short": round(ev_short, 2), "tp": up, "sl": dn,
-                "price": px, "reasons": self.reasons(x, best), "time": t_ms,
+                "price": px, "checks": checks, "reasons": self.reasons(x, best), "time": t_ms,
             }
         if int(now) % 300 == 0 and self.recent and (not self.acc_history or t_ms - self.acc_history[-1][0] > 200_000):
             self.acc_history.append([t_ms, self.accuracy(), self.accuracy(True), self.observed])
@@ -730,6 +765,10 @@ class Runner:
         if not self.running or now < self.paused_until or p.symbol not in self.settings.symbols:
             return
         name = self.bot.arena.by_key[p.strategy].name
+        if p.decision != "Pass":
+            for m in self._markets():
+                self.diag[self._k(p.symbol, m)] = f"{name} · paper only · {p.decision or 'unverified entry'}"
+            return
         for m in self._markets():
             k = self._k(p.symbol, m)
             why = self._gate(k, p.side, m, now)
@@ -750,7 +789,7 @@ class Runner:
             for k, _ in keys:
                 self.diag[k] = why
             return
-        if not sig or x is None or now * 1000 - sig["time"] > 5000:
+        if not sig or x is None or not 0 <= now * 1000 - sig["time"] <= 5000:
             for k, _ in keys:
                 self.diag[k] = "No fresh live data for this coin"
             return
@@ -761,6 +800,9 @@ class Runner:
             ev = sig["ev_long"] if bl == "LONG" else sig["ev_short"]
             msg = (f"Best is {bl}: {p * 100:.0f}% chance (needs {self.settings.confidence * 100:.0f}%), "
                    f"expected {ev:+.1f}bps after fees (needs +{self.cfg.bot_min_ev_bps:g})")
+            check = sig.get("checks", {}).get(bl)
+            if check and check != "Pass":
+                msg = f"Waiting · {check}. " + msg
             for k, _ in keys:
                 if k not in self.open and k not in self.pending:
                     self.diag[k] = msg

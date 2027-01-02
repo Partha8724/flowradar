@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -317,6 +318,72 @@ def r_multiple(s: Setup, result: str) -> float:
     return gross - 2 * COST * s.entry / risk
 
 
+def confirmed(cs, s):
+    """Fixed research rule, evaluated at the decision close without later bars."""
+    if s.t < 20 or s.t >= len(cs):
+        return False
+    window = cs[s.t-20:s.t+1]
+    if any(len(r) < 6 or not all(map(math.isfinite, r[:6])) or r[5] < 0 for r in window):
+        return False
+    if any(b[0]-a[0] != H for a,b in zip(window, window[1:])):
+        return False
+    bar = window[-1]
+    if len(bar) < 7 or not 0 <= bar[6] <= bar[5] or bar[5] <= 0:
+        return False
+    direction = 1 if s.side == "LONG" else -1
+    avg = sum(r[5] for r in window[:-1])/20
+    share = bar[6]/bar[5]
+    return (avg > 0 and bar[5] >= 1.25 * avg
+            and (share >= .55 if direction == 1 else share <= .45)
+            and direction * (bar[4] - window[-7][4]) > 0
+            and direction * (bar[4] - bar[1]) > 0
+            and abs(s.tp1-s.entry) - 2*COST*s.entry >= abs(s.entry-s.sl) + 2*COST*s.entry)
+
+
+def replay_net(cs, s):
+    """Require the full horizon even for early hits to avoid early-result bias."""
+    bars = cs[s.t+1:s.t+1+LOOKAHEAD]
+    if len(bars) != LOOKAHEAD:
+        return None
+    for i, bar in enumerate(bars, 1):
+        if (len(bar)<5 or bar[0] != cs[s.t][0]+i*H or
+                not all(0 < v < math.inf for v in bar[1:5]) or
+                not bar[3] <= min(bar[1],bar[4]) <= max(bar[1],bar[4]) <= bar[2]):
+            return None
+    entry = bars[0][1]
+    direction = 1 if s.side == "LONG" else -1
+    if direction*(entry-s.sl) <= 0 or direction*(s.tp1-entry) <= 0:
+        return None
+    exit_px = bars[-1][4]
+    for _, op, high, low, *_ in bars:
+        if (low <= s.sl if direction == 1 else high >= s.sl):
+            exit_px = min(op,s.sl) if direction == 1 else max(op,s.sl)
+            break
+        if (high >= s.tp1 if direction == 1 else low <= s.tp1):
+            exit_px = s.tp1
+            break
+    return (direction*(exit_px-entry)-COST*(entry+exit_px))/entry
+
+
+def comparison(cs, done):
+    pairs = []
+    for s, _ in done:
+        keep = confirmed(cs, s)
+        net = replay_net(cs, s)
+        if net is not None:
+            pairs.append((keep, net))
+    return pairs
+
+
+def scorecard(groups):
+    rows = [item for group in groups for item in group]
+    def report(values):
+        n = len(values)
+        return dict(trades=n, wins=sum(x > 0 for x in values),
+                    avg=sum(values)/n if n else None)
+    return {"all": report([x for _, x in rows]), "filtered": report([x for ok, x in rows if ok])}
+
+
 def history(cs: list[list[float]], sym: str = "") -> tuple[list[Struct], list[float], list[tuple[Setup, str]]]:
     h, l, o, c = [x[2] for x in cs], [x[3] for x in cs], [x[1] for x in cs], [x[4] for x in cs]
     a = atr_list(h, l, c)
@@ -378,6 +445,7 @@ class SignalEngine:
         self.whales_fn = whales_fn or (lambda: [])
         self.h1: dict[str, list[list[float]]] = {}
         self.d1: dict[str, list[list[float]]] = {}
+        self.replays: dict[str, list[tuple[bool, float]]] = {}
         self.hist: dict[str, list[tuple[Setup, str]]] = {}
         self.struct: dict[str, tuple[list[Struct], list[float]]] = {}
         self.d1_day: dict[str, int] = {}
@@ -446,6 +514,7 @@ class SignalEngine:
         st, a, done = history(cs, sym)
         self.struct[sym] = (st, a)
         self.hist[sym] = done
+        self.replays[sym] = comparison(cs, done)
         rec = getattr(self, "record", None)  # the public signal record (record.py), set by the server
         if rec is not None:
             live = live_setups()
@@ -602,13 +671,14 @@ class SignalEngine:
                 sigs.append({"symbol": sym, "side": s.side, "kind": s.kind, "setup": SETUP_NAMES[s.kind], "time": cs[s.t][0] + H,
                              "entry": s.entry, "sl": s.sl, "tp1": s.tp1, "tp2": s.tp2, "rr1": round(abs(s.tp1 - s.entry) / abs(s.entry - s.sl), 2),
                              "status": st, "price": last, "price_live": bool(lp), "move": round((last / s.entry - 1) * (1 if s.side == "LONG" else -1), 4),
-                             "reasons": reasons, "winrate": rate, "spot_ok": s.side == "LONG", "flow": self._flow(sym)})
+                             "confirmed": confirmed(cs, s), "reasons": reasons, "winrate": rate, "spot_ok": s.side == "LONG", "flow": self._flow(sym)})
         sigs.sort(key=lambda x: (x["status"] != "Active", -x["time"]))
         return {"updated": self.updated, "error": self.error, "lookahead_h": LOOKAHEAD, "coins": len(self.h1), "signals": sigs,
                 "source": SOURCE_NAMES.get(self.source, ""),
                 "setups": {k: {"name": v, **self._rate(k, None)["all"], "paused": k not in live,
                                "test_dev_pct": AUDIT[k][0], "test_held_pct": AUDIT[k][1], "test_n": AUDIT[k][2]}
                            for k, v in SETUP_NAMES.items()},
+                "comparison": scorecard(self.replays[k] for k in self.hist if k in self.replays),
                 "paused": not live, "paused_since": PAUSED_SINCE, "test": AUDIT_ALL}
 
     def coin(self, sym: str) -> dict | None:

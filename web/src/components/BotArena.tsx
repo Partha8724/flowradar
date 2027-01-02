@@ -21,7 +21,7 @@ export interface BoardRow {
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
 export interface ArenaView {
-  volume_trial?: { balance: number; drawdown: number; trades: number; wins: number; status: string; updated: number; since: number;
+  volume_trial?: { gap_count?: number; gap_pnl?: number; reviewed?: number; blocked?: number; balance: number; drawdown: number; trades: number; wins: number; status: string; updated: number; since: number;
     history: {symbol: string; at: number; closed: number; reason: string; entry: number; exit: number; pnl: number}[] };
   available: boolean; market: string; started: number; tracking_since?: number | null; min_trades?: number; min_t?: number; doubled?: number;
   database?: { permanent?: boolean }; fee_bps: number; maker?: boolean; maker_fee_bps?: number; board: BoardRow[]; best: string | null;
@@ -185,6 +185,10 @@ export default function BotArena({ following, onFollow }: { following?: string; 
         <p className="muted small">Shared server simulation, separate from your browser session. One position at a time, up to $5.
           Includes 0.10% fees and 0.05% slippage per side. New entries pause after 10 closes or a 3% settled loss for the UTC day.</p>
         {trial.since > 0 && <p className="muted small">Started {new Date(trial.since*1000).toLocaleString()} · Updated {new Date(trial.updated*1000).toLocaleString()}</p>}
+        {trial.gap_count != null && <p className="small">
+          Data gaps ended {trial.gap_count} of {trial.reviewed} stored trades · {(trial.gap_pnl ?? 0).toFixed(4)} USDT included in results.
+          {" "}{trial.blocked} candidates skipped at the last entry scan for interrupted data or cooldown.
+        </p>}
         <details><summary>Recent closed positions</summary>
           {!trial.history.length && <p>No closed trades yet.</p>}
           {trial.history.map(t => <p key={t.closed} className="small">
@@ -220,6 +224,8 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 <p>New paper trades only. Entry filters check data age, depth, costs, volatility and direction. Skips count as zero. Totals add equal-size trade returns.</p>
                 {r.forward.total > 0 && <>
                   <p>Baseline {bps(r.forward.net)} · Filtered {r.forward.kept ? bps(r.forward.kept_net) : "No entries"}</p>
+                  <p>Average per trade · All {bps(r.forward.net/r.forward.total)} · Passed {r.forward.kept ? bps(r.forward.kept_net/r.forward.kept) : "—"}</p>
+                  {r.forward.kept < 100 && <p>Fewer than 100 passing paper trades. Early results can change sharply.</p>}
                   {r.forward.kept > 0 && <p>{r.forward.wins} wins · Worst filtered drop {bps(-r.forward.drawdown)}</p>}
                   {Object.entries(r.forward.reasons).map(([why,n]) => <div key={why}>{why} · {n}</div>)}
                   <p>Baseline by exit</p>
