@@ -3,6 +3,7 @@ import {defaults,simulate,valid,type Rule} from "../deskMath";
 import {cleanBars,gaps,spacing} from "../marketBars";
 import {apiGet} from "../api";
 import {price} from "../format";
+import TestPlot from "./TestPlot";
 import type {Pane} from "../pages/Charts";
 
 type Test=ReturnType<typeof simulate>;
@@ -24,7 +25,7 @@ function Score({title,result}:{title:string;result:Test}){
     </details>}
   </article>
 }
-export default function StrategyDesk({pane}:{pane:Pane}){
+export default function StrategyDesk({pane,chart=false}:{pane:Pane;chart?:boolean}){
   const [rule,set]=useState(defaults);
   const [bars,update]=useState<number[][]>([]);
   const [err,warn]=useState("Loading closed market candles…");
@@ -75,6 +76,7 @@ export default function StrategyDesk({pane}:{pane:Pane}){
     {unavailable&&<p>Buy-side volume unavailable. Set minimum buy share to zero to omit that condition.</p>}
     {err&&<p role="status">{err}</p>}
     <p className="muted small">{source} · {history.length} historical bars. {running?"Forward session frozen to the original rule and history.":""} Signals fill at the next open. Both sides include 0.10% fee and 0.05% slippage. Stop first if both levels trade in a bar. Full simulated capital per trade, no leverage or funding. Each period starts flat.</p>
+    {chart&&first&&last&&<TestPlot bars={bars} split={split} trades={[...first.trades,...last.trades,...(forward?.trades??[])]}/>}
     {first&&last&&<div className="deskTiles">
       <Score title="First 70%" result={first}/><Score title="Later 30% · holdout" result={last}/>
       {forward&&<Score title="Forward paper session" result={forward}/>}

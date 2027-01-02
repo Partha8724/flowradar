@@ -1,0 +1,28 @@
+.practiceLab {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;padding-block:24px;font-variant-numeric:tabular-nums}
+.practiceLab :is(h1,h3,p){margin:0}
+.practiceLab h1{font-size:clamp(30px,3vw,52px);letter-spacing:-.05em}
+.practiceLab .labBadge{background:#15342d;color:#94f5cd;border:1px solid #235948;padding:7px 12px;border-radius:30px;font-size:13px}
+.practiceLab .labModes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.practiceLab .labModes a{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--hair);border-radius:10px;padding:clamp(12px,1.4vw,22px);font-size:clamp(14px,1.2vw,19px);font-weight:650;color:var(--text);text-decoration:none}
+.practiceLab .labModes small{font:12px monospace;opacity:.72}
+.practiceLab .labModes a:hover{border-color:#70dcb7}
+.practiceLab .labModes [aria-current]{background:linear-gradient(115deg,#183b34,#0c211e);border-color:#51b793;color:#9afbd6}
+.practiceLab form input{width:9em}
+.practiceLab .deskPanel{margin:0}
+.practiceLab .labLive{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,24%);gap:14px}
+.practiceLab .labLive>div{min-width:0}
+.practiceLab .labLive .candles{height:clamp(360px,52vh,670px)}
+.practiceLab .labLive input{display:block;width:100%;margin-top:6px}
+.practiceLab .labActions{display:flex;gap:8px}
+.practiceLab .labActions button{flex:1;background:#69e2b5;color:#051710;border:0;font-weight:700;min-height:44px}
+.practiceLab .labActions button+button{background:#ff8592}
+.practiceLab .labActions button:disabled{opacity:.45}
+.practiceLab .labLive small{color:var(--text-2);line-height:1.55}
+.practiceLab .labPlot{width:100%;min-width:0;height:clamp(290px,40vh,560px)}
+@media(max-width:900px){
+  .practiceLab .labLive{grid-template-columns:minmax(0,1fr)}
+  .practiceLab .labModes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .practiceLab .labModes a{gap:7px;padding:12px 8px}
+  .practiceLab .labLive .candles{height:320px}
+}
+@media(max-width:400px){.practiceLab .labModes small{display:none}}

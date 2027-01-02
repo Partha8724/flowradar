@@ -64,7 +64,7 @@ export default function Learn({ parts }: { parts: string[] }) {
         {TABS.map(([k, href, label]) => <a key={k} href={href} className={k === tab ? "on" : ""} aria-current={k === tab ? "page" : undefined}>{label}</a>)}
       </nav>
       {tab === "lessons" && ((parts[0] || "").toLowerCase() === "lesson" ? <LessonPlayer id={parts[1] || ""} /> : <LessonPath />)}
-      {tab === "practice" && <Practice />}
+      {tab === "practice" && <><a href="#/practice">Open replay, strategy tests and live practice ↗</a><Practice /></>}
       {tab === "chart" && <ChartView parts={parts} />}
       {tab === "words" && <Words />}
       <p className="small muted disclaimer">{"For learning. A pattern or level is a hint, never a sure thing. Not financial advice."}</p>
@@ -134,6 +134,7 @@ function ChartView({ parts }: { parts: string[] }) {
           <input className="search" placeholder="Any coin, e.g. PEPE" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Coin" />
         </form>
         <div className="seg">
+          <a className="small" href={`#/practice/replay/futures/${coin}USDT/${tf}`}>Replay & practice ↗</a>
           {TFS.map(([k, label]) => <button key={k} className={k === tf ? "on" : ""} onClick={() => go(coin, k)} title={label}>{k}</button>)}
         </div>
       </div>

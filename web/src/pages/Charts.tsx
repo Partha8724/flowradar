@@ -134,6 +134,7 @@ function MultiCharts({ tabs }: { tabs: React.ReactNode }) {
       <div className="deskRow deskTabs" role="group" aria-label="Trading workspace">
         {["Charts","Liquidity","Strategy builder","Discovery","Performance"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>open(t)}>{t}</button>)}
         <a href={"#/alerts/"+panes[chosen].coin}>Create alert ↗</a>
+        <a href={["#/practice/replay",panes[chosen].market,panes[chosen].coin+"USDT",panes[chosen].interval].join("/")}>Practice ↗</a>
         <a href={"#/charts/big/"+panes[chosen].coin}>Drawing tools ↗</a>
       </div>
       {tab!=="Charts"&&<DeskPanel key={[tab,chosen,panes[chosen].coin,panes[chosen].market,panes[chosen].interval].join("/")} tab={tab} pane={panes[chosen]} pick={coin=>{setPane(chosen,{coin});open("Charts")}}/>}

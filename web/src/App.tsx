@@ -31,6 +31,7 @@ const Signals = lazy(() => import("./pages/Signals"));
 const SignalRecord = lazy(() => import("./pages/Record"));
 const Alerts = lazy(() => import("./pages/Alerts"));
 const LiqMap = lazy(() => import("./pages/LiqMap"));
+const Practice = lazy(() => import("./pages/Practice"));
 const Charts = lazy(() => import("./pages/Charts"));
 import AppBanner from "./components/AppBanner";
 import AppUpdate from "./components/AppUpdate";
@@ -198,7 +199,7 @@ const TITLES: Record<string, string> = {
   admin: "Owner", owner: "Owner",
   zones: "Live Zones: real buys and sells in every zone",
   truth: "Truth Check: is this trading tip good or a trick?",
-  alerts: "Price, whale and liquidation alerts", liquidations: "Liquidation map", charts: "Charts: several coins on one screen",
+  alerts: "Price, whale and liquidation alerts", liquidations: "Liquidation map", practice: "Practice · Replay and paper trading", charts: "Charts: several coins on one screen",
 };
 
 const DESCRIPTIONS: Record<string, string> = {
@@ -224,6 +225,7 @@ const DESCRIPTIONS: Record<string, string> = {
   truth: "Paste any crypto trading tip and see if it won, how often luck alone wins the same trade, and if the leverage is too dangerous.",
   alerts: "Crypto alerts for price levels, fast moves, whale trades, liquidations and heavy buying or selling. One alert free on BTC and ETH.",
   liquidations: "Liquidation heatmap: estimated levels where leveraged longs and shorts would be force-closed, with real liquidations from Binance and OKX.",
+  practice: "Replay candles, test rules and practice with simulated funds on live markets.",
   charts: "Up to four live crypto charts on one screen, each with its own coin, market and timeframe.",
 };
 
@@ -342,6 +344,9 @@ export default function App() {
   } else if (parts[0] === "liquidations") {
     page = <LiqMap symbol={parts[1]?.toUpperCase()} />;
     active = "charts";
+  } else if (parts[0] === "practice") {
+    page = <Practice parts={parts.slice(1)} />;
+    active = "practice";
   } else if (parts[0] === "charts") {
     page = <Charts parts={parts.slice(1)} />;
     active = "charts";
@@ -400,7 +405,7 @@ export default function App() {
           <span>FlowRadar</span>
         </a>
         <nav>
-          {[...NAV.slice(0, 2), ["radar", "#/radar", "Radar"] as [string,string,string], ["study", "#/study", "Study"] as [string,string,string], ...NAV.slice(2,4), ["memes", "#/memes", "Meme Tokens"] as [string,string,string], ["zones", "#/zones", "Live Zones"] as [string, string, string], ["charts", "#/charts", "Charts"] as [string, string, string], ...NAV.slice(4, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ["truth", "#/truth", "Truth Check"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
+          {[...NAV.slice(0, 2), ["radar", "#/radar", "Radar"] as [string,string,string], ["study", "#/study", "Study"] as [string,string,string], ...NAV.slice(2,4), ["memes", "#/memes", "Meme Tokens"] as [string,string,string], ["zones", "#/zones", "Live Zones"] as [string, string, string], ["charts", "#/charts", "Charts"] as [string, string, string], ["practice", "#/practice", "Practice"] as [string,string,string], ...NAV.slice(4, 6), ["strategies", "#/strategies", "Strategies"] as [string, string, string], ["learn", "#/learn", "Learn"] as [string, string, string], ["truth", "#/truth", "Truth Check"] as [string, string, string], ...NAV.slice(6)].map(([k, href, label]) => (
             <a key={k} className={active === k ? "on" : ""} href={href}>{label}</a>
           ))}
           {billing?.enabled && <a className={parts[0] === "pricing" ? "on" : ""} href="#/pricing">Pricing</a>}

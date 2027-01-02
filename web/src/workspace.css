@@ -145,7 +145,7 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
   .app > main :is(section[id],h2[id],h3[id],[id].card,.sectiontitle,.stout,.tcout) {
     scroll-margin-top:calc(134px + env(safe-area-inset-top,0px));
   }
-  .app > .topbar nav a {padding-inline:clamp(6px,calc(2vw - 21px),15px)}
+  .app > .topbar nav a {padding-inline:clamp(5px,calc(2vw - 24px),12px)}
   .app > .topbar {
     display:grid;grid-template-columns:auto minmax(0,1fr);
     grid-template-rows:62px 56px;height:auto;gap:0;

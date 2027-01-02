@@ -36,8 +36,8 @@ function loadError(e: unknown): string {
  * Bar replay, like TradingView's: pick a moment in the past, then play the candles after it one at a time
  * (the future stays hidden) and practise buying and selling with a pretend $10,000 account.
  */
-export default function Replay({ market, symbol, interval: firstInterval, onExit, compact = false }: {
-  market: Market; symbol: string; interval: string; onExit: () => void; compact?: boolean;
+export default function Replay({ market, symbol, interval: firstInterval, onExit, onTimeframe, compact = false }: {
+  market: Market; symbol: string; interval: string; onExit: () => void; compact?: boolean; onTimeframe?: (tf:string)=>void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -223,6 +223,7 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
   };
 
   const changeInterval = (iv: string) => {
+    onTimeframe?.(iv);
     setPlaying(false);
     if (picking) {
       setIntervalKey(iv);

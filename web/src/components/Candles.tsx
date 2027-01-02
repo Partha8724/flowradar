@@ -15,9 +15,9 @@ const INTERVALS: [string, number][] = [["1m", 60], ["5m", 300], ["15m", 900], ["
 type Candle = { t: number; o: number; h: number; l: number; c: number; v: number; b: number }; // v = total $, b = bought $
 
 /** Candles with real buy vs sell volume underneath. Green part of each volume bar = bought, red = sold. */
-export default function Candles({ market, symbol, model }: { market: Market; symbol: string; model: FocusModel }) {
+export default function Candles({ market, symbol, model, practice }: { market: Market; symbol: string; model: FocusModel; practice?: {interval:string; change:(tf:string)=>void} }) {
   const box = useRef<HTMLDivElement>(null);
-  const [interval, setIntervalKey] = useState("1m");
+  const [interval, setIntervalKey] = useState(practice?.interval ?? "1m");
   const [legend, setLegend] = useState<Candle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<string>("binance");
@@ -162,10 +162,12 @@ export default function Candles({ market, symbol, model }: { market: Market; sym
           <ZonePick layer={layer} symbol={symbol} tf={interval} />
           <div className="seg small">
             {INTERVALS.map(([k]) => (
-              <button key={k} className={interval === k ? "on" : ""} onClick={() => setIntervalKey(k)}>{k}</button>
+              <button key={k} className={interval === k ? "on" : ""} onClick={() => { setIntervalKey(k); practice?.change(k); }}>{k}</button>
             ))}
           </div>
-          <button className="small replaybtn" onClick={() => setReplay(true)} title="Bar replay: play past candles one by one and practise">⏪ Replay</button>
+          {!practice && <><button className="small replaybtn" onClick={() => setReplay(true)} title="Bar replay: play past candles one by one and practise">⏪ Replay</button>
+            {symbol.endsWith("USDT") && <a className="small" href={`#/practice/live/${market}/${symbol}/${interval}`}>Practice ↗</a>}
+          </>}
         </div>
       </div>
       <div className="clegend small">

@@ -35,6 +35,7 @@ const ROW_ICONS: Record<string, JSX.Element> = {
   forex: svg(<path d="M3 17h18l-3-6H6l-3 6ZM7 11l2-4h6l2 4" />),
   bot: svg(<><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5" /></>),
   strategies: svg(<path d="m3 17 6-6 4 4 8-8M15 7h6v6" />),
+  practice: svg(<><circle cx="12" cy="12" r="9"/><path d="M10 8v8l6-4z"/></>),
   charts: svg(<><rect x="3.5" y="4" width="7.5" height="7" rx="1.5" /><rect x="13" y="4" width="7.5" height="7" rx="1.5" /><rect x="3.5" y="13" width="7.5" height="7" rx="1.5" /><rect x="13" y="13" width="7.5" height="7" rx="1.5" /></>),
   liquidations: svg(<><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11Z" /><path d="M9.5 15.5h5" /></>),
   zones: svg(<><rect x="4" y="5" width="16" height="4.5" rx="1" /><rect x="4" y="14.5" width="16" height="4.5" rx="1" /><path d="m4 12.5 5-1.5 4 2 7-2.5" /></>),
@@ -52,7 +53,7 @@ const ROW_ICONS: Record<string, JSX.Element> = {
 interface Row { key: string; href: string; label: string; note?: string }
 
 /** The pages that live under "More": the tab lights up while you are on one of them. */
-export const MORE_ROUTES = ["study", "radar", "zones", "truth", "whales", "charts", "liquidations", "alerts", "metals", "forex", "bot", "strategies", "account", "pricing", "help", "support", "app", "terms", "privacy", "refunds", "me", "signin", "signup", "forgot"];
+export const MORE_ROUTES = ["study", "radar", "zones", "truth", "whales", "charts", "practice", "liquidations", "alerts", "metals", "forex", "bot", "strategies", "account", "pricing", "help", "support", "app", "terms", "privacy", "refunds", "me", "signin", "signup", "forgot"];
 
 /** Which tab is lit for a route (the first part of the hash, e.g. "whales"). Coin pages light none. */
 export function tabFor(route: string): Tab | null {
@@ -126,6 +127,7 @@ function MoreSheet({ onClose, route, accounts, user, pricing }: { onClose: () =>
       { key: "truth", href: "#/truth", label: "Truth Check", note: "Paste a trading tip, see if it is a trick" },
       { key: "whales", href: "#/whales", label: "Whales & big orders", note: "Big trades and big orders, live" },
       { key: "forex", href: "#/forex", label: "Forex & gold", note: "Gold, silver and currency pairs" },
+      { key: "practice", href: "#/practice", label: "Practice", note: "Replay, test rules and paper trade" },
       { key: "charts", href: "#/charts", label: "Charts", note: "Up to 4 coins on one screen" },
       { key: "liquidations", href: "#/liquidations", label: "Liquidation map", note: "Where longs and shorts could be force-closed" },
       { key: "alerts", href: "#/alerts", label: "Alerts", note: "Price, whales, liquidations, order flow" },
