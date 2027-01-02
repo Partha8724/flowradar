@@ -126,6 +126,7 @@ function ChartCard({ coin, tf, onTf, px, day, ind, paid, children }: { coin: str
       <div className="row wrap" style={{ gap: 10 }}><CoinIcon base={coin} size={28} /><b className="zsym">{coin}/USDT</b><b className="num zpx">{px ? price(px) : ""}</b>{day && <span className="small muted">{tf} chart</span>}</div>
       <div className="chartbar">
         <div className="seg" role="group" aria-label="Time frame">{TFS.map((t) => <button key={t} className={t === tf ? "on" : ""} aria-pressed={t === tf} onClick={() => onTf(t)}>{t}</button>)}</div>
+        <a className="small" href={`#/practice/replay/futures/${coin}USDT/${tf}`}>Replay & practice ↗</a>
         <select value={kind} onChange={(e) => setKind(e.target.value as Kind)} aria-label="Chart type">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <IndicatorMenu on={ind.on} toggle={ind.toggle} paid={paid} />
         <button aria-pressed={floating} onClick={()=>floatTools(!floating)}>{floating?"Dock tools":"Float tools"}</button>

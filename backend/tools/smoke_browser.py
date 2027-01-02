@@ -15,7 +15,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-ROUTES = ["memes", "zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "signals/bots", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "bot/volume", "alerts", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001", "study", "charts/multi", "liquidations", "signals/record", "radar"]
+ROUTES = ["memes", "zones", "zones/ETH/1h", "truth", "learn", "learn/ETH/15m", "today", "", "whales", "forex", "bot", "account", "pricing", "terms", "help", "privacy", "refunds", "app", "signals", "signals/bots", "strategies", "strategies/test", "strategies/ETHUSDT", "strategies/ETHUSDT/b9", "strategies/b7", "bot/arena", "bot/volume", "alerts", "whales/positions", "coin/spot/BTCUSDT", "signin", "signup", "forgot", "whales/wallets", "whales/bigtraders", "whales/traders", "whales/traders/0x0000000000000000000000000000000000000001", "study", "charts/multi", "liquidations", "signals/record", "practice", "practice/pool/" + "A"*44, "practice/live/spot/BTCUSDT/15m", "practice/test/futures/BTCUSDT/1h", "practice/challenges", "radar"]
 BASE = "http://127.0.0.1:8090"
 
 
@@ -41,7 +41,7 @@ async def run() -> int:
             async def meme_fixture(route):
                 if "?pool=" in route.request.url:
                     await route.fulfill(json=dict(tape=1800000000, chart=1800000000,
-                        bars=[[1800000000, .0004, .001, .0003, .0005]],
+                        bars=[[1700000040 + i*60, .0004, .001, .0003, .0005] for i in range(40)],
                         trades=[dict(id="1", tx="test", wallet="B"*44, time=1800000000,
                                      side="buy", usd=1000, price=.0005)]))
                 else:
@@ -130,6 +130,15 @@ async def run() -> int:
                     await pg.get_by_role("button", name="Restore").click()
                     await pg.get_by_label("Minimum swap").select_option("500000")
                     await pg.get_by_text("No matching swaps").wait_for(timeout=5000)
+                if route.startswith("practice/pool/"):
+                    await pg.get_by_role("button", name="Random start").click(timeout=8000)
+                    await pg.locator(".replaybuy").click(timeout=5000)
+                    await pg.get_by_role("button", name="Next ›").click(timeout=5000)
+                    await pg.get_by_role("button", name="Close position").click(timeout=5000)
+                    await pg.get_by_text("1 closed trade", exact=False).first.wait_for(timeout=5000)
+                if route.startswith("practice/live/"):
+                    await pg.get_by_role("button", name="Buy · Long").wait_for(timeout=5000)
+                    assert not await pg.get_by_role("button", name="Sell · Short").count()
                 if route == "charts/multi":
                     tools = pg.get_by_role("group", name="Trading workspace")
                     await pg.get_by_role("button", name="Spot / futures", exact=True).click()

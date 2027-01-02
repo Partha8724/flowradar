@@ -36,8 +36,8 @@ function loadError(e: unknown): string {
  * Bar replay, like TradingView's: pick a moment in the past, then play the candles after it one at a time
  * (the future stays hidden) and practise buying and selling with a pretend $10,000 account.
  */
-export default function Replay({ market, symbol, interval: firstInterval, onExit, compact = false }: {
-  market: Market; symbol: string; interval: string; onExit: () => void; compact?: boolean;
+export default function Replay({ market, symbol, interval: firstInterval, onExit, onTimeframe, snapshot, compact = false }: {
+  market: Market; symbol: string; interval: string; onExit: () => void; compact?: boolean; snapshot?: number[][]; onTimeframe?: (tf:string)=>void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -70,9 +70,10 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
   const finished = useCallback((rows: number[][], step: number) => toBars(rows).filter((b) => b.t + step <= Date.now() / 1000), []);
 
   const fetchBars = useCallback(async (end: number, step: number, iv: string): Promise<Bar[]> => {
+    if (snapshot) return finished(snapshot,step);
     const j = await apiGet<{ candles: number[][] }>(`/api/klines/${market}/${symbol}?interval=${iv}&limit=${LIMIT}${end ? `&end=${end}` : ""}`);
     return finished(j.candles ?? [], step);
-  }, [market, symbol, finished]);
+  }, [market, symbol, finished, snapshot]);
 
   // ---------------------------------------------------------------- the chart (one per timeframe)
   useEffect(() => {
@@ -223,6 +224,7 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
   };
 
   const changeInterval = (iv: string) => {
+    onTimeframe?.(iv);
     setPlaying(false);
     if (picking) {
       setIntervalKey(iv);
@@ -259,7 +261,7 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
     // out of loaded candles: fetch the next page, or stop at the newest finished candle
     const lastT = bars[bars.length - 1]?.t ?? 0;
     if (more.current) return;
-    if (lastT + 2 * secs > Date.now() / 1000) {
+    if (snapshot || lastT + 2 * secs > Date.now() / 1000) {
       setPlaying(false);
       setAtEnd(true);
       return;
@@ -286,7 +288,7 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
       .finally(() => {
         more.current = false;
       });
-  }, [cursor, bars, secs, interval, fetchBars]);
+  }, [cursor, bars, secs, interval, fetchBars, snapshot]);
 
   const stepRef = useRef(step);
   stepRef.current = step;
@@ -328,6 +330,10 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
   };
 
   const random = () => {
+    if (snapshot && bars.length > 1) {
+      chooseStart(bars[Math.floor(Math.random() * (bars.length-1))].t);
+      return;
+    }
     // anywhere from a few days to about two years back (fewer for 1-minute candles, which are many)
     const now = Date.now() / 1000;
     const span = Math.min(secs * 20_000, 2 * 365 * 86400);
@@ -351,7 +357,7 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
       <div className="replaybar">
         <span className="replaytag">Replay</span>
         <div className="seg small">
-          {REPLAY_INTERVALS.map(([k]) => <button key={k} className={interval === k ? "on" : ""} onClick={() => changeInterval(k)} disabled={busy}>{k}</button>)}
+          {REPLAY_INTERVALS.filter(([k])=>!snapshot || k==="1m").map(([k]) => <button key={k} className={interval === k ? "on" : ""} onClick={() => changeInterval(k)} disabled={busy}>{k}</button>)}
         </div>
         {!picking && (
           <>
@@ -370,9 +376,8 @@ export default function Replay({ market, symbol, interval: firstInterval, onExit
         <div className="replaypick small">
           <span><b>Click a candle</b> to start the replay there, or</span>
           <button className="small" onClick={random} disabled={busy}>Random start</button>
-          <span className="muted">or from</span>
-          <input type="datetime-local" className="small" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Start date and time" />
-          <button className="small" onClick={goDate} disabled={busy || !date}>Go</button>
+          {!snapshot && <><span className="muted">or from</span><input type="datetime-local" className="small" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Start date and time" />
+          <button className="small" onClick={goDate} disabled={busy || !date}>Go</button></>}
         </div>
       ) : (
         <div className="clegend small">
