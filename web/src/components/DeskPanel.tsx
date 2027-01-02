@@ -12,9 +12,10 @@ type Row=ScannerRow&{funding?:number|null};
 type News={stale:boolean;asof:number;items:{title:string;url:string;time:number}[]};
 type Pool={id:string;pair:string;liquidity:number|null;volume:number|null};
 
-const metrics=["Unusual volume","Buy pressure","Sell pressure","Whale activity","Open interest","Funding extremes","Squeeze watch"];
+const metrics=["Unusual volume","Buy pressure","Sell pressure","Whale activity","Open interest","Funding extremes","Squeeze watch","Momentum"];
 function rank(r:Row,i:number){
   if(r.collecting?.["5m"])return null;
+  if(i===7)return r.spike>=2 && (r.buy_pct>=65||r.buy_pct<=35)?r.spike*Math.abs(r.delta_ratio):null;
   if(i===0)return r.spike;
   if(i===1)return r.delta_usd>0?r.delta_usd:null;
   if(i===2)return r.delta_usd<0?-r.delta_usd:null;
@@ -33,6 +34,7 @@ function Discovery({pick}:{pick:(s:string)=>void}){
   return <>
     <div className="deskRow">{metrics.map((m,i)=><button key={m} aria-pressed={mode===i} onClick={()=>sort(i)}>{m}</button>)}</div>
     <small>Futures · 5m windows · {feed.value?new Date(feed.value.ts).toLocaleTimeString():"Waiting for scanner"} · Select a symbol to load the active chart.</small>
+    {mode===7&&<p>At least twice normal volume with at least 65% one-sided flow. Ranked by volume multiple × absolute imbalance.</p>}
     {mode===6&&<p>Watch only. Rising open interest with negative funding and at least 65% buys, or positive funding with at least 65% sells. Direction is inferred.</p>}
     <div className="tablewrap"><table className="grid"><thead><tr>{["Symbol","Last","Volume ×","Buy share","Net flow","Large trades","OI Δ","Funding"].map(t=><th key={t}>{t}</th>)}</tr></thead>
       <tbody>{rows.map(r=><tr key={r.symbol}>

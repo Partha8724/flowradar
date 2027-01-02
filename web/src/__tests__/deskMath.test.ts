@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {describe,it,expect} from "vitest";
 import {bookChange,defaults,simulate,breakdown} from "../deskMath";
 import {confirmed,type FeedCoin,type AlertRule} from "../alertRules";

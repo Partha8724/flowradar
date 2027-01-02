@@ -65,7 +65,7 @@ export default function Journal() {
             </ul>
           )}
           {j.trips.length > 0 && (
-            <table className="grid mini"><thead><tr><th className="left">Opened</th><th className="left">Coin</th><th>Side</th><th>Entry</th><th>Exit</th><th>Size</th><th>Net</th><th className="left">Flags</th></tr></thead><tbody>
+            <div className="tablewrap"><table className="grid mini"><thead><tr><th className="left">Opened</th><th className="left">Coin</th><th>Side</th><th>Entry</th><th>Exit</th><th>Size</th><th>Net</th><th className="left">Flags</th></tr></thead><tbody>
               {j.trips.slice(0, 100).map((t, i) => (
                 <tr key={i}>
                   <td className="left muted">{day(t.opened)}</td>
@@ -78,7 +78,7 @@ export default function Journal() {
                   <td className="left small">{t.flags.map((k) => j.flag_text[k] || k).join("; ")}</td>
                 </tr>
               ))}
-            </tbody></table>
+            </tbody></table></div>
           )}
         </>
       )}
@@ -87,6 +87,18 @@ export default function Journal() {
 }
 
 function Performance({trips}:{trips:Trip[]}){
+  const [tags,tag]=useState<Record<string,{strategy:string;regime:string}>>({});
+  const groups=(field:"strategy"|"regime")=>{
+    const values=new Map<string,{count:number;net:number}>();
+    for(const t of trips){
+      const label=tags[t.symbol+"/"+t.side+"/"+t.opened]?.[field]?.trim();
+      if(!label||!t.closed)continue;
+      const v=values.get(label)||{count:0,net:0};
+      values.set(label,{count:v.count+1,net:v.net+t.net});
+    }
+    return Array.from(values).sort((a,b)=>b[1].net-a[1].net).map(([name,v])=>
+      <div className="deskLine" key={name}><b>{name} · {v.count} trades</b><span>{usd(v.net,true)}</span></div>);
+  };
   const a=breakdown(trips);
   if(!a.daily.length)return null;
   return <div className="deskPanel">
@@ -101,5 +113,24 @@ function Performance({trips}:{trips:Trip[]}){
       <article className="deskTile"><small>Net by market pair</small>{a.symbols.map(([s,v])=><div key={s} className="deskLine"><b>{s}</b><span className={v>=0?"up":"down"}>{usd(v,true)}</span></div>)}</article>
     </div>
     <small>Calendar uses exit date. Only days with closed trades appear. Exchange fills do not identify the strategy.</small>
+    <details>
+      <summary>Compare strategies and market conditions</summary>
+      <p className="small muted">Tag closed positions below. Summaries use tagged results only. Tags stay in this session and disappear when you leave.</p>
+      <div className="deskTiles">
+        <article className="deskTile"><strong>Strategy</strong>{groups("strategy")}</article>
+        <article className="deskTile"><strong>Market condition</strong>{groups("regime")}</article>
+      </div>
+      {trips.filter(t=>t.closed).map(t=>{
+        const k=t.symbol+"/"+t.side+"/"+t.opened;
+        const v=tags[k]||{strategy:"",regime:""};
+        return <div key={k} className="deskRow" style={{marginTop:8}}>
+          <small>{day(t.opened)} · {t.symbol} · {t.side} · {usd(t.net,true)}</small>
+          <input aria-label={"Strategy "+k} maxLength={40} placeholder="Strategy" value={v.strategy} onChange={e=>tag({...tags,[k]:{...v,strategy:e.target.value}})}/>
+          <select aria-label={"Regime "+k} value={v.regime} onChange={e=>tag({...tags,[k]:{...v,regime:e.target.value}})}>
+            <option value="">Condition</option>{["Uptrend","Downtrend","Range","Volatile"].map(x=><option key={x}>{x}</option>)}
+          </select>
+        </div>
+      })}
+    </details>
   </div>
 }

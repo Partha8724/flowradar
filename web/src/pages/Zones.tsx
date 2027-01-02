@@ -107,6 +107,7 @@ function ChartCard({ coin, tf, onTf, px, day, ind, paid, children }: { coin: str
   const sym = `${coin}USDT`;
   const [kind, setKind] = useState<Kind>(() => { try { const k = localStorage.getItem("fr.chartKind") as Kind; return KINDS.some(([x]) => x === k) ? k : "candles"; } catch { return "candles"; } });
   const [tool, setTool] = useState<Tool>("");
+  const [floating,floatTools]=useState(false);
   const [full, setFull] = useState(false);
   const [reset, setReset] = useState(0);
   const [mine, setMine] = useState<{ sym: string; list: Drawing[] }>(() => ({ sym, list: loadDrawings(sym) }));
@@ -127,7 +128,9 @@ function ChartCard({ coin, tf, onTf, px, day, ind, paid, children }: { coin: str
         <div className="seg" role="group" aria-label="Time frame">{TFS.map((t) => <button key={t} className={t === tf ? "on" : ""} aria-pressed={t === tf} onClick={() => onTf(t)}>{t}</button>)}</div>
         <select value={kind} onChange={(e) => setKind(e.target.value as Kind)} aria-label="Chart type">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <IndicatorMenu on={ind.on} toggle={ind.toggle} paid={paid} />
-        <div className="drawDock" role="group" aria-label="Drawing tools" style={{display:"flex",gap:4,flexWrap:"wrap",padding:4,background:"var(--surface)",border:"1px solid var(--hair)",borderRadius:10,boxShadow:"0 6px 18px #0003"}}>
+        <button aria-pressed={floating} onClick={()=>floatTools(!floating)}>{floating?"Dock tools":"Float tools"}</button>
+        <div className="drawDock" role="group" aria-label="Drawing tools" style={{...(floating?{position:"fixed" as const,left:"50%",transform:"translateX(-50%)",bottom:"calc(86px + env(safe-area-inset-bottom))",width:"max-content",maxWidth:"92vw",zIndex:96}:{}),display:"flex",gap:4,flexWrap:"wrap",padding:4,background:"var(--surface)",border:"1px solid var(--hair)",borderRadius:10,boxShadow:"0 6px 18px #0003"}}>
+        {floating&&<button aria-label="Return tools to chart header" onClick={()=>floatTools(false)}>Dock</button>}
         <button className={tool === "level" ? "on" : ""} aria-pressed={tool === "level"} onClick={() => setTool(tool === "level" ? "" : "level")}>Price line</button>
         <button className={tool === "line" ? "on" : ""} aria-pressed={tool === "line"} onClick={() => setTool(tool === "line" ? "" : "line")}>Trend line</button>
         {drawings.length > 0 && <><button onClick={() => keep(drawings.slice(0, -1))}>Undo line</button><button onClick={() => keep([])}>Clear lines</button></>}

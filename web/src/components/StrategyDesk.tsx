@@ -43,20 +43,24 @@ export default function StrategyDesk({pane}:{pane:Pane}){
         if(data.length<100||gaps(data,step))throw Error("Incomplete history. Need 100 consecutive closed bars.");
         if(now-data[data.length-1][0]>2*step+30)throw Error("Delayed history. Waiting for fresh candles.");
         if(running&&(source!==reply.source||!data.some(x=>x[0]===running)))throw Error("Source changed or recording window expired. Stop and restart the test.");
-        update(data);venue(reply.source);warn("");
+        // Keep previously recorded bars immutable during a session.
+        update(old=>running ? [...old,...data.filter(r=>r[0]>old[old.length-1][0])] : data);
+        venue(reply.source);warn("");
       }catch(e){if(!stop)warn(e instanceof Error?e.message:"History unavailable")}
       finally{if(!stop)handle=window.setTimeout(tick,30000)}
     };
     tick();return ()=>{stop=true;clearTimeout(handle)};
   },[symbol,pane.market,pane.interval,step,running,source]);
-  const split=Math.floor(bars.length*.7);
+  const recorded=bars.findIndex(b=>b[0]===running);
+  const history=running?bars.slice(0,recorded+1):bars;
+  const split=Math.floor(history.length*.7);
   const unavailable=rule.buy>0&&bars.some(b=>b[6]<0);
   const usable=bars.length>=100&&valid(rule)&&!unavailable;
-  const first=usable?simulate(bars,rule,0,split):null;
-  const last=usable?simulate(bars,rule,split):null;
-  const forward=running&&usable?simulate(bars,rule,bars.findIndex(b=>b[0]===running)+2):null;
+  const first=usable?simulate(history,rule,0,split):null;
+  const last=usable?simulate(history,rule,split):null;
+  const forward=running&&usable?simulate(bars,rule,recorded+2):null;
   const fields=[["length","Lookback bars"],["volume","Min volume ×"],["buy","Min buy %"],["stop","Stop %"],["target","Target %"],["hold","Max bars"]] as const;
-  const summary=[rule.entry,rule.length+" bars",rule.volume+"×",rule.buy+"% buys",rule.stop+"/"+rule.target+"%",rule.hold+" max",rule.trend?"trend":"",rule.exit?"MA exit":""].filter(Boolean).join(" · ");
+  const summary=[source,history.length?new Date(history[history.length-1][0]*1000).toLocaleString():"",rule.entry,rule.length+" bars",rule.volume+"×",rule.buy+"% buys",rule.stop+"/"+rule.target+"%",rule.hold+" max",rule.trend?"trend":"",rule.exit?"MA exit":""].filter(Boolean).join(" · ");
   return <>
     <div className="deskLine"><h3>Build a long-only rule</h3><a href="#/strategies/test">Long history tests ↗</a></div>
     <fieldset className="deskRow" disabled={!!running}>
@@ -70,7 +74,7 @@ export default function StrategyDesk({pane}:{pane:Pane}){
     {!valid(rule)&&<p role="alert">Use 3–60 lookback bars, 0–20× volume, 0–100% buys, 0.1–50% stop, 0.1–100% target and 1–100 holding bars.</p>}
     {unavailable&&<p>Buy-side volume unavailable. Set minimum buy share to zero to omit that condition.</p>}
     {err&&<p role="status">{err}</p>}
-    <p className="muted small">{source} · {bars.length} closed bars. Signals fill at the next open. Both sides include 0.10% fee and 0.05% slippage. Stop first if both levels trade in a bar. Full simulated capital per trade, no leverage or funding. Each period starts flat.</p>
+    <p className="muted small">{source} · {history.length} historical bars. {running?"Forward session frozen to the original rule and history.":""} Signals fill at the next open. Both sides include 0.10% fee and 0.05% slippage. Stop first if both levels trade in a bar. Full simulated capital per trade, no leverage or funding. Each period starts flat.</p>
     {first&&last&&<div className="deskTiles">
       <Score title="First 70%" result={first}/><Score title="Later 30% · holdout" result={last}/>
       {forward&&<Score title="Forward paper session" result={forward}/>}
