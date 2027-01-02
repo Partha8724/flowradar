@@ -65,8 +65,10 @@ async def run() -> int:
                         await pg.set_viewport_size({"width": width, "height": 960})
                         await pg.wait_for_timeout(180)
                         errors = await pg.evaluate("""() => {
-                            const w = document.documentElement.clientWidth;
+                            // The stable scrollbar gutter is outside the app's layout area.
+                            const w = document.querySelector('.app > main').getBoundingClientRect().width;
                             const problems = [];
+                            if (innerWidth - w < 0 || innerWidth - w > 20) problems.push('constrained main ' + w);
                             const pages = document.querySelectorAll('.app > main > :is(.page,.mm,.authpage)');
                             if (!pages.length) problems.push('missing page shell');
                             for (const el of [...pages, ...document.querySelectorAll('.topbar,.sitefoot')]) {
@@ -77,7 +79,7 @@ async def run() -> int:
                                 if (left < 0 || left > 24 || Math.abs(left - right) > 1)
                                     problems.push(el.className + ' edges ' + left + '/' + right);
                             }
-                            if (document.documentElement.scrollWidth > w + 1) problems.push('horizontal overflow');
+                            if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) problems.push('horizontal overflow');
                             return problems;
                         }""")
                         problems.extend(f"{width}px #{route}: {e}" for e in errors)
