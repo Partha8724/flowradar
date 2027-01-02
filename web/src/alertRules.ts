@@ -15,6 +15,8 @@ export type RuleKind = "above" | "below" | "move" | "whale" | "liq" | "flow";
 export type Dir = "any" | "up" | "down";
 
 export interface AlertRule {
+  confirm?: {spike?:number;share?:number;whales?:number};
+  pressure?: "buy"|"sell";
   id: string;
   kind: RuleKind;
   symbol: string; // BTCUSDT
@@ -30,6 +32,7 @@ export interface AlertRule {
 export interface FiredAlert { id: number; rule: string; time: number; title: string; body: string; kind: "buy" | "sell" | "info"; href: string }
 
 export interface FeedCoin {
+  confirm?: {spike:number;buy:number;whales:number};
   price: number | null;
   signal: string | null;
   market: string | null;
@@ -96,7 +99,20 @@ export function runnable(rules: AlertRule[], tier: string, freeCoins: string[], 
   return rules.filter((r) => r.on && (paid || freeCoins.includes(r.symbol))).sort((a, b) => a.created - b.created).slice(0, ruleLimit(tier));
 }
 
+export function confirmed(r:AlertRule, coin:FeedCoin) {
+  const f=r.confirm, c=coin.confirm;
+  if (!f) return true;
+  return !!c && c.spike >= (f.spike??0) && c.whales >= (f.whales??0)
+    && (r.pressure==="sell"?100-c.buy:c.buy) >= (f.share??0);
+}
+
 export function describe(r: AlertRule): string {
+  const f=r.confirm;
+  return [triggerName(r), f?.spike && "5m volume ≥ "+f.spike+"×", f?.share && "5m "+(r.pressure||"buy")+" share ≥ "+f.share+"%",
+    f?.whales && "5m large trades ≥ "+usd(f.whales)].filter(Boolean).join(" + ");
+}
+
+function triggerName(r: AlertRule): string {
   const c = base(r.symbol);
   switch (r.kind) {
     case "above": return `${c} goes above ${price(r.value)}`;
@@ -159,7 +175,8 @@ export function evaluate(rules: AlertRule[], feed: Feed, prev: EngineState, now:
         hit = { rule: r.id, time: now, kind: buy ? "buy" : "sell", href, title: `HEAVY ${buy ? "BUYING" : "SELLING"} ${coin}`, body: `The last 5 minutes of trades lean strongly to ${buy ? "buyers" : "sellers"}${p ? `, price ${price(p)}` : ""}. Order flow shows what traders did, not what comes next.` };
       }
     }
-    if (hit) {
+    if (hit && confirmed(r,c)) {
+      if (r.confirm) hit.body += " · 5m filters matched ("+c.market+")";
       fired.push(hit);
       r.fired = now;
       if (!r.repeat) r.on = false;

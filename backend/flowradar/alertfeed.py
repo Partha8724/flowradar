@@ -30,6 +30,8 @@ def build_feed(symbols: list[str], since: int, now: int, prices: Callable[[str],
     for sym in symbols:
         p = prices(sym)
         out[sym] = {"price": p.get("price"), "signal": p.get("signal"), "market": p.get("market"), "whales": [], "liqs": []}
+        if p.get("confirm"):
+            out[sym]["confirm"] = p["confirm"]
     for w in whales:
         sym = w.get("symbol")
         if sym in want and int(w.get("time") or 0) > since:

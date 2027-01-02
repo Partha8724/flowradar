@@ -16,7 +16,7 @@ vi.mock("lightweight-charts", () => {
   const update = (b: { time: number }) => { if (b.time < last) throw new Error("Cannot update oldest data"); last = b.time; updates.push(b.time); };
   const setData = (rows: { time: number }[]) => { last = rows.length ? rows[rows.length - 1].time : 0; };
   const series = { setData, update, applyOptions: vi.fn() };
-  const chart = { subscribeCrosshairMove: vi.fn(), timeScale: () => ({ setVisibleLogicalRange: vi.fn(), scrollToRealTime: vi.fn(), fitContent: vi.fn() }), addCandlestickSeries: () => Object.assign(series, { attachPrimitive: () => undefined }), addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
+  const chart = { subscribeCrosshairMove: vi.fn(), timeScale: () => ({ subscribeVisibleTimeRangeChange: vi.fn(), setVisibleRange: vi.fn(), setVisibleLogicalRange: vi.fn(), scrollToRealTime: vi.fn(), fitContent: vi.fn() }), addCandlestickSeries: () => Object.assign(series, { attachPrimitive: () => undefined }), addHistogramSeries: () => series, priceScale: () => ({ applyOptions: vi.fn() }), remove: vi.fn() };
   return { createChart: () => chart, ColorType: { Solid: "solid" } };
 });
 
@@ -79,6 +79,15 @@ describe("Liquidation map page", () => {
 });
 
 describe("Charts page", () => {
+  it("links both symbols while keeping spot and futures distinct", async () => {
+    mockFetch(() => [200, { candles: [[1, 1, 2, 0.5, 1.5, 10, 5]] }]);
+    render(<Charts parts={["multi"]} />);
+    fireEvent.click(screen.getByRole("button",{name:"Spot / futures"}));
+    fireEvent.click(screen.getByRole("button",{name:"ETH"}));
+    const saved=JSON.parse(localStorage.getItem("fr.charts.v1")!);
+    expect(saved.panes.slice(0,2).map((p:{coin:string;market:string})=>[p.coin,p.market])).toEqual([["ETH","spot"],["ETH","futures"]]);
+    await waitFor(()=>expect(screen.getAllByText(/across loaded bars/)).toHaveLength(2));
+  });
   it("free: 2 charts, 4 is locked, a paid coin shows the upgrade", async () => {
     mockFetch(() => [200, { candles: [[1, 1, 2, 0.5, 1.5, 10, 5]] }]);
     localStorage.setItem("fr.charts.v1", JSON.stringify({ n: 4, panes: [{ coin: "BTC", market: "futures", interval: "15m" }, { coin: "XRP", market: "spot", interval: "1h" }] }));

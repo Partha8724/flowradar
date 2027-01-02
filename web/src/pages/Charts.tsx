@@ -1,4 +1,6 @@
 import { candleInk, axisType, chartGrid } from "../chartStyle";
+import {DeskControls,type Layout,type Link} from "../components/DeskControls";
+import DeskPanel from "../components/DeskPanel";
 import { useEffect, useRef, useState } from "react";
 import { ColorType, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { apiGet, ApiError } from "../api";
@@ -77,14 +79,33 @@ function MultiCharts({ tabs }: { tabs: React.ReactNode }) {
   const freeCoins = billing?.free_coins?.length ? billing.free_coins : ["BTCUSDT", "ETHUSDT"];
   const max = paneLimit(tier);
   const [{ n, panes }, setLayout] = useState(loadLayout);
+  const [active,select]=useState(0);
+  const [tab,open]=useState("Charts");
+  const [split,resize]=useState(50);
+  const [sync,link]=useState(["cursor"]);
+  const [bus]=useState<Link>(()=>({sync:[],listeners:new Set()}));
+  bus.sync=sync;
   const shown = Math.min(n, max);
 
+  const chosen=Math.min(active,shown-1);
+  const apply=(l:Layout)=>{
+    setLayout({n:l.n,panes:l.panes});saveLayout(l.n,l.panes);resize(l.split);link(l.sync);
+  };
+  useEffect(()=>{
+    const key=(e:KeyboardEvent)=>{
+      if(!e.altKey||e.ctrlKey||e.metaKey||e.target instanceof HTMLInputElement)return;
+      const i=Number(e.key)-1;
+      if(i>=0&&i<shown){e.preventDefault();select(i)}
+    };
+    window.addEventListener("keydown",key);
+    return ()=>window.removeEventListener("keydown",key);
+  },[shown]);
   const setN = (k: number) => {
     setLayout((l) => ({ ...l, n: k }));
     saveLayout(k, panes);
   };
   const setPane = (i: number, p: Partial<Pane>) => {
-    const next = panes.map((x, j) => (j === i ? { ...x, ...p } : x));
+    const next = panes.map((x, j) => (j === i || (j<shown && Object.keys(p).every(k=>sync.includes(k))) ? { ...x, ...p } : x));
     setLayout({ n, panes: next });
     saveLayout(n, next);
   };
@@ -109,16 +130,23 @@ function MultiCharts({ tabs }: { tabs: React.ReactNode }) {
         {!paid && <span className="small muted">Free: 2 charts with {freeCoins.map((c) => c.replace(/USDT$/, "")).join(" and ")}. Lite and Pro: 4 charts, every coin.</span>}
         {!paid && <TrialOrPro small />}
       </div>
-      <div className={`chartgrid n${shown}`}>
+      <DeskControls layout={{n,panes,split,sync}} apply={apply} active={chosen} pick={coin=>setPane(chosen,{coin})}/>
+      <div className="deskRow deskTabs" role="group" aria-label="Trading workspace">
+        {["Charts","Liquidity","Strategy builder","Discovery","Performance"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>open(t)}>{t}</button>)}
+        <a href={"#/alerts/"+panes[chosen].coin}>Create alert ↗</a>
+        <a href={"#/charts/big/"+panes[chosen].coin}>Drawing tools ↗</a>
+      </div>
+      {tab!=="Charts"&&<DeskPanel key={[tab,chosen,panes[chosen].coin,panes[chosen].market,panes[chosen].interval].join("/")} tab={tab} pane={panes[chosen]} pick={coin=>{setPane(chosen,{coin});open("Charts")}}/>}
+      <div className={`chartgrid n${shown} deskGrid`} style={{"--desk-split":split+"%"} as React.CSSProperties}>
         {panes.slice(0, shown).map((p, i) => (
-          <ChartPane key={i} pane={p} onChange={(x) => setPane(i, x)} allowed={(s) => paid || freeCoins.includes(s)} tall={shown === 1} />
+          <ChartPane key={i} bus={bus} index={i} active={i===chosen} select={()=>select(i)} pane={p} onChange={(x) => setPane(i, x)} allowed={(s) => paid || freeCoins.includes(s)} tall={shown === 1} />
         ))}
       </div>
     </div>
   );
 }
 
-function ChartPane({ pane, onChange, allowed, tall }: { pane: Pane; onChange: (p: Partial<Pane>) => void; allowed: (sym: string) => boolean; tall: boolean }) {
+function ChartPane({ pane, onChange, allowed, tall,bus,index,active,select }: {bus:Link;index:number;active:boolean;select:()=>void; pane: Pane; onChange: (p: Partial<Pane>) => void; allowed: (sym: string) => boolean; tall: boolean }) {
   const [text, setText] = useState(pane.coin);
   const [replay, setReplay] = useState(false);
   useEffect(() => setText(pane.coin), [pane.coin]);
@@ -130,7 +158,7 @@ function ChartPane({ pane, onChange, allowed, tall }: { pane: Pane; onChange: (p
     else setText(pane.coin);
   };
   return (
-    <section className="card chartpane">
+    <section className="card chartpane" data-selected={active} onPointerDown={select} onFocus={select}>
       <div className="panehead">
         <input className="coininput" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} aria-label="Coin" />
         <select value={pane.market} onChange={(e) => onChange({ market: e.target.value as Market })} aria-label="Market">
@@ -148,14 +176,14 @@ function ChartPane({ pane, onChange, allowed, tall }: { pane: Pane; onChange: (p
       {!sym ? <p className="muted pad">Type a coin, for example BTC.</p>
         : !ok ? <div className="panelock"><p className="muted">{sym.replace(/USDT$/, "")} charts are in Lite and Pro.</p><TrialOrPro small /></div>
         : replay ? <Replay market={pane.market} symbol={sym} interval={pane.interval} onExit={() => setReplay(false)} compact={!tall} />
-        : <MiniChart key={pane.market+sym+pane.interval} market={pane.market} symbol={sym} interval={pane.interval} tall={tall} />}
+        : <MiniChart index={index} bus={bus} key={pane.market+sym+pane.interval} market={pane.market} symbol={sym} interval={pane.interval} tall={tall} />}
     </section>
   );
 }
 
 type Row = number[]; // [t, o, h, l, c, v, b]
 
-function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol: string; interval: string; tall: boolean }) {
+function MiniChart({ market, symbol, interval, tall,bus,index }: {bus:Link;index:number; market: Market; symbol: string; interval: string; tall: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [layer] = useState(() => new ZoneLayer());
   const [err, setErr] = useState<string | null>(null);
@@ -185,7 +213,33 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
     let stop = false;
     current.current = chart;
     let busy=false, source="", history:Row[]=[];
+    let receiving=false;
+    const send=(kind:string,t:number,end?:number)=>{
+      if(!receiving&&bus.sync.includes(kind))bus.listeners.forEach(fn=>fn(index,kind,t,end));
+    };
+    const receive=(sender:number,kind:string,t:number,end?:number)=>{
+      if(stop||sender===index||!history.length)return;
+      receiving=true;
+      try{
+        if(kind==="cursor"){
+          const row=history.find(b=>b[0]<=t&&t<b[0]+spacing[interval]);
+          if(row){
+            chart.setCrosshairPosition(row[4],row[0] as UTCTimestamp,candles);
+            inspect(chartTime(row[0])+"   O "+price(row[1])+"   H "+price(row[2])+"   L "+price(row[3])+"   C "+price(row[4]));
+          }else{chart.clearCrosshairPosition();inspect("")}
+        }else if(end && end>t){
+          const from=Math.max(t,history[0][0]),to=Math.min(end,history[history.length-1][0]);
+          if(to-from>=spacing[interval])chart.timeScale().setVisibleRange({from:from as UTCTimestamp,to:to as UTCTimestamp});
+        }
+      }finally{receiving=false}
+    };
+    bus.listeners.add(receive);
+    chart.timeScale().subscribeVisibleTimeRangeChange(range=>{
+      if(range && el.matches(":hover"))send("time",Number(range.from),Number(range.to));
+    });
     chart.subscribeCrosshairMove(ev=>{
+      if(receiving)return;
+      if(ev.sourceEvent)send("cursor",Number(ev.time)||0);
       const bar=ev.seriesData.get(candles);
       inspect(bar && "open" in bar ? [chartTime(Number(bar.time)), "O "+price(bar.open), "H "+price(bar.high), "L "+price(bar.low), "C "+price(bar.close)].join("   ") : "");
     });
@@ -241,10 +295,11 @@ function MiniChart({ market, symbol, interval, tall }: { market: Market; symbol:
     return () => {
       stop = true;
       window.clearInterval(iv);
+      bus.listeners.delete(receive);
       current.current=null;
       chart.remove();
     };
-  }, [market, symbol, interval, layer]);
+  }, [market, symbol, interval, layer,bus,index]);
 
   return (
     <div className="minichart">

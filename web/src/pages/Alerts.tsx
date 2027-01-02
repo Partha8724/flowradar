@@ -33,6 +33,8 @@ export default function Alerts() {
   const [kind, setKind] = useState<RuleKind>("above");
   const [value, setValue] = useState("");
   const [dir, setDir] = useState<Dir>("any");
+  const [extra, setExtra] = useState({spike:"",share:"",whales:""});
+  const [pressure,setPressure]=useState<"buy"|"sell">("buy");
   const [repeat, setRepeat] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -51,7 +53,10 @@ export default function Alerts() {
     const v = kind === "flow" ? 0 : Number(value.replace(/[, $%]/g, ""));
     if (kind !== "flow" && !(v > 0)) return setMsg(`Type a ${UNIT[kind].toLowerCase()} above zero.`);
     if (kind === "move" && v > 50) return setMsg("Pick a move of 50% or less.");
-    addRule({ kind, symbol: sym!, value: v, dir: kind === "above" || kind === "below" ? "any" : dir, repeat });
+    const enabled=Object.entries(extra).filter(([,v])=>v!=="");
+    if (enabled.some(([k,v])=>!(Number(v)>0 && Number(v)<=(k==="share"?100:1e12)))) return setMsg("Use positive thresholds and a share up to 100%.");
+    const confirm=Object.fromEntries(enabled.map(([k,v])=>[k,Number(v)]));
+    addRule({ ...(enabled.length?{confirm,pressure}:{}), kind, symbol: sym!, value: v, dir: kind === "above" || kind === "below" ? "any" : dir, repeat });
     const already = now && ((kind === "above" && now >= v) || (kind === "below" && now <= v));
     setMsg(already ? `Added. ${base(sym!)} is already ${kind} ${price(v)}, so it fires the next time price crosses that level.` : "Added. It's on now.");
   };
@@ -110,6 +115,17 @@ export default function Alerts() {
             </label>
           )}
         </div>
+        <details style={{marginTop:12}}>
+          <summary>Require additional confirmations · {Object.values(extra).filter(Boolean).length} selected</summary>
+          <p className="muted small">All filled conditions must match when the trigger occurs. Uses the last five minutes of futures data, or spot when futures are unavailable. Missing or stale flow blocks the alert.</p>
+          <div className="row wrap" style={{gap:10}}>
+            <select aria-label="Pressure side" value={pressure} onChange={e=>setPressure(e.target.value as "buy"|"sell")}><option value="buy">Buy share</option><option value="sell">Sell share</option></select>
+            {(["share","spike","whales"] as const).map(k=><label className="field" key={k}>
+              <span>{k==="share"?"Minimum share (%)":k==="spike"?"Volume multiple":"Total large trades (USD)"}</span>
+              <input type="number" step="any" min={0} placeholder="Optional" value={extra[k]} onChange={e=>setExtra({...extra,[k]:e.target.value})}/>
+            </label>)}
+          </div>
+        </details>
         <div className="row wrap" style={{ gap: 14, marginTop: 10 }}>
           <label className="chk small"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> Keep it on after it fires</label>
           <button className="primary" style={{ width: "auto" }} onClick={add}>Add alert</button>

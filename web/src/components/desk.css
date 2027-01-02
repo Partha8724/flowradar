@@ -1,0 +1,46 @@
+.deskTools,.deskPanel,.deskTile,.deskDays>div{
+  min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;
+  gap:12px;border:1px solid var(--hair);border-radius:12px;
+  background:linear-gradient(126deg,#ffffff04,transparent 48%),var(--surface);padding:16px;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.deskPanel{margin:14px 0;padding:clamp(12px,1.2vw,22px);gap:16px}
+.deskTile{background:#0d1115;gap:9px;padding:15px}
+.deskTile strong{font-size:clamp(17px,1.4vw,24px);letter-spacing:-.035em}
+.deskTools small,.deskPanel small{color:var(--text-2);font-size:12px;line-height:1.5}
+.deskPanel :is(p,h2,h3),.deskTools p{margin:0}
+.deskTools small:empty{display:none}
+.deskLine,.deskRow,.deskPair{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.deskLine{justify-content:space-between;gap:10px}
+.deskRow{border:0;margin:0;padding:0}
+.deskPair{gap:1px}
+.deskPair button:first-child{border-radius:6px 0 0 6px}
+.deskPair button:last-child{border-radius:0 6px 6px 0}
+.deskTools details .deskRow{margin-top:12px}
+.deskRow :is(input,select,button){max-width:100%;min-width:0;min-height:32px;font-size:13px}
+.deskRow input:not([type=checkbox]){width:112px;padding:7px}
+.deskRow input[type=checkbox]{vertical-align:middle;margin:0 4px}
+.deskRow label{font-size:12px;color:var(--text-2)}
+.deskRow label :is(input[type=number],select){display:block;margin-top:5px}
+.deskRow button[aria-pressed=true]{background:#30230f;color:var(--accent);border-color:#91672d}
+.deskRow .deskResize{display:flex;align-items:center;gap:8px;margin-left:auto}
+.deskResize input{accent-color:var(--accent)}
+.deskTabs{margin-block:14px;padding-bottom:12px;border-bottom:1px solid var(--hair)}
+.deskTabs a{margin-left:6px;font-size:13px}
+.deskGrid .chartpane[data-selected=true]{outline:1px solid #b88639;outline-offset:-1px}
+.deskTiles,.deskDays{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))}
+.deskDays{grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr))}
+.deskDays>div{gap:5px;padding:10px;border-top:2px solid currentColor}
+.deskCanvas{width:100%;height:340px;display:block;border-radius:8px;background:#090e12}
+.deskPanel summary,.deskTools summary{font-size:13px;cursor:pointer;color:var(--text-2)}
+.deskPanel .tablewrap{overflow-x:auto}
+@media(min-width:1050px){
+  .chartgrid.deskGrid:is(.n2,.n4){grid-template-columns:minmax(0,calc(var(--desk-split) - 6px)) minmax(0,1fr)}
+}
+@media(max-width:1049px){.deskRow .deskResize{display:none}}
+@media(max-width:760px){
+  .deskTools,.deskPanel{padding:12px}
+  .deskRow button{min-height:38px}
+  .deskRow{gap:6px}
+  .deskRow input:not([type=checkbox]){font-size:16px}
+}
