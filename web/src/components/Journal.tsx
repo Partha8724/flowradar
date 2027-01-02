@@ -1,3 +1,5 @@
+import {breakdown} from "../deskMath";
+import "./desk.css";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, apiGet } from "../api";
 import { Paywall } from "./Billing";
@@ -55,6 +57,7 @@ export default function Journal() {
       {err ? <div className="down small">{err}</div> : !j ? <div className="muted small">Reading your trades…</div> : (
         <>
           <p className="small"><b>{journalHeadline(j.summary, j.days)}</b></p>
+          <Performance trips={j.trips}/>
           {j.summary.flags.length > 0 && (
             <ul className="small" style={{ paddingLeft: 18 }}>
               {j.summary.flags.map((f) => <li key={f.key}>{f.text}: <b>{f.count}</b></li>)}
@@ -81,4 +84,22 @@ export default function Journal() {
       )}
     </section>
   );
+}
+
+function Performance({trips}:{trips:Trip[]}){
+  const a=breakdown(trips);
+  if(!a.daily.length)return null;
+  return <div className="deskPanel">
+    <h3>Closed trades · UTC</h3>
+    <div className="deskDays">{a.daily.map(([d,v])=><div key={d} className={v>=0?"up":"down"}><small>{d}</small><b>{usd(v,true)}</b></div>)}</div>
+    <div className="deskTiles">
+      <article className="deskTile"><small>Peak to trough · closed P&amp;L</small><strong>{usd(a.dd)}</strong><small>Longest losing streak · {a.worst}</small></article>
+      <article className="deskTile"><small>Average win / average loss</small><strong>{a.payoff==null?"—":a.payoff.toFixed(2)+"×"}</strong><small>Realized payoff after fees</small></article>
+      <article className="deskTile"><small>Entry hours · net</small>
+        {a.hours.length>1?<><b>Best · {a.hours[0][0]} · {usd(a.hours[0][1],true)}</b><b>Worst · {a.hours[a.hours.length-1][0]} · {usd(a.hours[a.hours.length-1][1],true)}</b></>:<span>One hour sampled</span>}
+      </article>
+      <article className="deskTile"><small>Net by market pair</small>{a.symbols.map(([s,v])=><div key={s} className="deskLine"><b>{s}</b><span className={v>=0?"up":"down"}>{usd(v,true)}</span></div>)}</article>
+    </div>
+    <small>Calendar uses exit date. Only days with closed trades appear. Exchange fills do not identify the strategy.</small>
+  </div>
 }

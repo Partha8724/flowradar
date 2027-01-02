@@ -130,6 +130,20 @@ async def run() -> int:
                     await pg.get_by_role("button", name="Restore").click()
                     await pg.get_by_label("Minimum swap").select_option("500000")
                     await pg.get_by_text("No matching swaps").wait_for(timeout=5000)
+                if route == "charts/multi":
+                    tools = pg.get_by_role("group", name="Trading workspace")
+                    await pg.get_by_role("button", name="Spot / futures", exact=True).click()
+                    assert await pg.locator(".chartpane").count() == 2
+                    assert await pg.locator(".chartpane select").first.input_value() == "spot"
+                    await pg.locator(".deskTools summary").click()
+                    await pg.get_by_label("Layout or folder name").fill("Pair check")
+                    await pg.get_by_role("button", name="Save layout", exact=True).click()
+                    await pg.get_by_role("button", name="Pair check", exact=True).click()
+                    for tab in ("Liquidity", "Strategy builder", "Discovery", "Charts"):
+                        await tools.get_by_role("button", name=tab, exact=True).click()
+                        await pg.wait_for_timeout(600)
+                        if await pg.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1"):
+                            problems.append(f"{name}: desk overflow in {tab}")
                 if route == "study":
                     await pg.locator(".studySummary").wait_for(timeout=12000)
                     lang = pg.get_by_label("Summary language")

@@ -34,6 +34,7 @@ from .bigtraders import BigTradersBoard
 from .hltraders import HLClient, HLError, TraderDesk, valid_addr
 from .accounts import AccountStore
 from .users import UserError, Users
+from .desk import Listings, preferences
 from .tgalerts import TelegramAlerts
 from . import truth, zoneflow
 from .visits import Visits
@@ -197,6 +198,7 @@ class FlowRadar:
         self.whales_delayed: deque[dict] = deque(maxlen=5000)  # longer memory so a 15-minute-old preview always exists
         self.fx_snaps: deque[tuple[float, dict]] = deque(maxlen=90)  # (time, {symbol: price}) every 20 s, for the delayed free preview
         self.bigorders: deque[dict] = deque(maxlen=300)
+        self.listings = Listings()
         self.positions: PositionTracker | None = None
         self._ct_miss: dict[str, float] = {}  # OKX contract sizes that failed to load, and when
         self.bigtraders: BigTradersBoard | None = None
@@ -1057,6 +1059,17 @@ class FlowRadar:
             "trading": {"enabled": self.trader.enabled, "mode": self.trader.status()["mode"]} if hasattr(self, "trader") else None,
         }, dumps=dumps)
 
+    async def desk_api(self, request: web.Request) -> web.Response:
+        user = await self._user(request)
+        if not user:
+            raise web.HTTPForbidden()
+        body = await _json(request) if request.method == "POST" else None
+        return web.json_response(await preferences(self.users, user["id"], body),
+                                 headers={"Cache-Control": "private, no-store"})
+
+    async def listing_api(self, request: web.Request) -> web.Response:
+        return web.json_response(await self.listings.read(self.session))
+
     async def scanner(self, request: web.Request) -> web.Response:
         m = request.query.get("market", "spot")
         w = request.query.get("window", "5m")
@@ -1070,6 +1083,9 @@ class FlowRadar:
         limit = qint(request, "limit", 200, 1, 500)
         if not self._access(request).has("data"):
             rows = self._free_rows(rows)
+        if request.query.get("desk") == "1" and m == "futures" and self.positions and self._access(request).has("positions"):
+            for row in rows[:limit]:
+                row["funding"] = self.positions.funding.get(row["symbol"])
         return web.json_response({"market": m, "window": w, "rows": rows[:limit], "ts": now_ms()}, dumps=dumps)
 
     async def symbol(self, request: web.Request) -> web.Response:
@@ -1092,6 +1108,8 @@ class FlowRadar:
             raise web.HTTPNotFound()
         if not self._access(request).has("data") and sym not in self.payments.free_coins:
             return self._locked("data")
+        if request.query.get("desk") == "1" and sym in col.flows:
+            col.books.ensure(sym)
         secs = qint(request, "seconds", 600, 10, self.cfg.heatmap_history_sec)
         return web.json_response({"symbol": sym, "frames": col.books.heatmap(sym, secs)}, dumps=dumps)
 
@@ -1525,7 +1543,12 @@ class FlowRadar:
             f = col.flows.get(sym) if col else None
             if f is not None and getattr(f, "last_price", 0):
                 w = f.window_stats("5m", cfg.heavy_delta_ratio, cfg.heavy_spike, cfg.lean_delta_ratio)
-                return {"price": f.last_price, "signal": w.get("signal"), "market": m}
+                data = {"price": f.last_price, "signal": w.get("signal"), "market": m}
+                trades = getattr(f, "recent_trades", None)
+                if trades and 0 <= now_ms() - trades[-1][0] < 15000 and f.covered_sec("5m") >= 300 and w.get("volume_usd"):
+                    data["confirm"] = {"spike": w["spike"], "buy": w["buy_pct"],
+                                       "whales": w["whale_buy_usd"] + w["whale_sell_usd"]}
+                return data
         return {"price": None, "signal": None, "market": None}
 
     async def alerts_feed_api(self, request: web.Request) -> web.Response:
@@ -2700,6 +2723,9 @@ def build_app(cfg: Settings = settings) -> web.Application:
     app.router.add_get("/api/health", fr.health)
     app.router.add_get("/healthz", fr.healthz)
     app.router.add_get("/healthz/deep", fr.healthz_deep)
+    app.router.add_get("/api/desk", fr.desk_api)
+    app.router.add_post("/api/desk", fr.desk_api)
+    app.router.add_get("/api/desk/listings", fr.listing_api)
     app.router.add_get("/api/scanner", fr.scanner)
     app.router.add_get("/api/symbol/{market}/{symbol}", fr.symbol)
     app.router.add_get("/api/heatmap/{market}/{symbol}", fr.heatmap)

@@ -57,6 +57,14 @@ def clean_rules(raw: Any, old: list[dict], now: int) -> list[dict]:
             continue
         if kind != "flow" and value <= 0:
             continue
+        confirm = r.get("confirm", {})
+        if not isinstance(confirm, dict) or any(key not in ("spike", "share", "whales") for key in confirm):
+            continue
+        confirm = {key: _num(v) for key, v in confirm.items()}
+        if any(v <= 0 or v > (100 if key == "share" else 1e12) for key, v in confirm.items()):
+            continue
+        if r.get("pressure", "buy") not in ("buy", "sell"):
+            continue
         k = known.get(rid)
         same = bool(k) and (k["kind"], k["symbol"], k["value"]) == (kind, sym, value)
         fired = max(min(int(_num(r.get("fired"))), now), int(k.get("fired") or 0) if k else 0)
@@ -68,7 +76,21 @@ def clean_rules(raw: Any, old: list[dict], now: int) -> list[dict]:
                     "repeat": bool(r.get("repeat")), "on": on, "created": int(_num(r.get("created"))) or now,
                     "seen": k["seen"] if was_on else now, **({"fired": fired} if fired else {}),
                     **({"armed": True} if was_on and k.get("armed") else {})})
+        if confirm:
+            out[-1].update(confirm=confirm, pressure=r.get("pressure", "buy"))
     return out
+
+
+def confirmed(rule, coin):
+    filters = rule.get("confirm")
+    if not filters:
+        return True
+    data = coin.get("confirm")
+    if not data:
+        return False
+    share = data["buy"] if rule.get("pressure") != "sell" else 100 - data["buy"]
+    return (share >= filters.get("share", 0) and data["spike"] >= filters.get("spike", 0)
+            and data["whales"] >= filters.get("whales", 0))
 
 
 def runnable(rules: list[dict], tier: str, paid: bool, free: list[str] | tuple[str, ...]) -> list[dict]:
@@ -130,7 +152,9 @@ def evaluate(rules: list[dict], feed: dict, state: dict, now: int) -> tuple[list
             if before is not None and before != sig and sig in ("HEAVY_BUY", "HEAVY_SELL") and _dir_ok(r["dir"], sig == "HEAVY_BUY") and (not fired or now - fired >= COOLDOWN_MS):
                 buy = sig == "HEAVY_BUY"
                 msg = f"{'🟢' if buy else '🔴'} Heavy {'buying' if buy else 'selling'} on {coin}\nThe last 5 minutes of trades lean strongly to {'buyers' if buy else 'sellers'}. This shows what traders did, not what comes next."
-        if msg:
+        if msg and confirmed(r, c):
+            if r.get("confirm"):
+                msg += f" · 5m filters matched ({c['market']})"
             r["fired"], dirty = now, True
             if not r["repeat"]:
                 r["on"] = False
@@ -321,7 +345,7 @@ class TelegramAlerts:
         link = self.links.get(user["id"]) if user else None
         out: dict[str, Any] = {"ready": self.ready, "signed_in": bool(user), "linked": bool(link)}
         if link:
-            keep = ("id", "kind", "symbol", "value", "dir", "repeat", "on", "created", "fired")
+            keep = ("id", "kind", "symbol", "value", "dir", "repeat", "on", "created", "fired", "confirm", "pressure")
             out |= {"link": link["made"], "summary": link["summary"],
                     "rules": None if link["rules"] is None else [{k: r[k] for k in keep if k in r} for r in link["rules"]]}
         return out
