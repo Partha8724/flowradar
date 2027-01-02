@@ -127,16 +127,35 @@ body {background-color:var(--bg);background-image:linear-gradient(165deg,#13110e
   .app :is(.topbar nav a,.tabbar>a,.tabbar>button).on {border:2px solid Highlight}
 }
 @media(min-width:761px) {
-  .app .topbar:has(~ main .marketCover) {
+  /* Consistent edges across routes, including lazy-loaded trading desks. */
+  .app {--desk-edge:clamp(16px,1vw,20px)}
+  .app > :is(.topbar,.sitefoot),
+  .app > main > :is(.page,.mm,.authpage,.fr-intelligence,.marketCover.fr-front) {
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    max-width:none;
+    padding-inline-start:max(var(--desk-edge),env(safe-area-inset-left,0px));
+    padding-inline-end:max(var(--desk-edge),env(safe-area-inset-right,0px));
+  }
+  .app > main > .page :is(.plans,.contactgrid,.safety,.faq,.appcard) {max-width:none}
+  .app > main > .page > .card:is(#plans,#privacy,#trading) {max-width:none!important}
+  .app > main > .page :is(.terms,.faq,.safety,.appcard) p {max-width:85ch}
+  .app > main > .authpage .authform {width:100%;max-width:540px;margin-inline:auto}
+  .app > main :is(section[id],h2[id],h3[id],[id].card,.sectiontitle,.stout,.tcout) {
+    scroll-margin-top:calc(134px + env(safe-area-inset-top,0px));
+  }
+  .app > .topbar nav a {padding-inline:clamp(6px,calc(2vw - 21px),15px)}
+  .app > .topbar {
     display:grid;grid-template-columns:auto minmax(0,1fr);
     grid-template-rows:62px 56px;height:auto;gap:0;
     background:linear-gradient(#080808 62px,#101010 62px);
   }
-  .app .topbar:has(~ main .marketCover) nav {
+  .app > .topbar nav {
     grid-row:2;grid-column:1/-1;justify-content:safe center;margin:0;gap:1px;
   }
-  .app .topbar:has(~ main .marketCover) .right {justify-self:end}
-  .app .topbar:has(~ main .marketCover) .brand span {display:inline}
+  .app > .topbar .right {justify-self:end}
+  .app > .topbar .brand span {display:inline}
 }
 .app :is(.btn-white,.linkbtn,button.primary,a.primary,.planbadge,select,input.search) {border-radius:5px}
 .app :is(button.primary,a.primary,.btn-white,.planbadge.free) {background:var(--white-cta);color:#100d08;font-weight:740}
