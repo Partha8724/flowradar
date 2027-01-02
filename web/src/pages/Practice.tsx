@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { apiGet } from "../api";
+import { cleanBars, gaps } from "../marketBars";
+import { useEffect, useState } from "react";
 import { useAccess, useBilling, TrialOrPro } from "../components/Billing";
 import { normSymbol } from "../alertRules";
 import { REPLAY_INTERVALS } from "../replay";
@@ -17,6 +19,7 @@ const modes = [
 ];
 
 export default function Practice({parts}:{parts:string[]}) {
+  const pool = parts[0]==="pool" && /^[a-zA-Z0-9]{30,64}$/.test(parts[1]||"") ? parts[1] : "";
   const [mode,,hint] = modes.find(([key])=>key===parts[0]) ?? modes[0];
   const market = parts[1]==="spot" ? "spot" : "futures";
   const symbol = normSymbol(parts[2] || "") ?? "BTCUSDT";
@@ -37,10 +40,11 @@ export default function Practice({parts}:{parts:string[]}) {
       </a>)}
     </nav>
     <div className="deskLine">
-      <p className="muted">{hint}</p>
+      <p className="muted">{pool ? "Meme pool replay uses a fixed snapshot. Other modes use USDT pairs." : hint}</p>
       <a href="#/strategies/test">Long history tests ↗</a>
     </div>
-    {mode==="challenges" ? <Challenges/> : <>
+    {pool ? <PoolReplay id={pool}/> : mode==="challenges" ? <Challenges/> : <>
+      {mode==="replay" && <a href="#/memes">For meme coins, pick a pool and choose Replay pool ↗</a>}
       <form className="deskRow" onSubmit={e=>{
         e.preventDefault();
         const s=normSymbol(query);
@@ -67,4 +71,28 @@ export default function Practice({parts}:{parts:string[]}) {
       </>}
     </>}
   </div>
+}
+
+function PoolReplay({id}:{id:string}) {
+  const [rows,setRows]=useState<number[][]>([]);
+  const [status,note]=useState("Loading pool candles…");
+  useEffect(()=>{
+    let stopped=false;
+    apiGet<{bars:number[][];derived?:boolean}>("/api/memes?pool="+id).then(d=>{
+      if(stopped)return;
+      // The pool feed only has OHLC. Hide volume and discard partial boundaries.
+      const data=cleanBars(d.bars.map(([t,o,h,l,c])=>[t,o,h,l,c,0,-1]))
+        .slice(d.derived?1:0,d.derived?-1:undefined).filter(r=>r[0]+60<=Date.now()/1000);
+      if(data.length<2) return note("Too few completed minutes. Select another pool.");
+      setRows(data);
+      note((d.derived?"Reconstructed from recent swaps. ":"")+data.length+" closed one-minute candles. "+
+        (gaps(data,60)?"Missing minutes are skipped. ":"")+"Price only. No pool liquidity, price impact or token fees are modeled.");
+    }).catch(()=>{if(!stopped)note("Pool unavailable. Return to Meme Tokens and choose a current pool.");});
+    return ()=>{stopped=true};
+  },[id]);
+  return <div className="deskPanel">
+    <div className="deskLine"><b>Pool · {id}</b><a href="#/memes">Back to Meme Tokens ↗</a></div>
+    <small role="status">{status}</small>
+    {rows.length>1 && <Replay market="spot" symbol={id} snapshot={rows} interval="1m" onExit={()=>location.hash="#/memes"}/>}
+  </div>;
 }

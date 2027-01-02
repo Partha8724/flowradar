@@ -85,7 +85,7 @@ function Desk({p}:{p:Pool}){
   }
   const zones=[...buckets].sort(([,a],[,b])=>b.buy+b.sell-a.buy-a.sell-b.buy).slice(0,5);
   return <section className={big?"mm-desk mm-wide":"mm-desk"}>
-    <div className="mm-line"><h2><bdi>{p.pair}</bdi> · {cash(p.price)}</h2><button onClick={()=>expand(!big)}>{big?"Restore":"Expand chart"}</button></div>
+    <div className="mm-line"><h2><bdi>{p.pair}</bdi> · {cash(p.price)}</h2><a href={"#/practice/pool/"+p.id}>Replay pool ↗</a><button onClick={()=>expand(!big)}>{big?"Restore":"Expand chart"}</button></div>
     <p>{p.dex} · <a href={"https://solscan.io/token/"+p.mint} target="_blank" rel="noreferrer">{p.mint} ↗</a></p>
     <div className="mm-stats">{[["Market cap",cash(p.cap)],["FDV",cash(p.fdv)],["Liquidity",cash(p.liquidity)],["24h volume",cash(p.volume)]].map(([k,v])=><div key={k}>{k}<strong>{v}</strong></div>)}</div>
     {p.liquidity==null||p.liquidity<10000?<p className="mm-warn">Liquidity is low or unknown. A large sale could move the price sharply.</p>:null}

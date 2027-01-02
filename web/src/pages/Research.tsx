@@ -42,6 +42,7 @@ export default function Research({ initial }: {initial?:string}) {
     {!access?<p>{tr("Checking access…")}</p>:!allowed?<Paywall feature="data" title="Study all coins with Lite" />:<>
       <div className="toolbar wrap"><b>{symbol} · {market} · {tf}</b>
         <button onClick={()=>play(!practice)}>{practice?tr("Back to study"):tr("Practice account")}</button>
+        <a href={["#/practice/replay",market,symbol,tf].join("/")}>{tr("Replay & practice ↗")}</a>
         <a href={"#/alerts/"+symbol}>{tr("Price alerts ↗")}</a><a href={"#/coin/"+market+"/"+symbol}>{tr("Order book ↗")}</a></div>
       {practice?<Replay key={market+symbol+tf} market={market} symbol={symbol} interval={tf} onExit={()=>play(false)}/>:
         <Study key={market+symbol+tf+save+access.id} market={market} symbol={symbol} tf={tf} save={save} copy={labels[lang]} paid={access.features.includes("data")} pro={access.features.includes("signals")}/>}
