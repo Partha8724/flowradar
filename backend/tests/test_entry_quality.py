@@ -1,7 +1,8 @@
+import asyncio
 from collections import deque
 from types import SimpleNamespace
 
-from flowradar.bot import Brain, Pending, NF
+from flowradar.bot import Brain, Pending, NF, Runner
 from flowradar.config import Settings
 from flowradar.engine import SymbolFlow
 from flowradar.signals import H, Setup, confirmed, replay_net, comparison, scorecard
@@ -99,3 +100,12 @@ def test_confidence_cannot_override_bad_execution(tmp_path):
     assert brain.decide("BTCUSDT",.6) is None
     rec["checks"]["LONG"] = "Pass"
     assert brain.decide("BTCUSDT",.6)[0] == "LONG"
+
+
+def test_demo_copy_refuses_failed_screen():
+    runner = SimpleNamespace(running=True, paused_until=0, settings=SimpleNamespace(symbols=["BTCUSDT"]),
+                             bot=SimpleNamespace(arena=SimpleNamespace(by_key={"trend":SimpleNamespace(name="Trend")})),
+                             _markets=lambda: ["spot"], _k=lambda sym,m: sym, diag={})
+    trade = SimpleNamespace(symbol="BTCUSDT",strategy="trend",decision="Wide spread")
+    asyncio.run(Runner.copy(runner,trade,100))
+    assert "Wide spread" in runner.diag["BTCUSDT"]

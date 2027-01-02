@@ -49,6 +49,9 @@ class VolumeTrial:
             if not self.state.keys() <= saved.keys() or not math.isfinite(saved["balance"]):
                 raise ValueError("Invalid paper state")
             self.state = saved
+        for trade in self.state["history"]:
+            if trade["reason"] == "Data gap":
+                self.cool_until[trade["symbol"]] = trade["closed"] + 1800
         self.gap = bool(self.state["position"])
 
     def save(self):
@@ -131,7 +134,7 @@ class VolumeTrial:
             if not updated or now - updated > 15 or not prices or not qualifies(row, f.today, *prices):
                 continue
             # Skip unstable symbols before committing paper capital. Never relax exit freshness.
-            if now < self.cool_until.get(sym, 0) or not continuous(f, now):
+            if now < self.cool_until.get(sym, 0):
                 self.blocked += 1
                 continue
             start, price, count = self.watch.get(sym, (now, row["price"], 0))
@@ -139,6 +142,12 @@ class VolumeTrial:
                 start, price, count = now, row["price"], 0
             watch[sym] = (start, price, count + 1)
             if count >= 2 and now - start >= 30 and 1.001 <= row["price"] / price <= 1.015:
+                # Check the tape over the same window as the price confirmation.
+                # Requiring both windows in series would delay the entry by 25s.
+                if not continuous(f, now):
+                    self.blocked += 1
+                    watch.pop(sym)
+                    continue
                 ready.append((row["volume_usd"], sym, prices[1]))
         self.watch = watch
         self.status = "Confirming volume" if watch else "Scanning"

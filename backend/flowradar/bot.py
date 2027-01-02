@@ -362,6 +362,7 @@ class Brain:
         self.path = path
         self.heads = {"dir": Head(NF, seed=1), "long": Head(NF, seed=2), "short": Head(NF, seed=3)}
         self.tape_time: dict[str, int] = {}
+        self.tape_id: dict[str, int] = {}
         self.samples: dict[str, deque[Pending]] = {}
         self.recent: deque[int] = deque(maxlen=1000)  # dir head: 1 = right
         self.recent_conf: deque[int] = deque(maxlen=300)
@@ -406,6 +407,7 @@ class Brain:
         self.acc_history.clear()
         self.samples.clear()
         self.tape_time.clear()
+        self.tape_id.clear()
         self.features.clear()
         self.signals.clear()
         self.drifts.clear()
@@ -470,6 +472,7 @@ class Brain:
             if not tape or not 0 <= t_ms - tape[-1][0] <= 5000 or not 0 < px < math.inf:
                 q.clear()
                 self.tape_time.pop(sym, None)
+                self.tape_id.pop(sym, None)
                 continue
             # Old bucket highs/lows can precede the prediction. Process only new prints.
             previous = self.tape_time.get(sym, tape[-1][0])
@@ -478,9 +481,12 @@ class Brain:
                 q.clear()  # cannot reconstruct the first touch across lost data
             # Exchange timestamps can trail the server clock. Keep the last observed
             # print as the cursor rather than dropping late arrivals every step.
+            last_id = self.tape_id.get(sym, -1)
+            self.tape_id[sym] = tape[-1][5]
             self.tape_time[sym] = tape[-1][0]
             ticks = sorted((row[0], i, row[1]) for i, row in enumerate(tape)
-                           if previous < row[0] <= t_ms and 0 < row[1] < math.inf)
+                           if (row[0] > previous or (row[0] == previous and row[5] > last_id))
+                           and row[0] <= t_ms and 0 < row[1] < math.inf)
             for s in list(q):
                 expiry = int((s.t + horizon) * 1000)
                 timed_out = t_ms >= expiry
