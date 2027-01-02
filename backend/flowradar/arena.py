@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .bot import I_ER, I_FLOW10, I_FLOW60, I_NEAR, I_RET300, I_TREND, I_VOL5, NF, Brain, minute_closes, ema
+from .forward import Comparison, screen
 from .ml import Head
 from .engine import SymbolFlow
 from .risk import GateLimits, RiskGate
@@ -67,6 +68,8 @@ class PaperPos:
     trail: bool = False
     best: float = 0.0  # best move so far (bps)
     tier: str = ""
+    decision: str = ""  # legacy positions are outside the prospective test
+    maker_entry: bool | None = None
 
 
 @dataclass
@@ -612,6 +615,7 @@ class Arena:
         self.master: dict[str, dict] = {}  # latest Master Trader checklist per coin
         self.tracking_since: int | None = None  # ms of the first stored trade (None = no trades yet)
         self.doubled = 0  # stored trades left out because another server stored the same trade (see dedupe)
+        self.comparison = {s.key: Comparison() for s in STRATEGIES}
         self._load()
         self._load_db()
 
@@ -638,6 +642,9 @@ class Arena:
                     self.risk[k].load(v)
             for k, v in (d.get("record") or {}).items():
                 self.record[k] = deque((float(x) for x in v), maxlen=RECORD_WINDOW)
+            for key, data in d.get("forward_v1", {}).items():
+                if key in self.comparison:
+                    self.comparison[key] = Comparison(**data)
             for raw in d.get("open", []):
                 try:
                     pos = PaperPos(**raw)
@@ -691,6 +698,7 @@ class Arena:
 
     def save(self) -> None:
         d = {
+            "forward_v1": {k: asdict(v) for k, v in self.comparison.items()},
             "stats": {k: asdict(v) for k, v in self.stats.items()},
             "nf": NF, "gates": {k: g.to_dict() for k, g in self.gates.items()},
             "gate_n": self.gate_n, "history": {k: list(v) for k, v in self.history.items()}, "started": self.started,
@@ -726,22 +734,26 @@ class Arena:
 
     # ---------- main step ----------
     def step(self, now: float, syms: list[str]) -> list[PaperPos]:
-        """Returns paper positions opened this step (taken ones are what followers copy)."""
+        """Returns newly opened arena orders eligible for demo copying."""
         flows = self.flows()
         opened: list[PaperPos] = []
         for key_sym, pos in list(self.open.items()):
             f = flows.get(pos.symbol)
             if f and f.last_price > 0:
                 if pos.pending:
-                    cur = f.current
-                    lo = min(f.last_price, cur.low if cur and cur.trades and cur.low > 0 else f.last_price)
-                    hi = max(f.last_price, cur.high if cur and cur.trades else f.last_price)
-                    if (pos.side == "LONG" and lo < pos.entry) or (pos.side == "SHORT" and hi > pos.entry):
-                        pos.pending, pos.opened = False, now  # traded through our price -> filled
-                    elif now >= pos.deadline:
+                    # Bucket extremes may precede submission. Require an actual later
+                    # print through the limit and never revive an expired order.
+                    if now >= pos.deadline:
                         del self.open[key_sym]
                         self.stats[pos.strategy].unfilled += 1
                         self.cool[key_sym] = now + 15
+                    else:
+                        for ts, price, *_ in reversed(f.recent_trades):
+                            if ts <= pos.opened * 1000:
+                                break
+                            if ts <= now * 1000 and (price < pos.entry if pos.side == "LONG" else price > pos.entry):
+                                pos.pending, pos.opened = False, now
+                                break
                     continue
                 self._manage(key_sym, pos, f.last_price, now)
         for sym in syms:
@@ -784,16 +796,31 @@ class Arena:
                     pos = PaperPos(s.key, sym, sig.side, f.last_price * (1 + (self.slip_bps if sig.side == "LONG" else -self.slip_bps) / 1e4),
                                    now, sig.tp_bps, sig.sl_bps, sig.hold_sec, sig.strength, sig.reason, list(x), taken,
                                    size=sig.size, trail=sig.trail, tier=sig.tier)
-                self.open[k] = pos
+                pos.maker_entry = pos.pending
                 if taken:
+                    cost = (self.maker_fee_bps if pos.pending else self.fee_bps + self.slip_bps)
+                    cost += (self.maker_fee_bps + self.fee_bps + self.slip_bps) / 2
+                    pos.decision = screen(f, now, s.key, sig.side, sig.tp_bps, sig.sl_bps, cost,
+                                          x[I_TREND], x[I_ER], x[I_VOL5], x[I_RET300], x[I_FLOW10], x[I_FLOW60])
+                self.open[k] = pos
+                if taken and not self.copy_paused(s.key):
                     opened.append(pos)
         return opened
+
+    def copy_paused(self, key: str) -> bool:
+        # Keep collecting paper results during quarantine. Never erase losing history.
+        st = self.stats[key]
+        recent = list(self.history[key])[-20:]
+        return st.trades >= 20 and (st.pnl_bps <= 0 or
+                                    (len(recent) == 20 and sum(r["net_bps"] for r in recent) <= 0))
 
     def _manage(self, k: tuple[str, str], pos: PaperPos, px: float, now: float) -> None:
         d = 1 if pos.side == "LONG" else -1
         move = (px / pos.entry - 1) * 1e4 * d
         pos.best = max(pos.best, move)
-        stop = trailing_stop(pos.best, pos.sl_bps, pos.trail, self.maker_fee_bps + self.fee_bps)
+        maker = self.maker if pos.maker_entry is None else pos.maker_entry
+        entry_fee = self.maker_fee_bps if maker else self.fee_bps
+        stop = trailing_stop(pos.best, pos.sl_bps, pos.trail, entry_fee + self.fee_bps)
         if move >= pos.tp_bps:
             reason = "Take profit"
         elif move <= stop:
@@ -810,11 +837,9 @@ class Arena:
             px = pos.entry * (1 + d * pos.tp_bps / 1e4)
         else:
             # stops and time exits are market orders: they pay slippage like the entry does
-            move -= self.slip_bps
             px = px * (1 - d * self.slip_bps / 1e4)
-        entry_fee = self.maker_fee_bps if self.maker else self.fee_bps
         exit_fee = self.maker_fee_bps if reason == "Take profit" else self.fee_bps  # target = limit order, stop = market
-        net = move - entry_fee - exit_fee
+        net = (px / pos.entry - 1) * 1e4 * d - entry_fee - exit_fee * (px / pos.entry)
         rk = f"{pos.strategy}|{pos.symbol}"
         self.record.setdefault(rk, deque(maxlen=RECORD_WINDOW)).append(net)
         win = net > 0
@@ -825,6 +850,8 @@ class Arena:
         self.gate_n[pos.strategy] += 1
         st = self.stats[pos.strategy]
         if pos.taken:
+            if pos.decision:
+                self.comparison[pos.strategy].add(pos.decision, net, reason)
             self.risk[pos.strategy].on_close(net, now)
             st.add(net, raw > 0, int(now * 1000))
             rec = {
@@ -860,6 +887,7 @@ class Arena:
                 "pnl_bps": round(st.pnl_bps, 1), "avg_bps": round(st.pnl_bps / n, 2) if n else None,
                 "profit_factor": round(pf, 2) if pf is not None else None, "max_dd_bps": round(st.max_dd, 1),
                 "no_losses": n > 0 and st.gross_loss == 0,
+                "forward": self.comparison[s.key].view(), "copy_paused": self.copy_paused(s.key),
                 "learned_from": self.gate_n[s.key], "gate_on": self.gate_n[s.key] >= 30,
                 "shadow": st.shadow, "unfilled": st.unfilled, "skipping": self.skipping(s.key),
                 "open": sum(1 for (k, _), p in self.open.items() if k == s.key and p.taken and not p.pending),
@@ -891,7 +919,7 @@ class Arena:
 
     def best(self, min_trades: int = MIN_TRADES_FOR_RANKING) -> str | None:
         """The top-ranked bot, or None. Never a bot under the threshold or with a total result at or below zero."""
-        b = [r for r in self.board() if r["status"] == "ranked" and r["trades"] >= max(min_trades, MIN_TRADES_FOR_RANKING)
+        b = [r for r in self.board() if r["status"] == "ranked" and not r["copy_paused"] and r["trades"] >= max(min_trades, MIN_TRADES_FOR_RANKING)
              and r["pnl_bps"] > 0 and (r["avg_bps"] or 0) > 0]
         b.sort(key=lambda r: r["score"], reverse=True)
         return b[0]["key"] if b else None
@@ -902,4 +930,5 @@ class Arena:
                 "fee_bps": self.fee_bps, "maker": self.maker, "maker_fee_bps": self.maker_fee_bps,
                 "board": self.board(), "master": self.master,
                 "best": self.best(), "recent": {k: list(v)[-15:][::-1] for k, v in self.history.items()}}
+
 

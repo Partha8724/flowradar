@@ -6,6 +6,9 @@ import { Icon, Rank } from "./Icon";
 import { tok, tokA } from "../theme";
 
 export interface BoardRow {
+  copy_paused?: boolean;
+  forward?: { total: number; kept: number; wins: number; net: number; kept_net: number; drawdown: number;
+    reasons: Record<string, number>; exits: Record<string, number> };
   key: string; name: string; style: string; about: string; rank: number | null;
   /** ranked = 20+ trades and an average clearly above zero (2+ standard errors); unproven = above zero but it could be
    * luck; warming = under 20 trades; below_zero = enough trades, total at or below zero */
@@ -18,6 +21,8 @@ export interface BoardRow {
   signals_now: Record<string, { side: "LONG" | "SHORT"; strength: number; why: string }>;
 }
 export interface ArenaView {
+  volume_trial?: { balance: number; drawdown: number; trades: number; wins: number; status: string; updated: number; since: number;
+    history: {symbol: string; at: number; closed: number; reason: string; entry: number; exit: number; pnl: number}[] };
   available: boolean; market: string; started: number; tracking_since?: number | null; min_trades?: number; min_t?: number; doubled?: number;
   database?: { permanent?: boolean }; fee_bps: number; maker?: boolean; maker_fee_bps?: number; board: BoardRow[]; best: string | null;
   recent: Record<string, { symbol: string; side: string; net_bps: number; win: boolean; reason: string; why: string; closed: number }[]>;
@@ -148,8 +153,9 @@ export default function BotArena({ following, onFollow }: { following?: string; 
   const [open, setOpen] = useState<string | null>(null);
   if (!a) return <div className="skel" style={{ height: 320, borderRadius: 20 }} />;
   if (!a.available) return <div className="empty">The bot arena is turned off on this server.</div>;
-  const passes = (r: BoardRow) => r.status === "ranked" && r.pnl_bps > 0 && (r.win_rate ?? 0) >= .60 && (r.recent_win_rate ?? 0) >= .60;
+  const passes = (r: BoardRow) => !r.copy_paused && r.status === "ranked" && r.pnl_bps > 0 && (r.win_rate ?? 0) >= .60 && (r.recent_win_rate ?? 0) >= .60;
   const board = a.board.filter(r=> showTests || passes(r) || r.key === following);
+  const trial = a.volume_trial;
   const total = a.board.reduce((s, r) => s + r.trades, 0);
   const min = a.min_trades ?? MIN_TRADES_FOR_RANKING;
   return (
@@ -158,7 +164,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
         <div>
           <h2>Bot Arena</h2>
           <p className="muted small">
-            {a.board.length} bots trade the live {a.market} order book with pretend money, 24/7. Every result is after real fees
+            {a.board.length} bots trade the live {a.market} order book with pretend money, while the server runs. Results include simulated fees
             {a.maker ? ` (limit-order entry ${((a.maker_fee_bps ?? 2) / 100).toFixed(2)}%, exit up to ${(a.fee_bps / 100).toFixed(2)}%)` : ` (${(a.fee_bps * 2 / 100).toFixed(2)}% per trade)`}.
           </p>
           <p className="small trackline"><b>{sinceText(a.tracking_since)}</b>{a.tracking_since ? `, ${plural(total, "closed trade")} stored` : ""}. A bot is ranked after {min} trades only when its average after fees is clearly above zero (at least {a.min_t ?? 2} standard errors), so a lucky run is unlikely to be called a winner.
@@ -166,6 +172,27 @@ export default function BotArena({ following, onFollow }: { following?: string; 
             {a.database && a.database.permanent === false ? " History on this server restarts when it is updated." : ""}</p>
         </div>
       </div>
+      {trial && <section className="card" style={{marginBlock: 16}}>
+        <div className="row between">
+          <h3>Spot volume · $10 paper test</h3>
+          <span className="pill">{trial.updated && Date.now()/1000 - trial.updated > 20 ? "Updates delayed" : trial.status}</span>
+        </div>
+        <div className="row" style={{flexWrap:"wrap", gap:18}}>
+          <strong>${trial.balance.toFixed(3)} settled</strong>
+          <span>{trial.wins} wins / {trial.trades} closed</span>
+          <span>Peak drawdown {(100 * trial.drawdown).toFixed(2)}%</span>
+        </div>
+        <p className="muted small">Shared server simulation, separate from your browser session. One position at a time, up to $5.
+          Includes 0.10% fees and 0.05% slippage per side. New entries pause after 10 closes or a 3% settled loss for the UTC day.</p>
+        {trial.since > 0 && <p className="muted small">Started {new Date(trial.since*1000).toLocaleString()} · Updated {new Date(trial.updated*1000).toLocaleString()}</p>}
+        <details><summary>Recent closed positions</summary>
+          {!trial.history.length && <p>No closed trades yet.</p>}
+          {trial.history.map(t => <p key={t.closed} className="small">
+            {new Date(t.closed*1000).toLocaleString()} · <b>{t.symbol}</b> · {t.entry.toPrecision(6)} → {t.exit.toPrecision(6)} · {t.reason} ·
+            <b className={t.pnl > 0 ? "up" : "down"}> {t.pnl.toFixed(4)} USDT</b>
+          </p>)}
+        </details>
+      </section>}
       <p className="small">Shortlist · ranked bots with positive net results and ≥60% wins overall and recently. A bot you already follow remains visible.</p>
       <button className="small" onClick={()=>setShowTests(x=>!x)}>{showTests?"Show shortlist":"Review all test results"}</button>
       {board.length ? <Scoreboard board={board} best={a.best} min={min} /> : <p>No bots pass the shortlist yet.</p>}
@@ -187,6 +214,18 @@ export default function BotArena({ following, onFollow }: { following?: string; 
                 <div><span className="muted small">Trades</span><b>{r.trades}</b></div>
               </div>
               <Curve pts={r.curve} />
+              {r.copy_paused && <p className="down small">Demo copying paused · total or last 20 trades at or below zero. Paper testing continues.</p>}
+              {r.forward && <details className="small">
+                <summary>Forward test · {r.forward.kept} of {r.forward.total} trades passed</summary>
+                <p>New paper trades only. Entry filters check data age, depth, costs, volatility and direction. Skips count as zero. Totals add equal-size trade returns.</p>
+                {r.forward.total > 0 && <>
+                  <p>Baseline {bps(r.forward.net)} · Filtered {r.forward.kept ? bps(r.forward.kept_net) : "No entries"}</p>
+                  {r.forward.kept > 0 && <p>{r.forward.wins} wins · Worst filtered drop {bps(-r.forward.drawdown)}</p>}
+                  {Object.entries(r.forward.reasons).map(([why,n]) => <div key={why}>{why} · {n}</div>)}
+                  <p>Baseline by exit</p>
+                  {Object.entries(r.forward.exits).map(([why,n]) => <div key={why}>{why} · {bps(n)}</div>)}
+                </>}
+              </details>}
               <div className="botmeta small">
                 <span>Direction right <b>{pctv(r.accuracy)}</b></span>
                 <span>Last 50 <b>{pctv(r.recent_win_rate)}</b></span>
@@ -216,7 +255,7 @@ export default function BotArena({ following, onFollow }: { following?: string; 
               <div className="row between" style={{ marginTop: 10 }}>
                 <button className="small" onClick={() => setOpen(open === r.key ? null : r.key)}>{open === r.key ? "Hide trades" : "Last trades"}</button>
                 {onFollow && (passes(r) || following === r.key) && (following === r.key
-                  ? <span className="small up row"><Icon name="checkcircle" /> Your bot copies this</span>
+                  ? <span className="small up row"><Icon name="checkcircle" /> {r.copy_paused ? "Copying paused" : "Your bot copies this"}</span>
                   : <button className="small primary" style={{ width: "auto" }} onClick={() => onFollow(r.key)}>Copy this bot</button>)}
               </div>
               {open === r.key && (
@@ -251,3 +290,4 @@ export default function BotArena({ following, onFollow }: { following?: string; 
     </section>
   );
 }
+
